@@ -135,7 +135,7 @@ function resultMessage(value: string | undefined): string | null {
     ["publish_attestation_required", "Confirm that you approve this image, copy and price for publication."],
     ["publish_ineligible", "Save a title, description, image and price before publishing this preview."],
     ["preview_published", "Curated display-only Gear preview published in the Armory."],
-    ["import_ineligible", "This product needs fresh exact USD production costs for every configured variant before import."],
+    ["import_ineligible", "Check that each available variant has a fresh exact USD cost. Only a fresh range for a temporary_out_of_stock variant is allowed; it remains blocked from sale."],
     ["curation_saved", "Preview curation saved."],
     ["invalid_curation", "The curated preview could not be saved. Check the title, image path and prices."],
     ["published_image_required", "A published preview must keep an image. Upload a replacement before saving."],
@@ -145,7 +145,7 @@ function resultMessage(value: string | undefined): string | null {
     ["apparel_approval_disabled", "Apparel checkout approval was disabled for this listing."],
   ]);
   if (value.startsWith("synced-")) return `Private catalog sync completed: ${value.slice(7).replace("-", " products and ")} variants.`;
-  if (value.startsWith("costs-reviewed-")) return `Private UI cost evidence saved for ${value.slice("costs-reviewed-".length)} variants. Ranges remain ineligible for import.`;
+  if (value.startsWith("costs-reviewed-")) return `Private UI cost evidence saved for ${value.slice("costs-reviewed-".length)} variants. Available variants need exact costs; a temporary_out_of_stock range stays unavailable for sale.`;
   return safe.get(value) ?? null;
 }
 
@@ -290,7 +290,7 @@ export default async function PrintfulAdminPage({
               Cost review is ready. Match each displayed color and size with Printful. Prices are saved only after you submit the completed review below.
             </p>
             <p className="mt-1 text-sm text-muted">
-              Compare every color and size below with the published product’s Printful price. Enter a scalar such as $18.44 or preserve a range such as $11.92 - $12.25. A range is recorded as a range and blocks import until an exact configured cost is known. Do not change or save prices in Printful.
+              Compare every color and size below with the published product’s Printful price and enter the value exactly, including any range. Active variants need exact scalar costs. Only a variant marked unavailable with Printful status temporary_out_of_stock may retain a fresh range for a display-only preview; it stays unavailable and is not approved for sale. Do not change or save prices in Printful.
             </p>
           </div>
           {excludedReviewCount > 0 && <p className="text-sm text-muted">{excludedReviewCount} products remain unpriced because their production design configuration is incomplete or ignored.</p>}
