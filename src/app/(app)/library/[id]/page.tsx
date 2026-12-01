@@ -8,7 +8,10 @@ import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Video } from "@/lib/types";
-import { DailyFuelAssignmentForm } from "@/components/daily-fuel-assignment-form";
+import {
+  DailyFuelAssignmentForm,
+  type DailyFuelAssignmentCopy,
+} from "@/components/daily-fuel-assignment-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).library.video };
@@ -60,6 +63,18 @@ export default async function VideoPage({
     video.status === "ready" && (profile.role === "coach" || profile.role === "admin")
       ? await loadDailyFuelAssignmentOptions(video.id)
       : null;
+  const assignmentCopy = {
+    dailyFuelAssignmentTitle: t.dailyFuelAssignmentTitle,
+    dailyFuelAssignmentHint: t.dailyFuelAssignmentHint,
+    dailyFuelAssigned: t.dailyFuelAssigned,
+    dailyFuelNotReady: t.dailyFuelNotReady,
+    dailyFuelAssignmentError: t.dailyFuelAssignmentError,
+    dailyFuelNoMembers: t.dailyFuelNoMembers,
+    dailyFuelMember: t.dailyFuelMember,
+    dailyFuelChooseMember: t.dailyFuelChooseMember,
+    saving: t.saving,
+    dailyFuelAssign: t.dailyFuelAssign,
+  } satisfies DailyFuelAssignmentCopy;
 
   return (
     <div className="space-y-6">
@@ -103,7 +118,7 @@ export default async function VideoPage({
           videoId={video.id}
           members={assignmentOptions.members}
           error={assignmentOptions.error}
-          copy={t}
+          copy={assignmentCopy}
         />
       )}
     </div>
