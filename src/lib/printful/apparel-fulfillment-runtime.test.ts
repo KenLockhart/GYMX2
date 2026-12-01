@@ -35,6 +35,8 @@ const claimRow = {
   quote_expires_at: "2026-11-22T12:45:00.000Z",
   approval_version: 2,
   catalog_revision: 4,
+  classification: "apparel",
+  accessory_type: null,
 };
 
 describe("Printful fulfillment claim row contract", () => {
@@ -51,6 +53,17 @@ describe("Printful fulfillment claim row contract", () => {
   it("rejects claim rows missing their SQL revision or address-presence fields", () => {
     expect(parsePrintfulApparelClaimRow({ ...claimRow, approval_version: undefined }, "worker-synthetic")).toBeNull();
     expect(parsePrintfulApparelClaimRow({ ...claimRow, final_stripe_address_verified: undefined }, "worker-synthetic")).toBeNull();
+  });
+
+  it("requires an allowlisted accessory type in the trusted claim payload", () => {
+    expect(parsePrintfulApparelClaimRow({ ...claimRow, classification: "accessory", accessory_type: "stickers" }, "worker-synthetic"))
+      .toMatchObject({ classification: "accessory", accessoryType: "stickers" });
+    expect(parsePrintfulApparelClaimRow({ ...claimRow, classification: "accessory", accessory_type: null }, "worker-synthetic")).toBeNull();
+    const missingSubtype = { ...claimRow, classification: "accessory" };
+    delete (missingSubtype as Partial<typeof missingSubtype>).accessory_type;
+    expect(parsePrintfulApparelClaimRow(missingSubtype, "worker-synthetic")).toBeNull();
+    expect(parsePrintfulApparelClaimRow({ ...claimRow, classification: "accessory", accessory_type: "apparel" }, "worker-synthetic")).toBeNull();
+    expect(parsePrintfulApparelClaimRow({ ...claimRow, classification: "unclassified", accessory_type: null }, "worker-synthetic")).toBeNull();
   });
 
   const actualSqlClaimJson = process.env.PRINTFUL_APPAREL_CLAIM_ROW_JSON;

@@ -7,7 +7,7 @@ import { ArmoryPublicHeader } from "@/components/armory-public-header";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "GYMX2 Apparel" };
+export const metadata: Metadata = { title: "GYMX2 Gear & Accessories" };
 
 type PublicApparelProduct = Readonly<{
   product_id: string;
@@ -63,12 +63,12 @@ export default async function PrintfulApparelPage({
       <main className="mx-auto max-w-6xl px-4 py-10">
       <header className="max-w-3xl">
         <p className="text-sm font-semibold uppercase tracking-wide text-accent">GYMX2 · made to order</p>
-        <h1 className="mt-2 text-5xl">Apparel</h1>
-        <p className="mt-3 max-w-2xl text-muted">Choose your size and color. U.S. shipping is free. Made to order; allow 3–4 weeks for delivery.</p>
+        <h1 className="mt-2 text-5xl">Gear &amp; accessories</h1>
+        <p className="mt-3 max-w-2xl text-muted">Choose your options. U.S. shipping is free. Made to order; allow 3–4 weeks for delivery.</p>
       </header>
       {params.cancelled === "1" ? <p className="mt-5 rounded-lg border border-border bg-surface p-3 text-muted">You left checkout. We’ll confirm any completed payment by email.</p> : null}
       {products.length === 0 ? (
-        <p className="mt-8 rounded-lg border border-border bg-surface p-5 text-muted">Apparel checkout is unavailable right now.</p>
+        <p className="mt-8 rounded-lg border border-border bg-surface p-5 text-muted">Purchases are unavailable right now.</p>
       ) : (
         <div className="mt-8 grid gap-6 md:grid-cols-2">
           {products.map((product) => {

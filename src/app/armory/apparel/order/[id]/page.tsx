@@ -5,7 +5,7 @@ import { ArmoryPublicHeader } from "@/components/armory-public-header";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = {
-  title: "Apparel order status",
+  title: "Gear order status",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
@@ -73,7 +73,7 @@ export default async function PrintfulApparelOrderStatusPage({
       <ArmoryPublicHeader signedIn={false} />
       <main className="mx-auto max-w-2xl px-4 py-12">
         <section className="rounded-2xl border border-border bg-surface p-6 sm:p-8">
-          <p className="text-sm font-semibold uppercase tracking-wide text-accent">GYMX2 Apparel</p>
+          <p className="text-sm font-semibold uppercase tracking-wide text-accent">GYMX2 Gear &amp; Accessories</p>
           {status ? (
             <>
               <h1 className="mt-3 text-3xl">Order status</h1>

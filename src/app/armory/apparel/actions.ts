@@ -29,7 +29,7 @@ export async function startGuestPrintfulApparelCheckout(
     const error = result.reason === "invalid_request"
       ? "Enter a valid email and complete US shipping address."
       : result.reason === "variant_unavailable"
-        ? "That apparel option is no longer available. Refresh the page and choose another option."
+        ? "That product option is no longer available. Refresh the page and choose another option."
         : result.reason === "quote_unavailable"
           ? "We could not verify current production and shipping costs for this option. Try again later."
           : "Checkout is temporarily unavailable. Please try again later.";

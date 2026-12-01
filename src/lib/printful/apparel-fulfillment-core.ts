@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PrintfulProductReadResult } from "./catalog-provider";
 import type { PrintfulAddress, PrintfulEstimate, PrintfulOrderLine, PrintfulOrderObservation, PrintfulOrdersResult } from "./apparel-orders-client";
-import { printfulExternalIdFromOrderId } from "./apparel-core";
+import { isPrintfulSaleClassification, printfulExternalIdFromOrderId } from "./apparel-core";
 
 export type ApparelFulfillmentStatus =
   | "paid_waiting_net" | "paid_waiting_address_quote" | "queued" | "create_unknown"
@@ -37,6 +37,8 @@ export type ApparelFulfillmentJob = Readonly<{
   finalQuoteTotalCents: number | null;
   catalogRevision: string;
   approvalVersion: number;
+  classification: string;
+  accessoryType: string | null;
   finalStripeAddressVerified: boolean;
 }>;
 
@@ -45,6 +47,7 @@ export type ApparelFulfillmentContext = Readonly<{
   fulfillmentEnabled: boolean;
   approvalEnabled: boolean;
   classification: string;
+  accessoryType: string | null;
   approvalVersion: number;
   storeId: string;
   productId: string;
@@ -240,6 +243,18 @@ async function persistAcceptedCostException(
   return exception === null || dependencies.recordCostException(job, exception);
 }
 
+function contextMatchesClaimedApproval(job: ApparelFulfillmentJob, context: ApparelFulfillmentContext | null): boolean {
+  return !!context && context.salesMode === "printful_apparel_only" && context.fulfillmentEnabled &&
+    context.approvalEnabled && isPrintfulSaleClassification(job.classification, job.accessoryType) &&
+    isPrintfulSaleClassification(context.classification, context.accessoryType) &&
+    context.classification === job.classification && context.accessoryType === job.accessoryType &&
+    context.approvalVersion === job.approvalVersion && context.storeId === "19050731" &&
+    context.productId === job.externalProductId && context.productIgnored === false && context.variantId !== "" &&
+    context.syncVariantId === job.syncVariantId && context.externalVariantId === job.externalVariantId &&
+    context.catalogVariantId === job.catalogVariantId && context.synced && context.variantIgnored === false &&
+    context.configurationComplete && context.configurationFingerprint === job.configurationFingerprint;
+}
+
 export async function processPrintfulApparelJob(
   job: ApparelFulfillmentJob,
   dependencies: ApparelFulfillmentDependencies,
@@ -356,12 +371,7 @@ export async function processPrintfulApparelJob(
   }
 
   const context = await dependencies.getContext(job);
-  if (!context || context.salesMode !== "printful_apparel_only" || !context.fulfillmentEnabled ||
-    !context.approvalEnabled || context.classification !== "apparel" || context.approvalVersion !== job.approvalVersion ||
-    context.storeId !== "19050731" || context.productId !== job.externalProductId || context.productIgnored !== false ||
-    context.variantId === "" || context.syncVariantId !== job.syncVariantId || context.externalVariantId !== job.externalVariantId ||
-    context.catalogVariantId !== job.catalogVariantId || !context.synced || context.variantIgnored !== false ||
-    !context.configurationComplete || context.configurationFingerprint !== job.configurationFingerprint) {
+  if (!contextMatchesClaimedApproval(job, context)) {
     return await dependencies.defer(job, "approval_or_catalog_changed", 120, true) ? "held" : "stale_lease";
   }
   if (job.status === "paid_waiting_address_quote" || job.status === "queued" || job.status === "draft_created" ||
@@ -410,6 +420,9 @@ export async function processPrintfulApparelJob(
     }
 
     if (job.status === "queued") {
+      if (!contextMatchesClaimedApproval(job, await dependencies.getContext(job))) {
+        return await dependencies.defer(job, "approval_or_catalog_changed", 120, true) ? "held" : "stale_lease";
+      }
       const createKey = `create-${job.leaseGeneration}`;
       const createRequestHash = createHash("sha256").update(JSON.stringify({ externalId, syncVariantId: job.syncVariantId,
         designIdentity: job.designIdentityFingerprint, addressSha256: createHash("sha256").update(JSON.stringify(addressForQuote(recipient))).digest("hex") })).digest("hex");
@@ -493,10 +506,7 @@ export async function processPrintfulApparelJob(
         return await dependencies.defer(job, "pre_confirm_quote_binding_failed", 120, true) ? "held" : "stale_lease";
       }
       const latestContext = await dependencies.getContext(job);
-      if (!latestContext || latestContext.salesMode !== "printful_apparel_only" || !latestContext.fulfillmentEnabled ||
-        !latestContext.approvalEnabled || latestContext.classification !== "apparel" ||
-        latestContext.approvalVersion !== job.approvalVersion || latestContext.configurationFingerprint !== job.configurationFingerprint ||
-        latestContext.variantIgnored !== false || latestContext.availabilityStatus !== "active") {
+      if (!latestContext || !contextMatchesClaimedApproval(job, latestContext) || latestContext.availabilityStatus !== "active") {
         return await dependencies.defer(job, "approval_or_catalog_changed", 120, true) ? "held" : "stale_lease";
       }
       const finalStripeFacts = await dependencies.getStripeFacts(job);
@@ -507,6 +517,9 @@ export async function processPrintfulApparelJob(
       if (finalStripeFacts.netRevenueCents < observed.value.totalCents || finalStripeFacts.netRevenueCents < estimate.value.totalCents ||
         observed.value.totalCents > job.quoteTotalCents || estimate.value.totalCents > job.quoteTotalCents) {
         return await dependencies.defer(job, "final_cost_exceeds_authorized_budget", 120, true) ? "held" : "stale_lease";
+      }
+      if (!contextMatchesClaimedApproval(job, await dependencies.getContext(job))) {
+        return await dependencies.defer(job, "approval_or_catalog_changed", 120, true) ? "held" : "stale_lease";
       }
       const confirmKey = `confirm-${job.leaseGeneration}`;
       const confirmHash = createHash("sha256").update(JSON.stringify({ externalId, providerOrderId: observed.value.id, designIdentity: job.designIdentityFingerprint })).digest("hex");

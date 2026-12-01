@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   authorizeApparelOrderConfirmation,
+  PRINTFUL_ACCESSORY_TYPES,
   normalizeApparelShippingAddress,
   printfulExternalIdFromOrderId,
   resolveApparelCheckoutReadiness,
@@ -27,6 +28,7 @@ const listing: ApparelSaleListing = {
   catalogRevision: "17",
   approvalVersion: 3,
   classification: "apparel",
+  accessoryType: null,
   enabled: true,
   priceCents: 3192,
 };
@@ -95,13 +97,23 @@ describe("Printful apparel checkout eligibility", () => {
     });
   });
 
-  it("requires every launch gate, explicit apparel classification, and the exact store", () => {
+  it("requires every launch gate, an explicit supported product class, and the exact store", () => {
     expect(ready({ gate: { ...gate, salesEnabled: false } })).toMatchObject({ ok: false, reason: "checkout_disabled" });
     expect(ready({ gate: { ...gate, fulfillmentEnabled: false } })).toMatchObject({ ok: false, reason: "fulfillment_disabled" });
     expect(ready({ gate: { ...gate, autoOnlyMode: false } })).toMatchObject({ ok: false, reason: "auto_only_not_enabled" });
     expect(ready({ gate: { ...gate, orderCredentialReady: false } })).toMatchObject({ ok: false, reason: "provider_unavailable" });
-    expect(ready({ listing: { ...listing, classification: "accessories" } })).toMatchObject({ ok: false, reason: "not_approved_apparel" });
+    expect(ready({ listing: { ...listing, classification: "accessories" } })).toMatchObject({ ok: false, reason: "not_approved_product" });
+    expect(ready({ listing: { ...listing, classification: "unclassified" } })).toMatchObject({ ok: false, reason: "not_approved_product" });
+    expect(ready({ listing: { ...listing, classification: "accessory", accessoryType: null } })).toMatchObject({ ok: false, reason: "not_approved_product" });
+    expect(ready({ listing: { ...listing, classification: "accessory", accessoryType: "unknown" } })).toMatchObject({ ok: false, reason: "not_approved_product" });
+    expect(ready({ listing: { ...listing, classification: "apparel", accessoryType: "yoga_mat" } })).toMatchObject({ ok: false, reason: "not_approved_product" });
     expect(ready({ listing: { ...listing, storeId: "19050732" } })).toMatchObject({ ok: false, reason: "invalid_listing" });
+  });
+
+  it.each(PRINTFUL_ACCESSORY_TYPES)("allows explicitly attested accessory class %s through the same exact variant checks", (accessoryType) => {
+    expect(ready({ listing: { ...listing, classification: "accessory", accessoryType } })).toMatchObject({
+      ok: true, variantId: redId, syncVariantId: "5635838147", priceCents: 3192, shippingCents: 0,
+    });
   });
 
   it("rejects missing, duplicate, foreign-product, or stale-approval variant selections", () => {

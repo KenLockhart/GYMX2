@@ -38,7 +38,10 @@ function checkoutContext(revision: unknown, productRevision: unknown = 10, varia
     state: { mode: "printful_apparel_only", salesEnabled: true, fulfillmentEnabled: true, refundPolicy: "admin_review" },
     revision,
     product: { id: productId, storeId: "19050731", externalProductId: "492658691", ignored: false, lastSeenRevision: productRevision },
-    approval: { productId, itemId, classification: "apparel", enabled: true, approvalVersion: 1 },
+    approval: {
+      productId, itemId, classification: "apparel" as string, accessoryType: null as string | null,
+      enabled: true, approvalVersion: 1,
+    },
     variant: {
       id: variantId,
       productId,
@@ -175,6 +178,60 @@ describe("startPrintfulApparelCheckout RPC revision boundary", () => {
     expect(mocks.estimateCosts).toHaveBeenCalledOnce();
     const intentCall = mocks.rpc.mock.calls.find(([name]) => name === "create_printful_apparel_checkout_intent");
     expect(intentCall?.[1]).toMatchObject({ target_catalog_revision: 10, target_approval_version: 1 });
+  });
+
+  it.each(["hydration_bottle", "drawstring_bag", "gym_bag", "yoga_mat", "stickers"])(
+    "uses the existing exact checkout binding for an approved %s",
+    async (accessoryType) => {
+      const first = checkoutContext(10);
+      first.approval.classification = "accessory";
+      first.approval.accessoryType = accessoryType;
+      const second = checkoutContext(10);
+      second.approval.classification = "accessory";
+      second.approval.accessoryType = accessoryType;
+      mocks.contextResults = [first, second];
+      mocks.createSession.mockImplementation(async (options: { bind: (sessionId: string) => Promise<boolean> }) => {
+        const bound = await options.bind("cs_test_synthetic");
+        return bound
+          ? { ok: true, url: "https://checkout.example/session", sessionId: "cs_test_synthetic" }
+          : { ok: false, reason: "session_binding_failed" };
+      });
+
+      expect(await startCheckout()).toEqual({ ok: true, url: "https://checkout.example/session" });
+      expect(mocks.readProduct).toHaveBeenCalledOnce();
+      expect(mocks.estimateCosts).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ syncVariantId: "5635838147", quantity: 1 }));
+      expect(mocks.createSession).toHaveBeenCalledOnce();
+      expect(mocks.rpc.mock.calls.some(([name, args]) => name === "bind_printful_apparel_checkout_session" &&
+        args?.target_session_id === "cs_test_synthetic")).toBe(true);
+      expect(mocks.rpc.mock.calls.some(([name]) => name === "create_printful_apparel_checkout_intent")).toBe(true);
+    },
+  );
+
+  it.each([null, "unclassified", "apparel"])("rejects an accessory approval without a recognized type (%s) before provider calls", async (accessoryType) => {
+    const context = checkoutContext(10);
+    context.approval.classification = "accessory";
+    context.approval.accessoryType = accessoryType as string | null;
+    mocks.contextResults = [context];
+
+    expect(await startCheckout()).toEqual({ ok: false, reason: "variant_unavailable" });
+    expect(mocks.readProduct).not.toHaveBeenCalled();
+    expect(mocks.estimateCosts).not.toHaveBeenCalled();
+    expect(mocks.createSession).not.toHaveBeenCalled();
+  });
+
+  it("rejects a class or subtype change after the fresh configuration read", async () => {
+    const first = checkoutContext(10);
+    first.approval.classification = "accessory";
+    first.approval.accessoryType = "stickers";
+    const changed = checkoutContext(10);
+    changed.approval.classification = "accessory";
+    changed.approval.accessoryType = "yoga_mat";
+    mocks.contextResults = [first, changed];
+
+    expect(await startCheckout()).toEqual({ ok: false, reason: "variant_unavailable" });
+    expect(mocks.readProduct).toHaveBeenCalledOnce();
+    expect(mocks.estimateCosts).not.toHaveBeenCalled();
+    expect(mocks.createSession).not.toHaveBeenCalled();
   });
 
   it("rejects a changed scalar revision after the provider read before estimating or creating an intent", async () => {

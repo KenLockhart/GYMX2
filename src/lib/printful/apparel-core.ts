@@ -1,11 +1,29 @@
 export type ApparelCurrency = "USD";
 
+export const PRINTFUL_ACCESSORY_TYPES = [
+  "hydration_bottle",
+  "drawstring_bag",
+  "gym_bag",
+  "yoga_mat",
+  "stickers",
+] as const;
+
+export type PrintfulAccessoryType = typeof PRINTFUL_ACCESSORY_TYPES[number];
+
+export function isPrintfulSaleClassification(classification: unknown, accessoryType: unknown): boolean {
+  if (classification === "apparel") return accessoryType === null;
+  return classification === "accessory" &&
+    typeof accessoryType === "string" &&
+    PRINTFUL_ACCESSORY_TYPES.includes(accessoryType as PrintfulAccessoryType);
+}
+
 export type ApparelSaleListing = Readonly<{
   productId: string;
   storeId: string;
   catalogRevision: string;
   approvalVersion: number;
   classification: string;
+  accessoryType: string | null;
   enabled: boolean;
   priceCents: number;
 }>;
@@ -44,7 +62,7 @@ export type ApparelCheckoutFailure =
   | "fulfillment_disabled"
   | "auto_only_not_enabled"
   | "provider_unavailable"
-  | "not_approved_apparel"
+  | "not_approved_product"
   | "invalid_listing"
   | "variant_not_found"
   | "variant_ambiguous"
@@ -147,8 +165,8 @@ export function resolveApparelCheckoutReadiness(input: Readonly<{
   if (!input.gate.fulfillmentEnabled) return { ok: false, reason: "fulfillment_disabled" };
   if (!input.gate.autoOnlyMode) return { ok: false, reason: "auto_only_not_enabled" };
   if (!input.gate.orderCredentialReady) return { ok: false, reason: "provider_unavailable" };
-  if (input.listing.classification !== "apparel" || !input.listing.enabled) {
-    return { ok: false, reason: "not_approved_apparel" };
+  if (!isPrintfulSaleClassification(input.listing.classification, input.listing.accessoryType) || !input.listing.enabled) {
+    return { ok: false, reason: "not_approved_product" };
   }
   if (!UUID_PATTERN.test(input.listing.productId) || input.listing.storeId !== "19050731" ||
     !/^(0|[1-9][0-9]{0,14})$/.test(input.listing.catalogRevision) ||

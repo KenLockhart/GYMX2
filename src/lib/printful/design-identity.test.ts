@@ -76,6 +76,57 @@ describe("cross-API Printful design identity", () => {
     })).not.toBe(original);
   });
 
+  it("binds synthetic production files and options for all five accessory shapes while ignoring previews", () => {
+    const accessoryConfigurations = [
+      {
+        name: "hydration bottle",
+        files: [{ id: 101, hash: "1".repeat(32) }, { type: "preview", url: "https://example.invalid/bottle-preview" }],
+        options: [{ id: "license_type", value: "private" }],
+      },
+      {
+        name: "drawstring bag",
+        files: [{ id: 102, hash: "2".repeat(32), type: "default" }, { type: "preview", url: "https://example.invalid/bag-preview" }],
+        options: [{ id: "license_type", value: "private" }, { id: "stitch_color", value: "white" }],
+      },
+      {
+        name: "gym bag",
+        files: [
+          ...["back", "bottom", "default", "pocket", "side_left", "side_right"].map((type, index) => ({
+            id: 110 + index, hash: String(index + 3).repeat(32), type,
+          })),
+          { type: "preview", url: "https://example.invalid/gym-preview" },
+        ],
+        options: [{ id: "license_type", value: "private" }, { id: "stitch_color", value: "white" }],
+      },
+      {
+        name: "yoga mat",
+        files: [{ id: 120, hash: "9".repeat(32), type: "default" }, { type: "preview", url: "https://example.invalid/mat-preview" }],
+        options: [{ id: "license_type", value: "private" }],
+      },
+      {
+        name: "stickers",
+        files: [{ id: 121, hash: "a".repeat(32), type: "default" }, { type: "preview", url: "https://example.invalid/sticker-preview" }],
+        options: [{ id: "custom_border_color", value: "white" }, { id: "license_type", value: "private" }],
+      },
+    ];
+
+    for (const [index, configuration] of accessoryConfigurations.entries()) {
+      const input = { ...base, syncVariantId: String(5635838200 + index), files: configuration.files, options: configuration.options };
+      const original = printfulCommonDesignIdentity(input);
+      expect(original, configuration.name).toMatch(/^[0-9a-f]{64}$/);
+      const withRotatedPreview = printfulCommonDesignIdentity({
+        ...input,
+        files: [...configuration.files.slice(0, -1), { type: "preview", url: `https://example.invalid/rotated-${index}` }],
+      });
+      expect(withRotatedPreview, configuration.name).toBe(original);
+      const changedProductionFile = printfulCommonDesignIdentity({
+        ...input,
+        files: [{ ...configuration.files[0], hash: "f".repeat(32) }, ...configuration.files.slice(1)],
+      });
+      expect(changedProductionFile, configuration.name).not.toBe(original);
+    }
+  });
+
   it("fails closed when the provider omits production files, options, or stable file identity", () => {
     expect(printfulCommonDesignIdentity({ ...base, files: [] })).toBeNull();
     expect(printfulCommonDesignIdentity({ ...base, files: [{ type: "preview" }] })).toBeNull();

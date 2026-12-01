@@ -51,7 +51,7 @@ export function ApparelOrderForm(props: Readonly<{
           </label>
         </div>
       ) : selection.mode === "exact" && selection.variant ? (
-        <label className="grid gap-1 text-sm font-medium">Apparel option
+        <label className="grid gap-1 text-sm font-medium">Choose options
           <select
             value={selection.variant.id}
             onChange={(event) => setRequestedVariantId(event.currentTarget.value)}
@@ -60,7 +60,7 @@ export function ApparelOrderForm(props: Readonly<{
           >
             {selection.variants.map((variant, index) => (
               <option key={variant.id} value={variant.id}>
-                {variant.name.trim() || (selection.variants.length > 1 ? `Option ${index + 1}` : "Apparel option")}
+                {variant.name.trim() || (selection.variants.length > 1 ? `Option ${index + 1}` : "Product option")}
                 {selection.variants.length > 1 && (exactNameCounts.get(variant.name.trim()) ?? 0) > 1
                   ? ` (Option ${index + 1})`
                   : ""}
@@ -68,7 +68,7 @@ export function ApparelOrderForm(props: Readonly<{
             ))}
           </select>
         </label>
-      ) : <p className="text-sm text-muted">No apparel options are currently available. Refresh this page later to check again.</p>}
+      ) : <p className="text-sm text-muted">No options are currently available. Refresh this page later to check again.</p>}
 
       <label className="grid gap-1 text-sm font-medium">Email
           <input required type="email" name="email" autoComplete="email" maxLength={320} className="field-input" />
