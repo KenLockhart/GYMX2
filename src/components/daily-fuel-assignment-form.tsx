@@ -5,6 +5,20 @@ import { assignMemberDailyFuelVideo, type DailyFuelAssignmentState } from "@/app
 import type { DailyFuelMemberOption } from "@/lib/member-daily-fuel-data";
 import type { Messages } from "@/i18n/messages";
 
+export type DailyFuelAssignmentCopy = Pick<
+  Messages["library"],
+  | "dailyFuelAssignmentTitle"
+  | "dailyFuelAssignmentHint"
+  | "dailyFuelAssigned"
+  | "dailyFuelNotReady"
+  | "dailyFuelAssignmentError"
+  | "dailyFuelNoMembers"
+  | "dailyFuelMember"
+  | "dailyFuelChooseMember"
+  | "saving"
+  | "dailyFuelAssign"
+>;
+
 const initialState: DailyFuelAssignmentState = { status: "idle" };
 
 export function DailyFuelAssignmentForm({
@@ -16,7 +30,7 @@ export function DailyFuelAssignmentForm({
   videoId: string;
   members: DailyFuelMemberOption[];
   error: boolean;
-  copy: Messages["library"];
+  copy: DailyFuelAssignmentCopy;
 }) {
   const [state, formAction, pending] = useActionState(
     assignMemberDailyFuelVideo,
