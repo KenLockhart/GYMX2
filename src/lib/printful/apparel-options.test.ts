@@ -39,6 +39,35 @@ describe("deriveApparelSelection", () => {
     expect(selection.variants).toEqual([defaultOption]);
   });
 
+  it("maps the five supported accessory shapes to their exact variant rows", () => {
+    const shapes: readonly (readonly ApparelOptionVariant[])[] = [
+      [{ ...blackM, id: "123e4567-e89b-42d3-a456-426614174011", name: "Charcoal / 25 oz", color: "Charcoal", size: "25 oz" }],
+      [{ ...blackM, id: "123e4567-e89b-42d3-a456-426614174012", name: "White / 15″ × 17″", color: "White", size: "15″ × 17″" }],
+      [{ ...blackM, id: "123e4567-e89b-42d3-a456-426614174013", name: "White / One size", color: "White", size: "One size" }],
+      [{ ...blackM, id: "123e4567-e89b-42d3-a456-426614174014", name: "White / 24″ × 68″", color: "White", size: "24″ × 68″" }],
+      [
+        { ...blackM, id: "123e4567-e89b-42d3-a456-426614174015", name: "White / 3″ × 3″", color: "White", size: "3″ × 3″" },
+        { ...blueM, id: "123e4567-e89b-42d3-a456-426614174016", name: "White / 4″ × 4″", color: "White", size: "4″ × 4″" },
+        { ...blueM, id: "123e4567-e89b-42d3-a456-426614174017", name: "White / 5.5″ × 5.5″", color: "White", size: "5.5″ × 5.5″" },
+      ],
+    ];
+    for (const variants of shapes) {
+      const selection = deriveApparelSelection(variants);
+      expect(selection.variant?.id).toBe(variants[0].id);
+      if (variants.length > 1) {
+        expect(deriveApparelSelection(variants, { color: "White", size: variants[2].size ?? undefined }).variant?.id)
+          .toBe(variants[2].id);
+      }
+    }
+  });
+
+  it("keeps an accessory with missing color or size selectable only by exact variant ID", () => {
+    const bottle = { ...blackM, name: "Bottle / 25 oz", color: null, size: "25 oz" };
+    const selection = deriveApparelSelection([bottle]);
+    expect(selection.mode).toBe("exact");
+    expect(deriveApparelSelection([bottle], { variantId: bottle.id }).variant?.id).toBe(bottle.id);
+  });
+
   it("passes explicit null option attributes through the public parser but rejects missing or invalid fields", () => {
     const defaultOption = { ...blackM, name: "One size", color: null, size: null };
     const parsed = parsePublicApparelVariants([

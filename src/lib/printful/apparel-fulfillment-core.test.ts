@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   processPrintfulApparelJob,
+  type ApparelFulfillmentContext,
   type ApparelFulfillmentDependencies,
   type ApparelFulfillmentJob,
 } from "./apparel-fulfillment-core";
@@ -63,6 +64,8 @@ function job(status: ApparelFulfillmentJob["status"] = "queued"): ApparelFulfill
     finalQuoteTotalCents: 1500,
     catalogRevision: "4",
     approvalVersion: 2,
+    classification: "apparel",
+    accessoryType: null,
     finalStripeAddressVerified: true,
   };
 }
@@ -97,11 +100,12 @@ function dependencies(overrides: Partial<ApparelFulfillmentDependencies> = {}) {
     actions.push({ key, kind, state, safeCode, providerOrderId, hash });
     return true;
   });
-  const context = {
+  const context: ApparelFulfillmentContext = {
     salesMode: "printful_apparel_only",
     fulfillmentEnabled: true,
     approvalEnabled: true,
     classification: "apparel",
+    accessoryType: null,
     approvalVersion: 2,
     storeId: "19050731",
     productId: "492658670",
@@ -166,8 +170,9 @@ function dependencies(overrides: Partial<ApparelFulfillmentDependencies> = {}) {
   const getStripeFacts = vi.fn(async () => ({ verifiedPaid: true, netRevenueCents: 4700, refundOrDispute: false }));
   const recoverFinalAddress = vi.fn(async () => true);
   const recordCostException = vi.fn(async () => true);
+  const getContext = vi.fn(async () => context);
   const deps = {
-    getContext: vi.fn(async () => context),
+    getContext,
     getStripeFacts,
     recoverFinalAddress,
     recordCostException,
@@ -184,12 +189,12 @@ function dependencies(overrides: Partial<ApparelFulfillmentDependencies> = {}) {
     now: () => new Date("2026-11-22T12:00:00.000Z"),
     ...overrides,
   } as unknown as ApparelFulfillmentDependencies;
-  return { deps, updates, actions, defer, update, recordAction, readProduct,
+  return { deps, context, updates, actions, defer, update, recordAction, readProduct,
     findOrder: deps.findOrder as unknown as ReturnType<typeof vi.fn>,
     createDraft: deps.createDraft as unknown as ReturnType<typeof vi.fn>,
     confirmDraft: deps.confirmDraft as unknown as ReturnType<typeof vi.fn>,
     bindFinalQuote, recoverFinalAddress, recordCostException,
-    getContext: deps.getContext, getStripeFacts: deps.getStripeFacts };
+    getContext, getStripeFacts: deps.getStripeFacts };
 }
 
 describe("Printful apparel fulfillment orchestration with injected fakes", () => {
@@ -216,6 +221,68 @@ describe("Printful apparel fulfillment orchestration with injected fakes", () =>
     const tracked = await processPrintfulApparelJob({ ...job("confirmed"), providerOrderId: "987654321" }, fake.deps);
     expect(tracked).toBe("updated");
     expect(fake.updates.at(-1)).toMatchObject({ orderStatus: "fulfilled", jobStatus: "fulfilled" });
+  });
+
+  it("runs an explicitly typed sticker accessory through fake draft, confirmation, and tracking", async () => {
+    const fake = dependencies();
+    fake.getContext.mockResolvedValue({ ...fake.context, classification: "accessory", accessoryType: "stickers" });
+    const accessoryJob = { ...job("queued"), classification: "accessory", accessoryType: "stickers" } as const;
+
+    expect(await processPrintfulApparelJob(accessoryJob, fake.deps)).toBe("updated");
+    expect(fake.createDraft).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      syncVariantId: SYNC_VARIANT, quantity: 1,
+    }), DESIGN);
+    expect(await processPrintfulApparelJob({ ...accessoryJob, status: "draft_created", providerOrderId: "987654321" }, fake.deps)).toBe("updated");
+    expect(fake.confirmDraft.mock.calls[0][4]).toBe(DESIGN);
+    fake.findOrder.mockResolvedValueOnce({ ok: true, value: order("fulfilled") });
+    expect(await processPrintfulApparelJob({ ...accessoryJob, status: "confirmed", providerOrderId: "987654321" }, fake.deps)).toBe("updated");
+    expect(fake.updates.at(-1)).toMatchObject({ orderStatus: "fulfilled", jobStatus: "fulfilled" });
+  });
+
+  it("holds a stale or missing accessory subtype before any provider operation", async () => {
+    const fake = dependencies();
+    fake.getContext.mockResolvedValue({ ...fake.context, classification: "accessory", accessoryType: "gym_bag" });
+    const staleJob = { ...job("queued"), classification: "accessory", accessoryType: "stickers" } as const;
+
+    expect(await processPrintfulApparelJob(staleJob, fake.deps)).toBe("held");
+    expect(fake.getStripeFacts).toHaveBeenCalledOnce();
+    expect(fake.readProduct).not.toHaveBeenCalled();
+    expect(fake.createDraft).not.toHaveBeenCalled();
+  });
+
+  it("preserves read-only tracking after an accessory approval is revoked", async () => {
+    const fake = dependencies();
+    fake.getContext.mockResolvedValue({
+      ...fake.context, approvalEnabled: false, classification: "unclassified", accessoryType: null,
+    });
+    fake.findOrder.mockResolvedValueOnce({ ok: true, value: order("fulfilled") });
+    const trackedJob = {
+      ...job("confirmed"), providerOrderId: "987654321", classification: "accessory", accessoryType: "stickers",
+    } as const;
+
+    expect(await processPrintfulApparelJob(trackedJob, fake.deps)).toBe("updated");
+    expect(fake.findOrder).toHaveBeenCalledOnce();
+    expect(fake.getContext).not.toHaveBeenCalled();
+    expect(fake.createDraft).not.toHaveBeenCalled();
+    expect(fake.confirmDraft).not.toHaveBeenCalled();
+    expect(fake.updates.at(-1)).toMatchObject({ orderStatus: "fulfilled", jobStatus: "fulfilled" });
+  });
+
+  it("reconciles an uncertain accessory draft by its immutable order ID without repeating create", async () => {
+    const fake = dependencies({
+      findOrder: vi.fn(async () => ({ ok: false as const, reason: "not_found" as const })),
+    });
+    fake.getContext.mockResolvedValue({
+      ...fake.context, approvalEnabled: false, classification: "unclassified", accessoryType: null,
+    });
+    const uncertainJob = {
+      ...job("create_unknown"), classification: "accessory", accessoryType: "yoga_mat",
+    } as const;
+
+    expect(await processPrintfulApparelJob(uncertainJob, fake.deps)).toBe("deferred");
+    expect(fake.findOrder).toHaveBeenCalledOnce();
+    expect(fake.getContext).not.toHaveBeenCalled();
+    expect(fake.createDraft).not.toHaveBeenCalled();
   });
 
   it("never repeats create after an unknown outcome and reconciles only its stable external ID", async () => {

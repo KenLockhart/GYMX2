@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { createPrintfulOrdersClient, type PrintfulAddress } from "./apparel-orders-client";
 import { createOrRecoverPrintfulApparelStripeSession } from "./apparel-stripe-session";
-import { resolveApparelCheckoutReadiness, normalizeApparelShippingAddress } from "./apparel-core";
+import { isPrintfulSaleClassification, resolveApparelCheckoutReadiness, normalizeApparelShippingAddress } from "./apparel-core";
 import { createPrintfulStoreCatalogReader, getPrintfulCatalogSyncConfig } from "./catalog-provider";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStripe, isStripeConfigured, isStripeTestMode } from "@/lib/stripe";
@@ -140,7 +140,7 @@ export async function startPrintfulApparelCheckout(input: ApparelCheckoutInput):
   if (!record(state) || state.mode !== "printful_apparel_only" || state.salesEnabled !== true ||
     state.fulfillmentEnabled !== true || !state.refundPolicy || revision === null || !record(product) ||
     !record(approved) || !record(variant) || !record(draft) || product.storeId !== "19050731" ||
-    product.ignored !== false || approved.classification !== "apparel" || approved.enabled !== true ||
+    product.ignored !== false || !isPrintfulSaleClassification(approved.classification, approved.accessoryType) || approved.enabled !== true ||
     String(approved.productId) !== input.productId || !UUID.test(String(approved.itemId)) ||
     variant.approvedForSale !== true ||
     draft.requiredMembershipTier !== "everyone" ||
@@ -168,6 +168,7 @@ export async function startPrintfulApparelCheckout(input: ApparelCheckoutInput):
     catalogRevision: revision,
     approvalVersion: Number(approved.approvalVersion),
     classification: String(approved.classification),
+    accessoryType: approved.accessoryType === null ? null : String(approved.accessoryType),
     enabled: approved.enabled === true,
     priceCents: Number(draft.priceCents),
   };
@@ -222,6 +223,8 @@ export async function startPrintfulApparelCheckout(input: ApparelCheckoutInput):
     !record(afterReadContext.variant) || afterReadContext.variant.configurationFingerprint !== currentVariant.configurationFingerprint ||
     afterReadContext.variant.approvedForSale !== true ||
     !record(afterReadContext.approval) || afterReadContext.approval.approvalVersion !== approved.approvalVersion ||
+    afterReadContext.approval.classification !== approved.classification ||
+    afterReadContext.approval.accessoryType !== approved.accessoryType ||
     !record(afterReadContext.draft) || afterReadContext.draft.requiredMembershipTier !== "everyone" ||
     !record(afterReadContext.state) || afterReadContext.state.salesEnabled !== true || afterReadContext.state.fulfillmentEnabled !== true) {
     return { ok: false, reason: "variant_unavailable" };

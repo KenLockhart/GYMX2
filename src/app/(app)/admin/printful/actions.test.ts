@@ -12,7 +12,12 @@ vi.mock("@/lib/printful/catalog-provider", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: mocks.adminRpc }) }));
 
-import { beginPrintfulCostReviewAction, syncPrintfulCatalogAction, updatePrintfulPreviewCurationAction } from "./actions";
+import {
+  beginPrintfulCostReviewAction,
+  setPrintfulAccessoryApprovalAction,
+  syncPrintfulCatalogAction,
+  updatePrintfulPreviewCurationAction,
+} from "./actions";
 
 function curationForm(audience?: string) {
   const form = new FormData();
@@ -26,6 +31,15 @@ function curationForm(audience?: string) {
     visible_to_all: "on",
   })) form.set(key, value);
   if (audience !== undefined) form.set("required_membership_tier", audience);
+  return form;
+}
+
+function accessoryApprovalForm(accessoryType: string, enabled = true, attested = true) {
+  const form = new FormData();
+  form.set("product_id", "00000000-0000-4000-8000-000000000099");
+  form.set("accessory_type", accessoryType);
+  if (enabled) form.set("enable_accessory", "on");
+  if (attested) form.set("attest_accessory", "on");
   return form;
 }
 
@@ -94,5 +108,37 @@ describe("Printful admin actions", () => {
     await expect(updatePrintfulPreviewCurationAction(curationForm("regular")))
       .rejects.toThrow("NEXT_REDIRECT:/admin/printful?result=invalid_curation");
     expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("requires explicit accessory attestation and an allowlisted type before RPC", async () => {
+    await expect(setPrintfulAccessoryApprovalAction(accessoryApprovalForm("yoga_mat", true, false)))
+      .rejects.toThrow("NEXT_REDIRECT:/admin/printful?result=accessory_attestation_required");
+    await expect(setPrintfulAccessoryApprovalAction(accessoryApprovalForm("apparel")))
+      .rejects.toThrow("NEXT_REDIRECT:/admin/printful?result=accessory_attestation_required");
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+  });
+
+  it("sends a separately typed accessory approval to the server gate", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: 2, error: null });
+    await expect(setPrintfulAccessoryApprovalAction(accessoryApprovalForm("stickers")))
+      .rejects.toThrow("NEXT_REDIRECT:/admin/printful?result=accessory_approved");
+    expect(mocks.adminRpc).toHaveBeenCalledWith("set_printful_accessory_product_approval", {
+      target_product_id: "00000000-0000-4000-8000-000000000099",
+      target_admin_id: "00000000-0000-4000-8000-000000000001",
+      target_accessory_type: "stickers",
+      target_enabled: true,
+      target_accessory_attestation: true,
+    });
+  });
+
+  it("can explicitly disable an accessory approval without asserting approval", async () => {
+    mocks.adminRpc.mockResolvedValue({ data: 3, error: null });
+    await expect(setPrintfulAccessoryApprovalAction(accessoryApprovalForm("gym_bag", false, false)))
+      .rejects.toThrow("NEXT_REDIRECT:/admin/printful?result=accessory_approval_disabled");
+    expect(mocks.adminRpc).toHaveBeenCalledWith("set_printful_accessory_product_approval", expect.objectContaining({
+      target_accessory_type: "gym_bag",
+      target_enabled: false,
+      target_accessory_attestation: false,
+    }));
   });
 });

@@ -8,6 +8,7 @@ import { bindPrintfulUiCostEvidence, isReviewablePrintfulCostProduct } from "@/l
 import { createPrintfulStoreCatalogReader, getPrintfulCatalogSyncConfig, type CompletePrintfulStoreRead } from "@/lib/printful/catalog-provider";
 import { syncPrintfulCatalogToPrivateStage } from "@/lib/printful/catalog-runtime";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { PRINTFUL_ACCESSORY_TYPES } from "@/lib/printful/apparel-core";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -267,4 +268,34 @@ export async function setPrintfulApparelApprovalAction(formData: FormData) {
   revalidatePath("/armory/apparel");
   revalidatePath("/admin/printful");
   safeResult(enabled ? "apparel_approved" : "apparel_approval_disabled");
+}
+
+export async function setPrintfulAccessoryApprovalAction(formData: FormData) {
+  const { profile } = await requireAdmin();
+  const productId = formData.get("product_id");
+  const accessoryType = formData.get("accessory_type");
+  const enabled = formData.get("enable_accessory") === "on";
+  const attested = formData.get("attest_accessory") === "on";
+  if (typeof productId !== "string" || !UUID_PATTERN.test(productId) ||
+    typeof accessoryType !== "string" || !PRINTFUL_ACCESSORY_TYPES.includes(accessoryType as typeof PRINTFUL_ACCESSORY_TYPES[number]) ||
+    (enabled && !attested)) safeResult("accessory_attestation_required");
+  let approvedVersion: unknown = null;
+  let approvalError = false;
+  try {
+    const { data, error } = await createAdminClient().rpc("set_printful_accessory_product_approval", {
+      target_product_id: productId,
+      target_admin_id: profile.id,
+      target_accessory_type: accessoryType,
+      target_enabled: enabled,
+      target_accessory_attestation: enabled && attested,
+    });
+    approvedVersion = data;
+    approvalError = !!error;
+  } catch {
+    approvalError = true;
+  }
+  if (approvalError || !Number.isSafeInteger(approvedVersion) || Number(approvedVersion) < 1) safeResult("accessory_approval_failed");
+  revalidatePath("/armory/apparel");
+  revalidatePath("/admin/printful");
+  safeResult(enabled ? "accessory_approved" : "accessory_approval_disabled");
 }

@@ -54,7 +54,7 @@ describe("Printful apparel page feature gate", () => {
 
     const html = renderToStaticMarkup(await PrintfulApparelPage({ searchParams: Promise.resolve({}) }));
 
-    expect(html).toContain("Apparel checkout is unavailable right now.");
+    expect(html).toContain("Purchases are unavailable right now.");
     expect(html).not.toContain("Test apparel");
     expect(html).not.toContain("data-purchase-form");
     expect(mocks.createClient).not.toHaveBeenCalled();
@@ -67,6 +67,7 @@ describe("Printful apparel page feature gate", () => {
     expect(mocks.createClient).toHaveBeenCalledOnce();
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("list_printful_apparel_catalog");
     expect(html).toContain("Test apparel");
+    expect(html).toContain("Gear &amp; accessories");
     expect(html).toContain("data-purchase-form");
   });
 });

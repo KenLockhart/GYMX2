@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createPrintfulStoreCatalogReader, getPrintfulCatalogSyncConfig } from "./catalog-provider";
 import { createPrintfulOrdersClient } from "./apparel-orders-client";
 import { processPrintfulApparelJob, type ApparelFulfillmentContext, type ApparelFulfillmentJob, type FinalApparelQuote } from "./apparel-fulfillment-core";
+import { isPrintfulSaleClassification } from "./apparel-core";
 import { parseStripeShippingAddress, retrievePrintfulStripeSettlementFacts } from "./apparel-stripe-events";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStripe, isStripeConfigured, isStripeTestMode } from "@/lib/stripe";
@@ -31,8 +32,11 @@ export function parsePrintfulApparelClaimRow(value: unknown, workerId: string): 
   const quantity = safeInteger(value.quantity, 1);
   const approvalVersion = safeInteger(value.approval_version, 1);
   const catalogRevision = value.catalog_revision;
+  const classification = value.classification;
+  const accessoryType = value.accessory_type;
   if (!orderId || !leaseGeneration || typeof status !== "string" || !allowed.has(status) || quantity !== 1 ||
-    !approvalVersion || !(typeof catalogRevision === "string" || Number.isSafeInteger(catalogRevision))) return null;
+    !approvalVersion || !(typeof catalogRevision === "string" || Number.isSafeInteger(catalogRevision)) ||
+    !isPrintfulSaleClassification(classification, accessoryType)) return null;
   const requiredStrings = [
     "provider_external_id", "sync_variant_id", "external_product_id", "provider_external_variant_id",
     "catalog_variant_id", "configuration_fingerprint", "design_identity_fingerprint", "item_title",
@@ -83,6 +87,8 @@ export function parsePrintfulApparelClaimRow(value: unknown, workerId: string): 
     finalQuoteTotalCents,
     catalogRevision: String(catalogRevision),
     approvalVersion,
+    classification: classification as string,
+    accessoryType: accessoryType as string | null,
     finalStripeAddressVerified: value.final_stripe_address_verified === true,
   };
 }
@@ -92,16 +98,19 @@ function parseContext(value: unknown): ApparelFulfillmentContext | null {
   const sales = value.sales;
   const approval = value.approval;
   const catalog = value.catalog;
+  const accessoryType = approval.accessoryType;
   const strings = [
     sales.mode, approval.classification, catalog.storeId, catalog.externalProductId, catalog.variantId,
     catalog.syncVariantId, catalog.configurationFingerprint,
   ];
-  if (strings.some((entry) => typeof entry !== "string")) return null;
+  if (strings.some((entry) => typeof entry !== "string") ||
+    !isPrintfulSaleClassification(approval.classification, accessoryType)) return null;
   return {
     salesMode: sales.mode as string,
     fulfillmentEnabled: sales.fulfillmentEnabled === true,
     approvalEnabled: approval.enabled === true,
     classification: approval.classification as string,
+    accessoryType: accessoryType as string | null,
     approvalVersion: safeInteger(approval.version, 1) ?? 0,
     storeId: catalog.storeId as string,
     productId: catalog.externalProductId as string,

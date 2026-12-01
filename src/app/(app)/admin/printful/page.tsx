@@ -11,8 +11,10 @@ import {
   importPrintfulPreviewAction,
   publishPrintfulPreviewAction,
   setPrintfulApparelApprovalAction,
+  setPrintfulAccessoryApprovalAction,
   updatePrintfulPreviewCurationAction,
 } from "./actions";
+import { parsePrintfulAccessoryApprovalMap, parsePrintfulApparelApprovalMap } from "@/lib/printful/admin-approval-state";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -143,6 +145,10 @@ function resultMessage(value: string | undefined): string | null {
     ["apparel_approval_failed", "The Apparel approval could not be saved. Check that the published preview and exact costs are still eligible."],
     ["apparel_approved", "This published listing is explicitly classified as Apparel. Global sales activation remains separately gated."],
     ["apparel_approval_disabled", "Apparel checkout approval was disabled for this listing."],
+    ["accessory_attestation_required", "Select one of the supported gear types and confirm the published product and exact variants."],
+    ["accessory_approval_failed", "The Gear & accessories approval could not be saved. Check the published preview and current exact costs."],
+    ["accessory_approved", "This published product is explicitly classified as Gear & accessories. Global sales activation remains separately gated."],
+    ["accessory_approval_disabled", "Gear & accessories checkout approval was disabled for this listing."],
   ]);
   if (value.startsWith("synced-")) return `Private catalog sync completed: ${value.slice(7).replace("-", " products and ")} variants.`;
   if (value.startsWith("costs-reviewed-")) return `Private UI cost evidence saved for ${value.slice("costs-reviewed-".length)} variants. Available variants need exact costs; a temporary_out_of_stock range stays unavailable for sale.`;
@@ -164,16 +170,16 @@ export default async function PrintfulAdminPage({
   let apparelApprovalByProduct = new Map<string, boolean>();
   try {
     const { data, error } = await createAdminClient().rpc("get_printful_apparel_admin_approvals");
-    if (!error && Array.isArray(data)) {
-      apparelApprovalByProduct = new Map(data.flatMap((entry: unknown) => {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
-        const row = entry as { product_id?: unknown; enabled?: unknown };
-        return typeof row.product_id === "string" && typeof row.enabled === "boolean"
-          ? [[row.product_id, row.enabled] as const] : [];
-      }));
-    }
+    if (!error) apparelApprovalByProduct = parsePrintfulApparelApprovalMap(data);
   } catch {
     apparelApprovalByProduct = new Map();
+  }
+  let accessoryApprovalByProduct = new Map<string, { enabled: boolean; accessoryType: string }>();
+  try {
+    const { data, error } = await createAdminClient().rpc("get_printful_accessory_admin_approvals");
+    if (!error) accessoryApprovalByProduct = parsePrintfulAccessoryApprovalMap(data);
+  } catch {
+    accessoryApprovalByProduct = new Map();
   }
   let apparelOrders: AdminApparelOrder[] = [];
   let apparelOrdersReadFailed = false;
@@ -250,17 +256,17 @@ export default async function PrintfulAdminPage({
         </p>
       )}
 
-      <section className="space-y-4 rounded-2xl border border-border bg-surface p-5" aria-labelledby="private-apparel-order-status">
+      <section className="space-y-4 rounded-2xl border border-border bg-surface p-5" aria-labelledby="private-printful-order-status">
         <div>
-          <h2 id="private-apparel-order-status" className="text-xl font-semibold">Private Apparel order status</h2>
+          <h2 id="private-printful-order-status" className="text-xl font-semibold">Private Printful order status</h2>
           <p className="mt-1 text-sm text-muted">
             Review holds and supplier-cost exceptions here. This list contains no customer address, payment details or Printful IDs, and has no refund or fulfillment controls.
           </p>
         </div>
         {apparelOrdersReadFailed ? (
-          <p role="status" className="rounded-lg border border-border p-3 text-sm">Private Apparel order status is temporarily unavailable.</p>
+          <p role="status" className="rounded-lg border border-border p-3 text-sm">Private Printful order status is temporarily unavailable.</p>
         ) : apparelOrders.length === 0 ? (
-          <p className="rounded-lg bg-surface-raised p-3 text-sm text-muted">No private Apparel orders have been recorded.</p>
+          <p className="rounded-lg bg-surface-raised p-3 text-sm text-muted">No private Printful orders have been recorded.</p>
         ) : (
           <ul className="space-y-3">
             {apparelOrders.map((order) => (
@@ -391,10 +397,11 @@ export default async function PrintfulAdminPage({
                   <button className="rounded-lg bg-accent px-4 py-2 font-semibold text-accent-foreground">Publish curated Gear preview</button>
                 </form>
               )}
-              {product.importedArmoryItemId && product.importedPublished && product.localProductId && (
+              {product.importedArmoryItemId && product.importedPublished && product.localProductId &&
+                !accessoryApprovalByProduct.has(product.localProductId) && (
                 <form action={setPrintfulApparelApprovalAction} className="space-y-3 rounded-xl border border-accent/40 bg-surface p-4">
                   <input type="hidden" name="product_id" value={product.localProductId} />
-                  <p className="text-sm text-muted">Guest sale approval is separate from publication. Only explicitly reviewed Apparel is eligible; mats, bags, bottles and unclassified gear stay blocked.</p>
+                  <p className="text-sm text-muted">Purchase approval is separate from publication. Apparel and the five supported gear types use separate approvals; ordinary Armory gear remains blocked.</p>
                   <label className="flex gap-2 text-sm">
                     <input type="checkbox" name="enable_apparel" defaultChecked={apparelApprovalByProduct.get(product.localProductId) === true} />
                     Approve this published product as Apparel for guest checkout
@@ -404,6 +411,32 @@ export default async function PrintfulAdminPage({
                     I verified this is Apparel and its exact size/color variants and current scalar Printful costs are reviewed
                   </label>
                   <button className="rounded-lg border border-border px-4 py-2 font-semibold">Save Apparel approval</button>
+                </form>
+              )}
+              {product.importedArmoryItemId && product.importedPublished && product.localProductId &&
+                apparelApprovalByProduct.get(product.localProductId) !== true && (
+                <form action={setPrintfulAccessoryApprovalAction} className="space-y-3 rounded-xl border border-accent/40 bg-surface p-4">
+                  <input type="hidden" name="product_id" value={product.localProductId} />
+                  <p className="text-sm text-muted">Approve only a published Printful product that matches one supported gear type. This does not change its saved price, shipping, image, description or audience.</p>
+                  <label className="grid gap-1 text-sm font-medium">Gear type
+                    <select name="accessory_type" required defaultValue={accessoryApprovalByProduct.get(product.localProductId)?.accessoryType ?? ""} className="rounded-lg border border-border bg-background px-3 py-2">
+                      <option value="" disabled>Choose a gear type</option>
+                      <option value="hydration_bottle">Hydration bottle</option>
+                      <option value="drawstring_bag">Drawstring bag</option>
+                      <option value="gym_bag">Gym bag</option>
+                      <option value="yoga_mat">Yoga mat</option>
+                      <option value="stickers">Stickers</option>
+                    </select>
+                  </label>
+                  <label className="flex gap-2 text-sm">
+                    <input type="checkbox" name="enable_accessory" defaultChecked={accessoryApprovalByProduct.get(product.localProductId)?.enabled === true} />
+                    Approve this published product under the selected gear type
+                  </label>
+                  <label className="flex gap-2 text-sm">
+                    <input type="checkbox" name="attest_accessory" />
+                    I verified the product design, exact variants and current scalar Printful costs match this gear type
+                  </label>
+                  <button className="rounded-lg border border-border px-4 py-2 font-semibold">Save gear approval</button>
                 </form>
               )}
             </article>

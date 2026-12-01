@@ -1,6 +1,6 @@
-# Apparel checkout and Printful-only fulfillment
+# Apparel and gear checkout with Printful-only fulfillment
 
-This runbook describes the apparel-checkout implementation and its current verification status. It is not approval to launch. Customers may purchase only explicitly published, curated apparel previews with a separately approved exact-variant manifest. Publishing a preview alone does not make it purchasable.
+This runbook describes the apparel and gear checkout implementation and its current verification status. It is not approval to launch. Customers may purchase only explicitly published, curated apparel or one of five separately attested gear types (hydration bottle, drawstring bag, gym bag, yoga mat, or stickers) with an approved exact-variant manifest. Each order snapshots its approved product class and, for gear, its constrained subtype so later approval changes cannot rewrite order history. Publishing a preview alone does not make it purchasable. The global sales and fulfillment gates remain off until separately enabled; this feature does not enable them.
 
 ## Customer and fulfillment path
 
