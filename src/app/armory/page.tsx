@@ -6,6 +6,7 @@ import { getCurrentAccount } from "@/lib/auth";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import { parsePrintfulArmorySaleLinks, printfulSaleHrefForItem } from "@/lib/armory-printful-links";
 import type { ArmoryItem, PublicArmoryItem } from "@/lib/types";
 import { T } from "@/i18n/t";
 import { getTr } from "@/i18n/server";
@@ -45,7 +46,18 @@ export default async function PublicArmoryPage({
     : ARMORY_CATEGORIES.filter(({ value }) => value !== "other");
 
   const supabase = await createClient();
+  const printfulCheckoutEnabled = process.env.PRINTFUL_APPAREL_CHECKOUT_ENABLED === "true" &&
+    process.env.PRINTFUL_APPAREL_FULFILLMENT_ENABLED === "true";
+  const saleLinksPromise = printfulCheckoutEnabled ? (async () => {
+    try {
+      const { data, error } = await supabase.rpc("list_printful_armory_sale_links");
+      return error ? null : parsePrintfulArmorySaleLinks(data);
+    } catch {
+      return null;
+    }
+  })() : Promise.resolve(null);
   let items: CatalogItem[] = [];
+  let saleLinks = null as ReturnType<typeof parsePrintfulArmorySaleLinks>;
   let error = false;
   const accountCanReadPrivateInventory = Boolean(
     account && (account.profile.role !== "member" || entitlement?.ok && entitlement.entitlement),
@@ -57,9 +69,10 @@ export default async function PublicArmoryPage({
       .order("created_at", { ascending: false })
       .limit(200);
     if (category) query = query.eq("category", category);
-    const result = await query;
+    const [result, saleLinksResult] = await Promise.all([query, saleLinksPromise]);
     error = Boolean(result.error);
     items = (result.data ?? []) as unknown as SignedInCatalogItem[];
+    saleLinks = saleLinksResult;
   } else {
     let query = supabase
       .from("public_armory_catalog")
@@ -68,9 +81,10 @@ export default async function PublicArmoryPage({
       .limit(200);
     if (category && category !== "other") query = query.eq("category", category);
     else if (category === "other") query = query.limit(0);
-    const result = await query;
+    const [result, saleLinksResult] = await Promise.all([query, saleLinksPromise]);
     error = Boolean(result.error);
     items = (result.data ?? []) as unknown as PublicArmoryItem[];
+    saleLinks = saleLinksResult;
   }
 
   // Authenticated rows are already filtered by audience and visibility in RLS;
@@ -129,9 +143,10 @@ export default async function PublicArmoryPage({
                 : item.coach?.role === "admin"
                   ? "GYMX2"
                   : item.coach?.display_name ?? "Coach";
+              const saleHref = isDisplayOnly(item) ? printfulSaleHrefForItem(saleLinks, item.id) : null;
               return (
                 <li key={item.id} className="overflow-hidden rounded-lg border border-border bg-surface">
-                  <Link href={`/armory/${item.id}`} className="block focus-visible:outline-accent">
+                  <Link href={saleHref ?? `/armory/${item.id}`} className="block focus-visible:outline-accent">
                     <div className="flex aspect-square items-center justify-center overflow-hidden bg-surface-raised">
                       {image ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -150,7 +165,9 @@ export default async function PublicArmoryPage({
                       {price && <p className="font-semibold">{price}</p>}
                       {item.kind === "product" && item.shipping_cents > 0 && <p className="text-xs text-muted">+ {tr("{p0} shipping", { p0: formatPrice(item.shipping_cents) ?? "" })}</p>}
                       {delivery && <p className="text-xs text-muted">{tr("Made to order. Estimated delivery: {min}–{max} weeks.", { min: delivery.minWeeks, max: delivery.maxWeeks })}</p>}
-                      {isDisplayOnly(item) && <p className="text-xs text-accent"><T>Coming soon · Not for sale</T></p>}
+                      {isDisplayOnly(item) && (saleHref
+                        ? <p className="text-xs text-accent"><T>Choose options</T></p>
+                        : <p className="text-xs text-accent"><T>Coming soon · Not for sale</T></p>)}
                     </div>
                   </Link>
                 </li>

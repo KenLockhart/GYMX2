@@ -21,6 +21,7 @@ import {
 } from "@/lib/armory";
 import { confirmCheckoutSession } from "@/lib/purchases";
 import { isPublicArmorySale } from "@/lib/armory-commerce-core";
+import { parsePrintfulArmorySaleLinks, printfulSaleHrefForItem } from "@/lib/armory-printful-links";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import { stripePublishableKey, isStripeTestMode } from "@/lib/stripe";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -94,6 +95,19 @@ export default async function ArmoryItemPage({
     if (data) item = { ...data, file_name: null, visible_to_all: true, coach: null };
   }
   if (!item) notFound();
+
+  let printfulSaleHref: string | null = null;
+  const printfulCheckoutEnabled = process.env.PRINTFUL_APPAREL_CHECKOUT_ENABLED === "true" &&
+    process.env.PRINTFUL_APPAREL_FULFILLMENT_ENABLED === "true";
+  if (isDisplayOnly(item) && printfulCheckoutEnabled) {
+    try {
+      const { data, error } = await supabase.rpc("list_printful_armory_sale_links");
+      const links = error ? null : parsePrintfulArmorySaleLinks(data);
+      printfulSaleHref = printfulSaleHrefForItem(links, item.id);
+    } catch {
+      // A failed link lookup leaves the existing display-only state in place.
+    }
+  }
 
   const owner = Boolean(account && item.coach_id === account.profile.id);
   const admin = account?.profile.role === "admin";
@@ -190,7 +204,11 @@ export default async function ArmoryItemPage({
                 {delivery && <p className="rounded-lg border border-accent bg-surface p-3 text-sm">{tr("Made to order. Estimated delivery: {min}–{max} weeks.", { min: delivery.minWeeks, max: delivery.maxWeeks })}</p>}
                 {isDisplayOnly(item) ? (
                   <div className="space-y-2">
-                    <p role="status" className="rounded-lg border border-accent bg-surface p-3 text-sm"><T>Coming soon · Not for sale</T></p>
+                    {printfulSaleHref ? (
+                      <Link href={printfulSaleHref} className="btn-primary inline-block"><T>Choose options</T></Link>
+                    ) : (
+                      <p role="status" className="rounded-lg border border-accent bg-surface p-3 text-sm"><T>Coming soon · Not for sale</T></p>
+                    )}
                     {item.sizes.length > 0 && <p className="text-sm text-muted"><T>Sizes</T>: {item.sizes.join(", ")}</p>}
                   </div>
                 ) : publicProjection && !publicSale ? (
