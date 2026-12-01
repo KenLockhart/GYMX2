@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(42);
 
 insert into private.printful_apparel_sales_state (
   singleton, mode, sales_enabled, fulfillment_enabled, refund_policy
@@ -198,6 +198,21 @@ select is((select shipping_cents from private.printful_armory_drafts where item_
   'approval preserves the curated free shipping value');
 select is((select count(*)::integer from public.list_printful_apparel_catalog()), 0,
   'the public catalog stays empty while both global purchase gates are paused');
+select is((select count(*)::integer from public.list_printful_armory_sale_links()), 0,
+  'Armory sale links stay empty while the global purchase gates are paused');
+select ok(
+  has_function_privilege('anon', 'public.list_printful_armory_sale_links()', 'EXECUTE')
+  and has_function_privilege('authenticated', 'public.list_printful_armory_sale_links()', 'EXECUTE')
+  and has_function_privilege('service_role', 'public.list_printful_armory_sale_links()', 'EXECUTE')
+  and not exists (
+    select 1 from pg_proc procedure
+    join pg_namespace schema on schema.oid = procedure.pronamespace
+    cross join lateral aclexplode(procedure.proacl) acl
+    where schema.nspname = 'public' and procedure.proname = 'list_printful_armory_sale_links'
+      and acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+  ),
+  'sale link RPC is callable only by the intended client and service roles'
+);
 
 update private.printful_catalog_variants set production_cost_observed_at = now() + interval '1 hour'
 where id = '33333333-3333-4333-8333-333333333301';
@@ -250,6 +265,25 @@ update private.printful_apparel_sales_state set
 where singleton;
 select is((select count(*)::integer from public.list_printful_apparel_catalog()), 5,
   'catalog publishes approved accessories only after the local test explicitly opens both gates');
+select is((select count(*)::integer from public.list_printful_armory_sale_links()), 5,
+  'all five approved public previews have a storefront link after gates open');
+select is((select count(*)::integer from public.list_printful_armory_sale_links() links
+  join private.printful_managed_items managed
+    on managed.item_id = links.item_id and managed.product_id = links.product_id
+  join public.list_printful_apparel_catalog() catalog on catalog.product_id = links.product_id
+  join accessory_qa_refs fixture on fixture.item_id = links.item_id), 5,
+  'each storefront link uses its exact local item/product UUID mapping and a current catalog row');
+select ok(not exists (
+  select 1 from public.list_printful_armory_sale_links() links
+  join public.public_armory_catalog item on item.id = links.item_id
+  where item.kind <> 'preview' or item.required_membership_tier <> 'everyone'
+), 'the RPC exposes only Everyone-visible preview items');
+update private.printful_armory_drafts set required_membership_tier = 'premium'
+where item_id = (select item_id from accessory_qa_refs where product_index = 2);
+select is((select count(*)::integer from public.list_printful_armory_sale_links()), 4,
+  'Premium-only previews disappear from the sale-link projection');
+update private.printful_armory_drafts set required_membership_tier = 'everyone'
+where item_id = (select item_id from accessory_qa_refs where product_index = 2);
 select is((select jsonb_array_length(variants) from public.list_printful_apparel_catalog()
   where product_id = '22222222-2222-4222-8222-222222222201'), 2,
   'same-size bottle colors remain separately mapped sale variants');

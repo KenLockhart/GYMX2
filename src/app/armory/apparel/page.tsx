@@ -2,6 +2,11 @@ import type { Metadata } from "next";
 import { randomBytes, randomUUID } from "node:crypto";
 import { ApparelOrderForm, type PublicApparelVariant } from "./apparel-order-form";
 import { parsePublicApparelVariants } from "@/lib/printful/apparel-options";
+import {
+  filterPrintfulApparelProducts,
+  normalizePrintfulUuid,
+  selectPrintfulApparelProduct,
+} from "@/lib/armory-printful-links";
 import { publicImageUrl } from "@/lib/armory";
 import { ArmoryPublicHeader } from "@/components/armory-public-header";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -24,13 +29,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseProduct(value: unknown): PublicApparelProduct | null {
-  if (!isRecord(value) || typeof value.product_id !== "string" || typeof value.title !== "string" ||
+  const productId = isRecord(value) ? normalizePrintfulUuid(value.product_id) : null;
+  if (!isRecord(value) || !productId || typeof value.title !== "string" ||
     typeof value.description !== "string" || !(value.image_path === null || typeof value.image_path === "string") ||
     !Number.isSafeInteger(value.price_cents) || value.shipping_cents !== 0 || !Array.isArray(value.variants)) return null;
   const variants = parsePublicApparelVariants(value.variants);
   if (!variants?.length) return null;
   return {
-    product_id: value.product_id,
+    product_id: productId,
     title: value.title,
     description: value.description,
     image_path: value.image_path,
@@ -43,18 +49,26 @@ function parseProduct(value: unknown): PublicApparelProduct | null {
 export default async function PrintfulApparelPage({
   searchParams,
 }: {
-  searchParams: Promise<{ cancelled?: string }>;
+  searchParams: Promise<{ cancelled?: string; product?: string | string[] }>;
 }) {
   const params = await searchParams;
+  const productSelection = selectPrintfulApparelProduct(params.product);
   const checkoutEnabled = process.env.PRINTFUL_APPAREL_CHECKOUT_ENABLED === "true" &&
     process.env.PRINTFUL_APPAREL_FULFILLMENT_ENABLED === "true";
   let products: PublicApparelProduct[] = [];
-  if (checkoutEnabled) {
-    const supabase = await createClient();
-    const { data, error } = await supabase.rpc("list_printful_apparel_catalog");
-    products = !error && Array.isArray(data)
-      ? data.map(parseProduct).filter((product): product is PublicApparelProduct => product !== null)
-      : [];
+  if (checkoutEnabled && productSelection.kind !== "invalid") {
+    try {
+      const supabase = await createClient();
+      const { data, error } = await supabase.rpc("list_printful_apparel_catalog");
+      products = !error && Array.isArray(data)
+        ? filterPrintfulApparelProducts(
+          data.map(parseProduct).filter((product): product is PublicApparelProduct => product !== null),
+          productSelection,
+        )
+        : [];
+    } catch {
+      products = [];
+    }
   }
 
   return (

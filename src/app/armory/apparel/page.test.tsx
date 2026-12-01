@@ -32,13 +32,18 @@ const catalogProduct = {
     available: true,
   }],
 };
+const secondCatalogProduct = {
+  ...catalogProduct,
+  product_id: "33333333-3333-4333-8333-333333333333",
+  title: "Second test accessory",
+};
 
 describe("Printful apparel page feature gate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "true");
     vi.stubEnv("PRINTFUL_APPAREL_FULFILLMENT_ENABLED", "true");
-    mocks.rpc.mockResolvedValue({ data: [catalogProduct], error: null });
+    mocks.rpc.mockResolvedValue({ data: [catalogProduct, secondCatalogProduct], error: null });
     mocks.createClient.mockResolvedValue({ rpc: mocks.rpc });
   });
 
@@ -69,5 +74,40 @@ describe("Printful apparel page feature gate", () => {
     expect(html).toContain("Test apparel");
     expect(html).toContain("Gear &amp; accessories");
     expect(html).toContain("data-purchase-form");
+  });
+
+  it("shows only the exact requested published product", async () => {
+    const html = renderToStaticMarkup(await PrintfulApparelPage({
+      searchParams: Promise.resolve({ product: secondCatalogProduct.product_id }),
+    }));
+
+    expect(html).toContain("Second test accessory");
+    expect(html).not.toContain("Test apparel");
+    expect((html.match(/data-purchase-form/g) ?? [])).toHaveLength(1);
+  });
+
+  it.each([
+    "not-a-uuid",
+    [catalogProduct.product_id, secondCatalogProduct.product_id],
+  ])("fails closed for invalid or repeated product selection", async (product) => {
+    const html = renderToStaticMarkup(await PrintfulApparelPage({
+      searchParams: Promise.resolve({ product }),
+    }));
+
+    expect(html).toContain("Purchases are unavailable right now.");
+    expect(html).not.toContain("Test apparel");
+    expect(html).not.toContain("Second test accessory");
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to another product when the exact product is unavailable", async () => {
+    const html = renderToStaticMarkup(await PrintfulApparelPage({
+      searchParams: Promise.resolve({ product: "44444444-4444-4444-8444-444444444444" }),
+    }));
+
+    expect(html).toContain("Purchases are unavailable right now.");
+    expect(html).not.toContain("Test apparel");
+    expect(html).not.toContain("Second test accessory");
+    expect(mocks.createClient).toHaveBeenCalledOnce();
   });
 });
