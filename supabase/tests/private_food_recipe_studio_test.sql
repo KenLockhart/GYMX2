@@ -1,5 +1,6 @@
 begin;
 set local search_path = public, extensions;
+grant usage on schema extensions to authenticated;
 select no_plan();
 
 insert into auth.users (id, email, raw_user_meta_data) values
@@ -7,15 +8,44 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('a4000000-0000-4000-8000-000000000002', 'nutrition-coach@example.test', '{"display_name":"Nutrition Coach"}'),
   ('a4000000-0000-4000-8000-000000000003', 'food-admin@example.test', '{"display_name":"Food Admin"}'),
   ('a4000000-0000-4000-8000-000000000004', 'food-moderator@example.test', '{"display_name":"Food Moderator"}'),
-  ('a4000000-0000-4000-8000-000000000005', 'food-cleanup@example.test', '{"display_name":"Food Cleanup"}');
+  ('a4000000-0000-4000-8000-000000000005', 'food-cleanup@example.test', '{"display_name":"Food Cleanup"}'),
+  ('a4000000-0000-4000-8000-000000000006', 'food-linked-member@example.test', '{"display_name":"Food Linked Member"}');
 update public.profiles set role = 'coach'
-where id = 'a4000000-0000-4000-8000-000000000002';
+where id in (
+  'a4000000-0000-4000-8000-000000000001',
+  'a4000000-0000-4000-8000-000000000002',
+  'a4000000-0000-4000-8000-000000000005'
+);
 update public.profiles set role = 'admin'
 where id = 'a4000000-0000-4000-8000-000000000003';
 update public.profiles set role = 'moderator'
 where id = 'a4000000-0000-4000-8000-000000000004';
+insert into public.coach_credentials (
+  id, coach_id, kind, organization, title, status,
+  professional_classification, jurisdiction_country, jurisdiction_region,
+  authorization_revision
+) values
+  ('a4100000-0000-4000-8000-000000000001', 'a4000000-0000-4000-8000-000000000001',
+   'education', 'Synthetic University', 'Nutrition degree', 'verified',
+   'nutritionist', 'US', 'NY', 1),
+  ('a4100000-0000-4000-8000-000000000002', 'a4000000-0000-4000-8000-000000000002',
+   'education', 'Synthetic University', 'Nutrition degree', 'verified',
+   'nutritionist', 'US', 'NY', 1),
+  ('a4100000-0000-4000-8000-000000000005', 'a4000000-0000-4000-8000-000000000005',
+   'education', 'Synthetic University', 'Nutrition degree', 'verified',
+   'nutritionist', 'US', 'NY', 1);
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, jurisdiction_country,
+  jurisdiction_region, credential_id, credential_revision, source, reviewed_at
+) values
+  ('a4000000-0000-4000-8000-000000000001', 'nutrition_education', 'nutritionist',
+   'approved', 'US', 'NY', 'a4100000-0000-4000-8000-000000000001', 1, 'nutrition_application', now()),
+  ('a4000000-0000-4000-8000-000000000002', 'nutrition_education', 'nutritionist',
+   'approved', 'US', 'NY', 'a4100000-0000-4000-8000-000000000002', 1, 'nutrition_application', now()),
+  ('a4000000-0000-4000-8000-000000000005', 'nutrition_education', 'nutritionist',
+   'approved', 'US', 'NY', 'a4100000-0000-4000-8000-000000000005', 1, 'nutrition_application', now());
 insert into public.coach_members (coach_id, member_id)
-values ('a4000000-0000-4000-8000-000000000002', 'a4000000-0000-4000-8000-000000000001');
+values ('a4000000-0000-4000-8000-000000000002', 'a4000000-0000-4000-8000-000000000006');
 
 set local role authenticated;
 set local search_path = public, extensions;
@@ -25,7 +55,7 @@ select lives_ok(
       (owner_id, name, basis_kind, basis_amount, basis_unit, nutrients)
     values
       ('a4000000-0000-4000-8000-000000000001', 'Synthetic oats', 'per_100g', 100, 'g', '{"energy_kcal":200,"protein_g":8}')$$,
-  'a member can add a private user-entered food label'
+  'an approved nutrition professional can add a private user-entered food label'
 );
 select set_config('test.food_id', (
   select id::text from public.nutrition_foods
@@ -193,6 +223,28 @@ select is((select count(*)::int from public.nutrition_recipes
 
 -- A linked nutrition professional is not granted the member's private library or recipe.
 reset role;
+insert into public.nutrition_foods (
+  id, owner_id, name, basis_kind, basis_amount, basis_unit, nutrients
+) values (
+  'a4300000-0000-4000-8000-000000000006',
+  'a4000000-0000-4000-8000-000000000006',
+  'Linked member legacy label', 'per_100g', 100, 'g', '{"protein_g":5}'
+);
+insert into public.nutrition_recipes (id, owner_id, title, servings)
+values (
+  'a4400000-0000-4000-8000-000000000006',
+  'a4000000-0000-4000-8000-000000000006',
+  'Linked member legacy recipe', 1
+);
+insert into public.nutrition_recipe_ingredients(
+  owner_id, recipe_id, food_id, amount, amount_unit, food_name_snapshot,
+  basis_kind_snapshot, basis_amount_snapshot, basis_unit_snapshot, nutrients_snapshot
+) values (
+  'a4000000-0000-4000-8000-000000000006',
+  'a4400000-0000-4000-8000-000000000006',
+  'a4300000-0000-4000-8000-000000000006',
+  20, 'g', 'Linked member legacy label', 'per_100g', 100, 'g', '{"protein_g":5}'
+);
 set local role authenticated;
 set local search_path = public, extensions;
 set local request.jwt.claims = '{"sub":"a4000000-0000-4000-8000-000000000002","role":"authenticated"}';
@@ -263,12 +315,12 @@ set local role authenticated;
 set local search_path = public, extensions;
 set local request.jwt.claims = '{"sub":"a4000000-0000-4000-8000-000000000005","role":"authenticated"}';
 select is((select count(*)::int from public.nutrition_foods), 0,
-  'unlinked members cannot read another user''s private food library');
+  'another approved author cannot read a different owner''s private food library');
 select lives_ok(
   $$insert into public.nutrition_foods
       (owner_id, name, basis_kind, basis_amount, basis_unit, nutrients)
     values ('a4000000-0000-4000-8000-000000000005', 'Cleanup food', 'per_100g', 100, 'g', '{"protein_g":1}')$$,
-  'an account can create its own food for profile cleanup coverage'
+  'an approved author can create its own food for profile cleanup coverage'
 );
 select set_config('test.cleanup_food_id', (
   select id::text from public.nutrition_foods where owner_id = 'a4000000-0000-4000-8000-000000000005'
@@ -280,6 +332,8 @@ select set_config('test.cleanup_recipe_id', public.save_private_nutrition_recipe
   )), false
 )::text, true);
 reset role;
+delete from public.coach_professional_capabilities
+where coach_id = 'a4000000-0000-4000-8000-000000000005';
 delete from public.profiles where id = 'a4000000-0000-4000-8000-000000000005';
 select is((select count(*)::int from public.nutrition_foods
   where owner_id = 'a4000000-0000-4000-8000-000000000005'), 0,

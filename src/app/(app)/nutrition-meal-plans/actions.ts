@@ -6,6 +6,7 @@ import { requireAuthenticatedAccount } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
 import { MEAL_PLAN_MAX_DAYS, MEAL_SLOTS, type MealSlot, type PlanDayType } from "@/lib/nutrition-meal-plans";
+import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 
 export type PlanMutationResult = ActionState & {
   ok: boolean;
@@ -34,13 +35,19 @@ function actionError(code?: string): string {
   return "We couldn't save that change. Refresh the page and try again.";
 }
 
-async function authenticatedClient() {
-  await requireAuthenticatedAccount();
+async function authenticatedClient(requireNutritionAuthor = false) {
+  const { profile } = await requireAuthenticatedAccount();
+  if (requireNutritionAuthor && !await canAuthorPrivateNutritionContent(profile.role)) return null;
   return createClient();
 }
 
-async function runRpc(name: string, args: Record<string, unknown>): Promise<PlanMutationResult> {
-  const supabase = await authenticatedClient();
+async function runRpc(
+  name: string,
+  args: Record<string, unknown>,
+  requireNutritionAuthor = false,
+): Promise<PlanMutationResult> {
+  const supabase = await authenticatedClient(requireNutritionAuthor);
+  if (!supabase) return { ok: false, error: "Meal-plan authoring is limited to approved nutrition professionals." };
   const { data, error } = await supabase.rpc(name, args);
   if (error) return { ok: false, error: actionError(error.code) };
   const result: PlanMutationResult = { ok: true };
@@ -79,7 +86,8 @@ export async function createNutritionMealPlan(
   if (!title || title.length > 120 || !Number.isInteger(durationDays) || durationDays < 1 || durationDays > MEAL_PLAN_MAX_DAYS) {
     return { error: "Enter a title and a duration from 1 to 366 days." };
   }
-  const supabase = await authenticatedClient();
+  const supabase = await authenticatedClient(true);
+  if (!supabase) return { error: "Meal-plan authoring is limited to approved nutrition professionals." };
   const { data, error } = await supabase.rpc("create_private_nutrition_meal_plan", {
     p_title: title,
     p_duration_days: durationDays,
@@ -110,7 +118,7 @@ export async function updateNutritionMealPlan(input: {
     p_title: input.title.trim(),
     p_duration_days: input.durationDays,
     p_is_template: input.isTemplate,
-  });
+  }, true);
   refreshPlanPaths(input.planId);
   return result;
 }
@@ -131,7 +139,7 @@ export async function setNutritionPlanDayType(input: {
     p_expected_revision: input.revision,
     p_day_index: input.dayIndex,
     p_day_type: input.dayType,
-  });
+  }, true);
   refreshPlanPaths(input.planId);
   return result;
 }
@@ -157,7 +165,7 @@ export async function addNutritionPlanMeal(input: {
     p_day_index: input.dayIndex,
     p_slot: input.slot,
     p_portions: input.portions,
-  });
+  }, true);
   refreshPlanPaths(input.planId);
   return result;
 }
@@ -178,7 +186,7 @@ export async function setNutritionPlanMealPortions(input: {
     p_meal_id: input.mealId,
     p_expected_revision: input.revision,
     p_portions: input.portions,
-  });
+  }, true);
   refreshPlanPaths(input.planId);
   return result;
 }
@@ -204,7 +212,7 @@ export async function moveNutritionPlanMeal(input: {
     p_target_day: input.targetDay,
     p_target_slot: input.targetSlot,
     p_target_position: input.targetPosition,
-  });
+  }, true);
   refreshPlanPaths(input.planId);
   return result;
 }
@@ -221,7 +229,7 @@ export async function deleteNutritionPlanMeal(input: {
     p_plan_id: input.planId,
     p_meal_id: input.mealId,
     p_expected_revision: input.revision,
-  });
+  }, true);
   refreshPlanPaths(input.planId);
   return result;
 }
@@ -238,7 +246,7 @@ export async function refreshNutritionPlanMeal(input: {
     p_plan_id: input.planId,
     p_meal_id: input.mealId,
     p_expected_revision: input.revision,
-  });
+  }, true);
   refreshPlanPaths(input.planId);
   return result;
 }
@@ -256,7 +264,7 @@ export async function duplicateNutritionMealPlan(input: {
     p_plan_id: input.planId,
     p_title: input.title.trim(),
     p_is_template: input.isTemplate,
-  });
+  }, true);
   refreshPlanPaths();
   return result;
 }

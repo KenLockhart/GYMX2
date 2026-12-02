@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAccount } from "@/lib/auth";
 import { parsePositivePortion, type NutritionUnit } from "@/lib/nutrition-studio";
+import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
 
@@ -91,7 +92,10 @@ export async function savePrivateNutritionRecipe(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireAccount();
+  const { profile } = await requireAccount();
+  if (!await canAuthorPrivateNutritionContent(profile.role)) {
+    return { error: "Recipe authoring is limited to approved nutrition professionals." };
+  }
   const parsed = parseRecipe(formData);
   if ("error" in parsed) return { error: parsed.error };
   const supabase = await createClient();
@@ -118,7 +122,10 @@ export async function duplicatePrivateNutritionRecipe(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireAccount();
+  const { profile } = await requireAccount();
+  if (!await canAuthorPrivateNutritionContent(profile.role)) {
+    return { error: "Recipe authoring is limited to approved nutrition professionals." };
+  }
   const recipeId = textField(formData, "recipe_id");
   if (!recipeId) return { error: "Choose a recipe to duplicate." };
   const supabase = await createClient();
@@ -150,7 +157,10 @@ export async function refreshPrivateNutritionRecipeFacts(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireAccount();
+  const { profile } = await requireAccount();
+  if (!await canAuthorPrivateNutritionContent(profile.role)) {
+    return { error: "Recipe authoring is limited to approved nutrition professionals." };
+  }
   const recipeId = textField(formData, "recipe_id");
   if (!recipeId) return { error: "Choose a recipe to refresh." };
   const supabase = await createClient();

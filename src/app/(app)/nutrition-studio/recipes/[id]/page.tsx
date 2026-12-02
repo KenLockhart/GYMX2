@@ -7,7 +7,8 @@ import { requireAccount } from "@/lib/auth";
 import type { NutritionFoodRecord } from "@/components/nutrition-studio/food-entry-form";
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/i18n/t";
-import { refreshPrivateNutritionRecipeFacts, savePrivateNutritionRecipe } from "../../recipe-actions";
+import { deletePrivateNutritionRecipe, refreshPrivateNutritionRecipeFacts, savePrivateNutritionRecipe } from "../../recipe-actions";
+import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 
 export const metadata: Metadata = { title: "Edit private recipe" };
 export const dynamic = "force-dynamic";
@@ -41,19 +42,20 @@ export default async function EditPrivateNutritionRecipePage({
   params: Promise<{ id: string }>;
 }) {
   const { profile } = await requireAccount();
+  const canAuthor = await canAuthorPrivateNutritionContent(profile.role);
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: row }, { data: foodRows }] = await Promise.all([
+  const [{ data: row }, foodResult] = await Promise.all([
     supabase.from("nutrition_recipes")
       .select("id,updated_at,title,description,instructions,servings,prep_minutes,cook_minutes,dietary_tags,allergen_statement")
       .eq("id", id)
       .eq("owner_id", profile.id)
       .maybeSingle(),
-    supabase.from("nutrition_foods")
+    canAuthor ? supabase.from("nutrition_foods")
       .select("id,name,brand,basis_kind,basis_amount,basis_unit,serving_label,serving_mass_g,serving_volume_ml,nutrients,allergen_statement,dietary_tags,is_favorite")
       .eq("owner_id", profile.id)
       .order("name")
-      .limit(500),
+      .limit(500) : Promise.resolve({ data: null }),
   ]);
   if (!row) notFound();
   const { data: ingredientRows } = await supabase.from("nutrition_recipe_ingredients")
@@ -63,7 +65,7 @@ export default async function EditPrivateNutritionRecipePage({
     .order("created_at", { ascending: true });
   const ingredients = (ingredientRows ?? []) as unknown as SavedRecipe["ingredients"];
   const recipe = { ...row, ingredients } as unknown as SavedRecipe;
-  const foods = ((foodRows ?? []) as unknown as FoodRow[]).map(mapFood);
+  const foods = ((foodResult.data ?? []) as unknown as FoodRow[]).map(mapFood);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -73,12 +75,13 @@ export default async function EditPrivateNutritionRecipePage({
       </div>
       <header className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-widest text-accent">GYMX2 · Recipe Studio</p>
-        <h1 className="text-3xl sm:text-4xl"><T>Edit private recipe</T></h1>
+        <h1 className="text-3xl sm:text-4xl">{canAuthor ? <T>Edit private recipe</T> : <T>View private recipe</T>}</h1>
       </header>
-      <section className="rounded-2xl border border-border bg-surface p-5">
-        <RecipeForm key={recipe.updated_at} action={savePrivateNutritionRecipe} foods={foods} initial={recipe} />
-      </section>
-      <section className="rounded-2xl border border-border bg-surface p-5">
+      {canAuthor ? <>
+        <section className="rounded-2xl border border-border bg-surface p-5">
+          <RecipeForm key={recipe.updated_at} action={savePrivateNutritionRecipe} foods={foods} initial={recipe} />
+        </section>
+        <section className="rounded-2xl border border-border bg-surface p-5">
         <h2 className="text-xl font-semibold"><T>Ingredient facts</T></h2>
         <p className="my-2 text-sm text-muted"><T>Food label edits do not change the saved facts for this recipe. Refresh only when you want to replace the captured values with the current food labels.</T></p>
         <ActionForm
@@ -92,7 +95,27 @@ export default async function EditPrivateNutritionRecipePage({
             <T>Refresh saved ingredient facts</T>
           </SubmitButton>
         </ActionForm>
-      </section>
+        </section>
+      </> : <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
+        <p role="status" className="text-sm text-muted"><T>This saved recipe is read-only. Editing or refreshing recipes requires approved, current nutrition authoring access.</T></p>
+        <h2 className="text-2xl font-semibold">{recipe.title}</h2>
+        {recipe.description && <p className="text-muted">{recipe.description}</p>}
+        <p className="text-sm">{recipe.servings} <T>servings</T>{recipe.prep_minutes !== null ? ` · ${recipe.prep_minutes} min prep` : ""}{recipe.cook_minutes !== null ? ` · ${recipe.cook_minutes} min cook` : ""}</p>
+        <h3 className="text-lg font-semibold"><T>Ingredients</T></h3>
+        <ul className="list-disc space-y-1 pl-6 text-sm">
+          {recipe.ingredients.map((ingredient) => <li key={ingredient.id}>
+            {ingredient.amount} {ingredient.amount_unit} · {ingredient.food_name_snapshot}{ingredient.food_brand_snapshot ? ` (${ingredient.food_brand_snapshot})` : ""}
+          </li>)}
+        </ul>
+        <h3 className="text-lg font-semibold"><T>Instructions</T></h3>
+        <p className="whitespace-pre-wrap text-sm">{recipe.instructions}</p>
+        <p className="text-sm"><span className="font-medium"><T>Allergen information:</T></span> {recipe.allergen_statement ? <><T>User-entered:</T> {recipe.allergen_statement}</> : <T>Unknown</T>}</p>
+        <ActionForm action={deletePrivateNutritionRecipe} confirmMessage="Delete this private recipe?" className="flex items-center gap-3">
+          <input type="hidden" name="recipe_id" value={id} />
+          <SubmitButton pendingText="Deleting…" className="text-sm text-danger underline"><T>Delete recipe</T></SubmitButton>
+          <FormStatus />
+        </ActionForm>
+      </section>}
     </div>
   );
 }

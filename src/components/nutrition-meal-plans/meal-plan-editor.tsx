@@ -35,12 +35,14 @@ export function NutritionMealPlanEditor({
   meals,
   ingredients,
   recipes,
+  canAuthor,
 }: {
   plan: NutritionMealPlan;
   days: NutritionMealPlanDay[];
   meals: NutritionPlanMeal[];
   ingredients: NutritionPlanMealIngredient[];
   recipes: OwnNutritionRecipe[];
+  canAuthor: boolean;
 }) {
   const router = useRouter();
   const [revision, setRevision] = useState(plan.revision);
@@ -64,7 +66,7 @@ export function NutritionMealPlanEditor({
   }, [ingredients]);
 
   async function perform(task: () => Promise<PlanMutationResult>) {
-    if (busy) return;
+    if (busy || !canAuthor) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -113,6 +115,7 @@ export function NutritionMealPlanEditor({
   }
 
   function dropInto(dayIndex: number, slot: MealSlot, position: number, event: React.DragEvent) {
+    if (!canAuthor) return;
     event.preventDefault();
     event.stopPropagation();
     const mealId = draggedMealId ?? event.dataTransfer.getData("text/plain");
@@ -129,6 +132,7 @@ export function NutritionMealPlanEditor({
   }
 
   function moveRelative(meal: NutritionPlanMeal, delta: -1 | 1) {
+    if (!canAuthor) return;
     const peers = meals.filter((item) => item.day_index === meal.day_index && item.slot === meal.slot)
       .sort((a, b) => a.position - b.position);
     const current = peers.findIndex((item) => item.id === meal.id);
@@ -150,7 +154,9 @@ export function NutritionMealPlanEditor({
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Private meal plan · revision {revision}</p>
         <h1 className="text-4xl sm:text-5xl">{plan.title}</h1>
         <p className="max-w-3xl text-muted">
-          Each meal keeps its own recipe and ingredient snapshot. Use “Refresh from recipe” only when you want to replace that saved snapshot with the current recipe.
+          {canAuthor
+            ? "Each meal keeps its own recipe and ingredient snapshot. Use “Refresh from recipe” only when you want to replace that saved snapshot with the current recipe."
+            : "This plan is read-only. Plan structure and recipe snapshots are managed by approved nutrition professionals; your owner-scoped grocery checklist remains available."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Link className="btn-primary" href={`/nutrition-meal-plans/${plan.id}/groceries`}>Open grocery list</Link>
@@ -165,7 +171,7 @@ export function NutritionMealPlanEditor({
         </p>
       )}
 
-      <section className="grid gap-5 lg:grid-cols-2">
+      {canAuthor ? <section className="grid gap-5 lg:grid-cols-2">
         <form onSubmit={submitDetails} className="space-y-4 rounded-2xl border border-border bg-surface p-5">
           <h2 className="text-xl font-semibold">Plan details</h2>
           <label className="block space-y-1.5">
@@ -219,12 +225,14 @@ export function NutritionMealPlanEditor({
             </>
           )}
         </form>
-      </section>
+      </section> : <p role="status" className="rounded-xl border border-border bg-surface p-4 text-sm text-muted">
+        Existing plan details and saved recipe facts can be viewed or printed. Plan edits require approved, current nutrition authoring access.
+      </p>}
 
       <section className="space-y-5">
         <div>
           <h2 className="text-2xl">Plan days</h2>
-          <p className="text-sm text-muted">Drag a meal to another slot, or use the move and reorder controls for keyboard and touch.</p>
+          <p className="text-sm text-muted">{canAuthor ? "Drag a meal to another slot, or use the move and reorder controls for keyboard and touch." : "Saved meals and ingredient facts are shown below."}</p>
         </div>
         <div className="space-y-5">
           {days.map((day) => {
@@ -233,7 +241,7 @@ export function NutritionMealPlanEditor({
               <article key={day.day_index} className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
                 <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-xl font-semibold">Day {day.day_index}</h3>
-                  <label className="flex items-center gap-2 text-sm">
+                  {canAuthor ? <label className="flex items-center gap-2 text-sm">
                     <span>Day type</span>
                     <select
                       className="field-input min-w-36"
@@ -249,7 +257,7 @@ export function NutritionMealPlanEditor({
                       <option value="training">Training day</option>
                       <option value="rest">Rest day</option>
                     </select>
-                  </label>
+                  </label> : <span className="text-sm text-muted">{day.day_type === "training" ? "Training day" : "Rest day"}</span>}
                 </header>
                 <div className="grid gap-3 xl:grid-cols-2">
                   {MEAL_SLOTS.map((slot) => {
@@ -260,8 +268,8 @@ export function NutritionMealPlanEditor({
                         key={slot.value}
                         aria-label={`Day ${day.day_index}, ${slot.label}`}
                         className="min-h-32 rounded-xl border border-dashed border-border bg-surface-muted p-3"
-                        onDragOver={(event) => event.preventDefault()}
-                        onDrop={(event) => dropInto(day.day_index, slot.value, slotMeals.length + 1, event)}
+                        onDragOver={canAuthor ? (event) => event.preventDefault() : undefined}
+                        onDrop={canAuthor ? (event) => dropInto(day.day_index, slot.value, slotMeals.length + 1, event) : undefined}
                       >
                         <h4 className="mb-2 text-sm font-semibold">{slot.label}</h4>
                         {slotMeals.length === 0 ? <p className="text-xs text-muted">Drop a meal here or add one above.</p> : (
@@ -269,19 +277,20 @@ export function NutritionMealPlanEditor({
                             {slotMeals.map((meal, index) => (
                               <li
                                 key={`${meal.id}:${revision}`}
-                                draggable={!busy}
-                                onDragStart={(event) => {
+                                draggable={canAuthor && !busy}
+                                onDragStart={canAuthor ? (event) => {
                                   setDraggedMealId(meal.id);
                                   event.dataTransfer.setData("text/plain", meal.id);
                                   event.dataTransfer.effectAllowed = "move";
-                                }}
-                                onDragEnd={() => setDraggedMealId(null)}
-                                onDragOver={(event) => event.preventDefault()}
-                                onDrop={(event) => dropInto(day.day_index, slot.value, index + 1, event)}
+                                } : undefined}
+                                onDragEnd={canAuthor ? () => setDraggedMealId(null) : undefined}
+                                onDragOver={canAuthor ? (event) => event.preventDefault() : undefined}
+                                onDrop={canAuthor ? (event) => dropInto(day.day_index, slot.value, index + 1, event) : undefined}
                                 className="rounded-xl border border-border bg-surface p-3 shadow-sm"
                               >
                                 <MealCard
                                   meal={meal}
+                                  canAuthor={canAuthor}
                                   index={index}
                                   count={slotMeals.length}
                                   planId={plan.id}
@@ -306,7 +315,7 @@ export function NutritionMealPlanEditor({
         </div>
       </section>
       <footer className="flex flex-wrap gap-2 border-t border-border pt-5">
-        <button
+        {canAuthor && <button
           type="button"
           className="btn-secondary"
           disabled={busy}
@@ -314,7 +323,7 @@ export function NutritionMealPlanEditor({
             const copyTitle = window.prompt("Name the private copy", `${plan.title} copy`);
             if (copyTitle) void perform(() => duplicateNutritionMealPlan({ planId: plan.id, title: copyTitle, isTemplate: false }));
           }}
-        >Duplicate plan</button>
+        >Duplicate plan</button>}
         <Link className="btn-secondary text-danger" href="/nutrition-meal-plans">Delete or manage plans</Link>
       </footer>
     </div>
@@ -323,6 +332,7 @@ export function NutritionMealPlanEditor({
 
 function MealCard({
   meal,
+  canAuthor,
   index,
   count,
   planId,
@@ -334,6 +344,7 @@ function MealCard({
   onMoveRelative,
 }: {
   meal: NutritionPlanMeal;
+  canAuthor: boolean;
   index: number;
   count: number;
   planId: string;
@@ -366,7 +377,7 @@ function MealCard({
           <p className="font-semibold">{meal.recipe_snapshot.title}</p>
           <p className="text-xs text-muted">{meal.portions} portions · snapshot based on {meal.recipe_snapshot.servings} recipe servings</p>
         </div>
-        <span className="cursor-grab text-xs text-muted" aria-hidden="true">↕ Drag</span>
+        {canAuthor && <span className="cursor-grab text-xs text-muted" aria-hidden="true">↕ Drag</span>}
       </div>
       {meal.recipe_snapshot.description && <p className="text-sm text-muted">{meal.recipe_snapshot.description}</p>}
       <ul className="list-inside list-disc space-y-0.5 text-xs text-muted">
@@ -380,6 +391,7 @@ function MealCard({
       {meal.recipe_snapshot.allergen_statement && (
         <p className="rounded-lg bg-surface-muted p-2 text-xs">Saved allergen statement: {meal.recipe_snapshot.allergen_statement}</p>
       )}
+      {canAuthor ? <>
       <form onSubmit={savePortions} className="flex flex-wrap items-end gap-2">
         <label className="space-y-1 text-xs">
           <span className="block">Recipe portions</span>
@@ -460,6 +472,7 @@ function MealCard({
           {meal.recipe_id === null && <p className="text-xs text-muted">The source recipe was removed. This plan keeps its original saved snapshot.</p>}
         </div>
       )}
+      </> : <p className="text-xs text-muted">{meal.portions} recipe portions · saved ingredient facts</p>}
     </div>
   );
 }

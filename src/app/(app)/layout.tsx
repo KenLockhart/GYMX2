@@ -15,6 +15,7 @@ import {
   type Role,
 } from "@/lib/nav";
 import { createClient } from "@/lib/supabase/server";
+import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 
 export default async function AppLayout({
   children,
@@ -52,6 +53,7 @@ export default async function AppLayout({
   }
 
   const role = profile.role as Role;
+  const nutritionAuthor = await canAuthorPrivateNutritionContent(profile.role);
   const { data: nutritionCapabilityRows } = role === "coach"
     ? await supabase
         .from("coach_professional_capabilities")
@@ -97,8 +99,8 @@ export default async function AppLayout({
           initials={initials(profile.display_name)}
           roleLabel={t.common.roles[role] ?? t.common.roles.member}
           primary={primaryNav(role, trainerProfile).map(name)}
-          groups={menuGroups(role, nutritionProfile, trainerProfile).map(group)}
-          destinations={allDestinations(role, nutritionProfile, trainerProfile).map(name)}
+          groups={menuGroups(role, nutritionProfile, trainerProfile, nutritionAuthor).map(group)}
+          destinations={allDestinations(role, nutritionProfile, trainerProfile, nutritionAuthor).map(name)}
           messagesHref={messagesHref(role)}
           messagesLabel={
             role === "admin" ? "Review conversations" : t.nav.links["/messages"]

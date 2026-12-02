@@ -90,13 +90,18 @@ export function menuGroups(
   role: Role,
   nutritionProfile = false,
   trainerProfile = true,
+  nutritionAuthor = false,
 ): NavGroup[] {
+  const showNutritionAuthoring = role === "coach" && nutritionAuthor;
   const account: NavGroup = {
     title: "Account",
     items: [
       item("/profile", "Profile and settings", "profile"),
       item("/notifications", "Notifications", "notifications"),
-      item("/nutrition-studio", "Food library and recipes", "library"),
+      ...(showNutritionAuthoring
+        ? [item("/nutrition-studio", "Food library and recipes", "library")]
+        : []),
+      item("/nutrition-meal-plans", "Meal plans and groceries", "library"),
       item("/membership", "Platform membership", "memberships"),
       ...(role === "admin"
         ? []
@@ -233,6 +238,7 @@ export function allDestinations(
   role: Role,
   nutritionProfile = false,
   trainerProfile = true,
+  nutritionAuthor = false,
 ): NavItem[] {
   const seen = new Set<string>();
   const list = [
@@ -242,7 +248,7 @@ export function allDestinations(
       role === "admin" ? "Review conversations" : "Messages",
       "messages",
     ),
-    ...menuGroups(role, nutritionProfile, trainerProfile).flatMap((g) => g.items),
+    ...menuGroups(role, nutritionProfile, trainerProfile, nutritionAuthor).flatMap((g) => g.items),
     ...(role === "admin"
       ? [ADMIN_NAV.overview, ...ADMIN_NAV.groups.flatMap((g) => g.items)]
       : []),

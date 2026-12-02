@@ -11,13 +11,36 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('a5000000-0000-4000-8000-000000000004', 'meal-moderator@example.test', '{"display_name":"Meal Moderator"}'),
   ('a5000000-0000-4000-8000-000000000005', 'meal-cleanup@example.test', '{"display_name":"Meal Cleanup"}');
 update public.profiles set role = 'coach'
-  where id = 'a5000000-0000-4000-8000-000000000002';
+  where id in ('a5000000-0000-4000-8000-000000000001',
+               'a5000000-0000-4000-8000-000000000002');
 update public.profiles set role = 'admin'
   where id = 'a5000000-0000-4000-8000-000000000003';
 update public.profiles set role = 'moderator'
   where id = 'a5000000-0000-4000-8000-000000000004';
 insert into public.coach_members(coach_id, member_id)
-  values ('a5000000-0000-4000-8000-000000000002', 'a5000000-0000-4000-8000-000000000001');
+  values ('a5000000-0000-4000-8000-000000000002', 'a5000000-0000-4000-8000-000000000005');
+insert into public.coach_credentials (
+  id, coach_id, kind, organization, title, status,
+  professional_classification, jurisdiction_country, jurisdiction_region,
+  authorization_revision
+) values
+  ('a5100000-0000-4000-8000-000000000001', 'a5000000-0000-4000-8000-000000000001',
+   'education', 'Synthetic University', 'Nutrition degree', 'verified',
+   'nutritionist', 'US', 'NY', 1),
+  ('a5100000-0000-4000-8000-000000000002', 'a5000000-0000-4000-8000-000000000002',
+   'education', 'Synthetic University', 'Nutrition degree', 'verified',
+   'nutritionist', 'US', 'NY', 1);
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, jurisdiction_country,
+  jurisdiction_region, credential_id, credential_revision, source, reviewed_at
+) values
+  ('a5000000-0000-4000-8000-000000000001', 'nutrition_education', 'nutritionist',
+   'approved', 'US', 'NY', 'a5100000-0000-4000-8000-000000000001', 1, 'nutrition_application', now()),
+  ('a5000000-0000-4000-8000-000000000002', 'nutrition_education', 'nutritionist',
+   'approved', 'US', 'NY', 'a5100000-0000-4000-8000-000000000002', 1, 'nutrition_application', now());
+insert into public.nutrition_meal_plans(id, owner_id, title, duration_days) values
+  ('a5200000-0000-4000-8000-000000000003', 'a5000000-0000-4000-8000-000000000003', 'Legacy admin plan', 1),
+  ('a5200000-0000-4000-8000-000000000004', 'a5000000-0000-4000-8000-000000000004', 'Legacy moderator plan', 1);
 
 set local role authenticated;
 set local search_path = public, extensions;
@@ -299,49 +322,7 @@ select is(public.delete_private_nutrition_grocery_item(
 
 select is((select count(*)::integer from public.nutrition_meal_plans
   where owner_id = 'a5000000-0000-4000-8000-000000000001'), 2,
-  'member owns the original and copied plans');
-
-reset role;
-set local role authenticated;
-set local search_path = public, extensions;
-set local request.jwt.claims = '{"sub":"a5000000-0000-4000-8000-000000000002","role":"authenticated"}';
-select is((select count(*)::integer from public.nutrition_meal_plans), 0,
-  'linked coach cannot read a member meal plan');
-select is((select count(*)::integer from public.nutrition_plan_meals), 0,
-  'linked coach cannot read another owner meals');
-select is((select count(*)::integer from public.nutrition_grocery_items), 0,
-  'linked coach cannot read another owner grocery list');
-select set_config('test.coach_plan_id', public.create_private_nutrition_meal_plan(
-  'Coach owned private plan', 1, false)::text, true);
-select is((select count(*)::integer from public.nutrition_meal_plans
-  where id = current_setting('test.coach_plan_id')::uuid and owner_id = 'a5000000-0000-4000-8000-000000000002'), 1,
-  'a linked coach can create and read their own private plan');
-select throws_ok($$select public.update_private_nutrition_meal_plan(
-  current_setting('test.plan_id')::uuid, 1, 'Coach takeover', 90, false)$$,
-  'P0002', 'Meal plan not found', 'linked professional cannot mutate a member plan');
-
-reset role;
-set local role authenticated;
-set local search_path = public, extensions;
-set local request.jwt.claims = '{"sub":"a5000000-0000-4000-8000-000000000003","role":"authenticated"}';
-select is((select count(*)::integer from public.nutrition_meal_plans), 0,
-  'admin cannot read another account private plans');
-select set_config('test.admin_plan_id', public.create_private_nutrition_meal_plan(
-  'Admin owned private plan', 1, false)::text, true);
-select is((select count(*)::integer from public.nutrition_meal_plans
-  where id = current_setting('test.admin_plan_id')::uuid and owner_id = 'a5000000-0000-4000-8000-000000000003'), 1,
-  'an admin can create and read their own private plan');
-reset role;
-set local role authenticated;
-set local search_path = public, extensions;
-set local request.jwt.claims = '{"sub":"a5000000-0000-4000-8000-000000000004","role":"authenticated"}';
-select is((select count(*)::integer from public.nutrition_grocery_lists), 0,
-  'moderator cannot read another account private grocery lists');
-select set_config('test.moderator_plan_id', public.create_private_nutrition_meal_plan(
-  'Moderator owned private plan', 1, false)::text, true);
-select is((select count(*)::integer from public.nutrition_meal_plans
-  where id = current_setting('test.moderator_plan_id')::uuid and owner_id = 'a5000000-0000-4000-8000-000000000004'), 1,
-  'a moderator can create and read their own private plan');
+  'approved nutrition author owns the original and copied plans');
 
 reset role;
 insert into public.nutrition_meal_plans(owner_id, title, duration_days)
@@ -375,6 +356,89 @@ insert into public.nutrition_grocery_items(
 ) values (current_setting('test.cleanup_list_id')::uuid,
   'a5000000-0000-4000-8000-000000000005', 'generated', 'other', 'Cleanup food', 1, 'g',
   'b5000000-0000-4000-8000-000000000001', '{}');
+
+set local role authenticated;
+set local search_path = public, extensions;
+set local request.jwt.claims = '{"sub":"a5000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select is((select count(*)::integer from public.nutrition_meal_plans), 0,
+  'linked coach cannot read a member meal plan');
+select is((select count(*)::integer from public.nutrition_plan_meals), 0,
+  'linked coach cannot read another owner meals');
+select is((select count(*)::integer from public.nutrition_grocery_items), 0,
+  'linked coach cannot read another owner grocery list');
+select set_config('test.coach_plan_id', public.create_private_nutrition_meal_plan(
+  'Coach owned private plan', 1, false)::text, true);
+select is((select count(*)::integer from public.nutrition_meal_plans
+  where id = current_setting('test.coach_plan_id')::uuid and owner_id = 'a5000000-0000-4000-8000-000000000002'), 1,
+  'a linked coach can create and read their own private plan');
+select throws_ok($$select public.update_private_nutrition_meal_plan(
+  current_setting('test.plan_id')::uuid, 1, 'Coach takeover', 90, false)$$,
+  'P0002', 'Meal plan not found', 'linked professional cannot mutate a member plan');
+
+reset role;
+set local role authenticated;
+set local search_path = public, extensions;
+set local request.jwt.claims = '{"sub":"a5000000-0000-4000-8000-000000000003","role":"authenticated"}';
+select is((select count(*)::integer from public.nutrition_meal_plans
+  where owner_id <> 'a5000000-0000-4000-8000-000000000003'), 0,
+  'admin cannot read another account private plans');
+select is((select count(*)::integer from public.nutrition_meal_plans
+  where id = 'a5200000-0000-4000-8000-000000000003' and owner_id = 'a5000000-0000-4000-8000-000000000003'), 1,
+  'an admin can still read their own legacy plan');
+select is(public.can_author_private_nutrition_content(), false,
+  'admin authoring access fails closed');
+select throws_ok($$select public.create_private_nutrition_meal_plan('Admin plan', 1, false)$$,
+  '42501', 'Approved nutrition professional access required', 'admin cannot create a new plan');
+select throws_ok($$select public.update_private_nutrition_meal_plan(
+  'a5200000-0000-4000-8000-000000000003', 1, 'Admin edit', 1, false)$$,
+  '42501', 'Approved nutrition professional access required', 'admin cannot edit legacy plan structure');
+select is(public.delete_private_nutrition_meal_plan('a5200000-0000-4000-8000-000000000003'), true,
+  'admin can delete their own legacy plan');
+reset role;
+set local role authenticated;
+set local search_path = public, extensions;
+set local request.jwt.claims = '{"sub":"a5000000-0000-4000-8000-000000000004","role":"authenticated"}';
+select is((select count(*)::integer from public.nutrition_grocery_lists), 0,
+  'moderator cannot read another account private grocery lists');
+select is((select count(*)::integer from public.nutrition_meal_plans
+  where id = 'a5200000-0000-4000-8000-000000000004' and owner_id = 'a5000000-0000-4000-8000-000000000004'), 1,
+  'moderator can still read their own legacy plan');
+select is(public.can_author_private_nutrition_content(), false,
+  'moderator authoring access fails closed');
+select throws_ok($$select public.create_private_nutrition_meal_plan('Moderator plan', 1, false)$$,
+  '42501', 'Approved nutrition professional access required', 'moderator cannot create a plan');
+select throws_ok($$select public.duplicate_private_nutrition_meal_plan(
+  'a5200000-0000-4000-8000-000000000004', 'Moderator copy', false)$$,
+  '42501', 'Approved nutrition professional access required', 'moderator cannot duplicate a plan');
+select is(public.delete_private_nutrition_meal_plan('a5200000-0000-4000-8000-000000000004'), true,
+  'moderator can delete their own legacy plan');
+
+reset role;
+set local role authenticated;
+set local search_path = public, extensions;
+set local request.jwt.claims = '{"sub":"a5000000-0000-4000-8000-000000000005","role":"authenticated"}';
+select is(public.can_author_private_nutrition_content(), false,
+  'member cannot author meal plans');
+select is((select count(*)::integer from public.nutrition_meal_plans
+  where id = current_setting('test.cleanup_plan_id')::uuid), 1,
+  'member can read their own legacy plan');
+select throws_ok($$select public.update_private_nutrition_meal_plan(
+  current_setting('test.cleanup_plan_id')::uuid, 1, 'Member edit', 1, false)$$,
+  '42501', 'Approved nutrition professional access required',
+  'member cannot structurally edit a legacy plan');
+select set_config('test.cleanup_manual_item_id', public.add_private_nutrition_grocery_item(
+  current_setting('test.cleanup_list_id')::uuid, 'Lemons', 2, 'serving', 'produce')::text, true);
+select lives_ok($$select public.set_private_nutrition_grocery_item_checked(
+  current_setting('test.cleanup_list_id')::uuid,
+  current_setting('test.cleanup_manual_item_id')::uuid, true)$$,
+  'member can still use the owner-scoped manual grocery checklist');
+select is((select checked from public.nutrition_grocery_items
+  where id = current_setting('test.cleanup_manual_item_id')::uuid), true,
+  'member grocery checklist state persists');
+select is(public.delete_private_nutrition_meal_plan(
+  current_setting('test.cleanup_plan_id')::uuid), true,
+  'member can delete their own legacy plan');
+reset role;
 delete from auth.users where id = 'a5000000-0000-4000-8000-000000000005';
 select is((select count(*)::integer from public.nutrition_meal_plans
   where owner_id = 'a5000000-0000-4000-8000-000000000005'), 0,
