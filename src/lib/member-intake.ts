@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mifflinStJeorRestingEnergy } from "./nutrition-estimates";
 
 export const INTAKE_STEPS = [
   "basic",
@@ -275,6 +276,10 @@ export function centimetersToInches(cm: number) {
   return cm / 2.54;
 }
 
+export function inchesToCentimeters(inches: number) {
+  return inches * 2.54;
+}
+
 export function feetAndInchesToInches(feet: number, inches: number) {
   if (!Number.isInteger(feet) || !Number.isInteger(inches) || feet < 0 || inches < 0 || inches > 11) {
     return null;
@@ -284,6 +289,10 @@ export function feetAndInchesToInches(feet: number, inches: number) {
 
 export function kilogramsToPounds(kg: number) {
   return kg * 2.2046226218;
+}
+
+export function poundsToKilograms(pounds: number) {
+  return pounds / 2.2046226218;
 }
 
 export type MemberWeightUnit = "lb" | "kg";
@@ -345,11 +354,17 @@ export function buildPlanInputs(intake: MemberIntakeDraft): PlanInputs {
     intake.sex !== "prefer_not_to_say" &&
     intake.activity_level !== undefined
   ) {
-    const weightKg = currentWeight / 2.2046226218;
-    const heightCm = intake.height_in * 2.54;
-    const sexAdjustment = intake.sex === "male" ? 5 : -161;
-    const bmr = 10 * weightKg + 6.25 * heightCm - 5 * intake.age + sexAdjustment;
-    estimatedMaintenanceCalories = round(bmr * activityFactors[intake.activity_level]);
+    const weightKg = poundsToKilograms(currentWeight);
+    const heightCm = inchesToCentimeters(intake.height_in);
+    const bmr = mifflinStJeorRestingEnergy(
+      weightKg,
+      heightCm,
+      intake.age,
+      intake.sex === "male" ? "male" : "female",
+    );
+    if (bmr !== null) {
+      estimatedMaintenanceCalories = round(bmr * activityFactors[intake.activity_level]);
+    }
   }
 
   const calorieTarget =

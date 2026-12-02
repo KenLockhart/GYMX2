@@ -1,0 +1,23 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { NutritionMealPlanEditor } from "@/components/nutrition-meal-plans/meal-plan-editor";
+import { requireAuthenticatedAccount } from "@/lib/auth";
+import { loadOwnNutritionMealPlan } from "@/lib/nutrition-meal-plans-server";
+
+export const metadata: Metadata = { title: "Private meal plan" };
+
+export default async function NutritionMealPlanPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { profile } = await requireAuthenticatedAccount();
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const data = await loadOwnNutritionMealPlan(id, profile.id);
+  return (
+    <main className="mx-auto max-w-7xl">
+      <NutritionMealPlanEditor key={`${data.plan.id}:${data.plan.revision}`} {...data} />
+    </main>
+  );
+}
