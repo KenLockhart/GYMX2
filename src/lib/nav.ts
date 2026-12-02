@@ -98,6 +98,9 @@ export function menuGroups(
     items: [
       item("/profile", "Profile and settings", "profile"),
       item("/notifications", "Notifications", "notifications"),
+      ...(role === "member"
+        ? [item("/nutrition-journal", "Food and water journal", "track")]
+        : []),
       ...(showNutritionAuthoring
         ? [item("/nutrition-studio", "Food library and recipes", "library")]
         : []),

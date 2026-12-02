@@ -61,6 +61,15 @@ describe("menus", () => {
       expect(allDestinations(role, false, true, true).some((entry) => entry.href === "/nutrition-studio"), role).toBe(role === "coach");
     }
   });
+  it("makes the personal journal searchable and visible only to members", () => {
+    for (const role of roles) {
+      const journalLinks = allDestinations(role).filter((entry) => entry.href === "/nutrition-journal");
+      expect(journalLinks, role).toHaveLength(role === "member" ? 1 : 0);
+    }
+    expect(allDestinations("member").find((entry) => entry.href === "/nutrition-journal")?.label)
+      .toBe("Food and water journal");
+    expect(allDestinations("coach", false, true, true).some((entry) => entry.href === "/nutrition-journal")).toBe(false);
+  });
   it("keeps private plan and grocery access discoverable for every role", () => {
     for (const role of roles) {
       expect(allDestinations(role).some((entry) => entry.href === "/nutrition-meal-plans"), role).toBe(true);
