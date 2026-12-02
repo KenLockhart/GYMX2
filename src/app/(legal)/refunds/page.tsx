@@ -11,10 +11,10 @@ export default function RefundsPage() {
       <p className="updated">Last updated {LEGAL_UPDATED}</p>
 
       <p>
-        Items in the Armory are sold by the coach who listed them, or by GYMX2
-        for its own items. This policy applies to everything bought on
-        gymx2.com. Items that link to another shop follow that shop&rsquo;s
-        policy.
+        E-books in the Armory may be sold by a coach or by GYMX2. Physical
+        goods and other Armory products are sold by GYMX2. This policy applies
+        to everything bought on gymx2.com. Items that link to another shop
+        follow that shop&rsquo;s policy.
       </p>
 
       <h2>Digital files (ebooks, programs and other downloads)</h2>
@@ -31,6 +31,18 @@ export default function RefundsPage() {
         <li>you were charged more than once for the same item by mistake.</li>
       </ul>
       <p>Ask within 14 days of buying.</p>
+
+      <h2>Paid Programs</h2>
+      <p>
+        New Programs cost at least US$10 as a one-time purchase or a monthly
+        subscription. Monthly subscriptions renew until you cancel from Program
+        purchases and billing. A normal cancellation stops future renewals and
+        keeps access through the period already paid. Any refund, including a
+        partial refund, or a card dispute pauses Program access and stops future
+        Program subscription charges. Access is not automatically restored
+        afterward. Program refund eligibility follows the digital purchase
+        criteria and 14-day request window above.
+      </p>
 
       <h2>Gear (shirts and other physical items)</h2>
       <ul>

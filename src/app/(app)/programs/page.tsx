@@ -1,17 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  ActionForm,
-  Field,
-  FormStatus,
-  SubmitButton,
-} from "@/components/form-parts";
 import { getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { requireAuthenticatedAccount } from "@/lib/auth";
 import { progressPercent, unlockedThrough } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
 import { createClient } from "@/lib/supabase/server";
-import { createProgram, startProgram } from "./actions";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).programs.title };
@@ -24,116 +17,59 @@ type Program = {
   description: string;
   published: boolean;
   platform_owned: boolean;
+  pricing_mode: "one_time" | "monthly" | null;
+  price_cents: number | null;
   coach: { display_name: string } | null;
-  program_days: { count: number }[];
-  program_enrollments?: { count: number }[];
 };
 
-export default async function ProgramsPage() {
-  const { profile } = await requireAccount();
-  const supabase = await createClient();
-  const isCoach = profile.role === "coach";
-  const t = (await getT()).programs;
+function priceLabel(program: Pick<Program, "price_cents" | "pricing_mode">) {
+  if (program.price_cents == null || !program.pricing_mode) return "Legacy program";
+  const amount = new Intl.NumberFormat("en-US", {
+    style: "currency", currency: "USD", minimumFractionDigits: 2,
+  }).format(program.price_cents / 100);
+  return program.pricing_mode === "monthly" ? `${amount} / month` : `${amount} one-time`;
+}
 
-  if (isCoach || profile.role === "admin") {
-    const query = supabase
+export default async function ProgramsPage() {
+  const { profile } = await requireAuthenticatedAccount();
+  const supabase = await createClient();
+  const t = (await getT()).programs;
+  const isCreator = profile.role === "coach" || profile.role === "admin";
+
+  if (isCreator) {
+    let query = supabase
       .from("programs")
-      .select(
-        "id, coach_id, title, description, published, platform_owned, coach:profiles!coach_id(display_name), program_days(count), program_enrollments(count)",
-      )
+      .select("id, coach_id, title, description, published, platform_owned, pricing_mode, price_cents, coach:profiles!coach_id(display_name), program_days(count), program_enrollments(count)")
       .order("created_at", { ascending: false });
-    const [{ data }, { data: videoData }] = await Promise.all([
-      isCoach ? query.eq("coach_id", profile.id) : query,
-      supabase
-        .from("videos")
-        .select("id, title")
-        .eq("coach_id", profile.id)
-        .eq("status", "ready")
-        .order("created_at", { ascending: false }),
-    ]);
-    const programs = (data ?? []) as unknown as Program[];
-    const introVideos = (videoData ?? []) as { id: string; title: string }[];
+    if (profile.role === "coach") query = query.eq("coach_id", profile.id) as typeof query;
+    const { data } = await query;
+    const programs = (data ?? []) as unknown as (Program & {
+      program_days: { count: number }[];
+      program_enrollments: { count: number }[];
+    })[];
+
     return (
       <div className="space-y-8">
-        <div>
-          <h1 className="text-5xl">{t.title}</h1>
-          <p className="mt-2 max-w-2xl text-muted">
-            {isCoach ? t.introCoach : t.introAdmin}
-          </p>
-        </div>
-        {(isCoach || profile.role === "admin") && (
-          <ActionForm
-            action={createProgram}
-            className="max-w-xl space-y-3 rounded-lg border border-dashed border-border p-4"
-          >
-            <p className="font-semibold">{t.new}</p>
-            <Field
-              label={t.programTitle}
-              name="title"
-              maxLength={120}
-              placeholder={t.titlePlaceholder}
-              required
-            />
-            <label className="block space-y-1.5">
-              <span className="text-sm font-medium">
-                {t.descriptionOptional}
-              </span>
-              <textarea
-                name="description"
-                rows={3}
-                maxLength={2000}
-                className="field-input"
-              />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-sm font-medium">{t.introVideoOptional}</span>
-              <select name="intro_video_id" defaultValue="" className="field-input">
-                <option value="">{t.noIntroVideo}</option>
-                {introVideos.map((video) => (
-                  <option key={video.id} value={video.id}>
-                    {video.title}
-                  </option>
-                ))}
-              </select>
-              <span className="block text-xs text-muted">
-                {t.introVideoHint}
-              </span>
-            </label>
-            <FormStatus />
-            <SubmitButton pendingText={t.creating} className="btn-primary">
-              {t.create}
-            </SubmitButton>
-          </ActionForm>
-        )}
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-5xl">{t.title}</h1>
+            <p className="mt-2 max-w-2xl text-muted">{profile.role === "coach" ? t.introCoach : t.introAdmin}</p>
+          </div>
+          <Link href="/programs/new" className="btn-primary">Create paid program</Link>
+        </header>
         {programs.length === 0 ? (
-          <p className="rounded-lg border border-border bg-surface p-4 text-muted">
-            {t.none}
-          </p>
+          <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.none}</p>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
             {programs.map((program) => (
-              <li
-                key={program.id}
-                className="flex flex-wrap items-center justify-between gap-3 p-4"
-              >
+              <li key={program.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
-                  <Link
-                    href={`/programs/${program.id}`}
-                    className="text-link font-semibold"
-                  >
-                    {program.title}
-                  </Link>
+                  <Link href={`/programs/${program.id}`} className="text-link font-semibold">{program.title}</Link>
                   <p className="text-sm text-muted">
-                    {program.platform_owned
-                      ? `${t.platform} · `
-                      : !isCoach
-                        ? `${program.coach?.display_name ?? t.aCoach} · `
-                        : ""}
-                    {t.weeks(program.program_days[0]?.count ?? 0)} ·{" "}
-                    {t.started(program.program_enrollments?.[0]?.count ?? 0)} ·{" "}
-                    {program.published ? t.published : t.draft}
+                    {priceLabel(program)} · {program.program_days[0]?.count ?? 0} lessons · {program.program_enrollments[0]?.count ?? 0} enrolled · {program.published ? t.published : t.draft}
                   </p>
                 </div>
+                <span className="text-xs text-muted">{program.platform_owned ? "GYMX2" : "Your program"}</span>
               </li>
             ))}
           </ul>
@@ -142,84 +78,62 @@ export default async function ProgramsPage() {
     );
   }
 
-  // Members: programs they've started, and published programs from coaches they joined.
   const today = todayKey();
   const [{ data: enrolled }, { data: available }] = await Promise.all([
     supabase
       .from("program_enrollments")
-      .select(
-        "id, started_on, program:programs(id, title, coach:profiles!coach_id(display_name), program_days(count)), program_day_completions(count)",
-      )
+      .select("id, started_on, program:programs(id, title, pricing_mode, price_cents, coach:profiles!coach_id(display_name)), program_day_completions(count)")
       .eq("member_id", profile.id)
       .order("created_at", { ascending: false }),
     supabase
       .from("programs")
-      .select(
-        "id, coach_id, title, description, published, platform_owned, coach:profiles!coach_id(display_name), program_days(count)",
-      )
-      .eq("published", true)
+      .select("id, coach_id, title, description, published, platform_owned, pricing_mode, price_cents, coach:profiles!coach_id(display_name)")
       .order("created_at", { ascending: false }),
   ]);
   const mine = (enrolled ?? []) as unknown as {
     id: string;
     started_on: string;
-    program: {
-      id: string;
-      title: string;
-      coach: { display_name: string } | null;
-      program_days: { count: number }[];
-    } | null;
+    program: { id: string; title: string; pricing_mode: Program["pricing_mode"]; price_cents: number | null; coach: { display_name: string } | null } | null;
     program_day_completions: { count: number }[];
   }[];
-  const startedIds = new Set(mine.map((row) => row.program?.id));
-  const open = ((available ?? []) as unknown as Program[]).filter(
-    (program) => !startedIds.has(program.id),
-  );
+  const startedIds = new Set(mine.flatMap((row) => row.program ? [row.program.id] : []));
+  const allVisible = (available ?? []) as unknown as Program[];
+  const open = allVisible.filter((program) => !startedIds.has(program.id) && program.pricing_mode !== null);
+  const countsResult = allVisible.length
+    ? await supabase.rpc("get_program_preview_day_count", { target_program_ids: allVisible.map((program) => program.id) })
+    : { data: [] };
+  const countRows = (countsResult.data ?? []) as { program_id: string; day_count: number }[];
+  const dayCounts = new Map<string, number>(countRows.map((row) => [row.program_id, Number(row.day_count)]));
 
   return (
     <div className="space-y-10">
-      <div>
-        <h1 className="text-5xl">{t.title}</h1>
-        <p className="mt-2 max-w-2xl text-muted">{t.introMember}</p>
-      </div>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-5xl">{t.title}</h1>
+          <p className="mt-2 max-w-2xl text-muted">{t.introMember}</p>
+        </div>
+        <Link href="/programs/purchases" className="text-link">Program purchases and billing</Link>
+      </header>
 
       <section className="space-y-3">
         <h2 className="text-2xl">{t.yours}</h2>
         {mine.length === 0 ? (
-          <p className="rounded-lg border border-border bg-surface p-4 text-muted">
-            {t.noneStarted}
-          </p>
+          <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.noneStarted}</p>
         ) : (
           <ul className="grid gap-3 md:grid-cols-2">
             {mine.map((row) => {
-              const total = row.program?.program_days[0]?.count ?? 0;
+              const total = row.program ? dayCounts.get(row.program.id) ?? 0 : 0;
               const done = row.program_day_completions[0]?.count ?? 0;
               const percent = progressPercent(done, total);
               return (
-                <li
-                  key={row.id}
-                  className="rounded-lg border border-border bg-surface p-4"
-                >
-                  <Link
-                    href={`/programs/${row.program?.id}`}
-                    className="text-link font-semibold"
-                  >
-                    {row.program?.title ?? t.program}
-                  </Link>
-                  <p className="text-sm text-muted">
-                    {row.program?.coach?.display_name} ·{" "}
-                    {t.dayOf(
-                      Math.min(unlockedThrough(row.started_on, today), total),
-                      total,
-                      done,
-                    )}
-                  </p>
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-raised">
-                    <div
-                      className="h-full rounded-full bg-accent"
-                      style={{ width: `${percent}%` }}
-                    />
-                  </div>
+                <li key={row.id} className="rounded-lg border border-border bg-surface p-4">
+                  {row.program ? (
+                    <Link href={`/programs/${row.program.id}`} className="text-link font-semibold">{row.program.title}</Link>
+                  ) : (
+                    <span className="font-semibold">{t.program}</span>
+                  )}
+                  <p className="text-sm text-muted">{row.program?.coach?.display_name} · {t.dayOf(Math.min(unlockedThrough(row.started_on, today), total), total, done)}</p>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-raised"><div className="h-full rounded-full bg-accent" style={{ width: `${percent}%` }} /></div>
                 </li>
               );
             })}
@@ -228,46 +142,19 @@ export default async function ProgramsPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-2xl">{t.availablePrograms}</h2>
+        <h2 className="text-2xl">Available paid programs</h2>
         {open.length === 0 ? (
-          <p className="rounded-lg border border-border bg-surface p-4 text-muted">
-            {t.noneNew}{" "}
-            <Link href="/coaches" className="text-link">
-              {t.findCoach}
-            </Link>
-            .
-          </p>
+          <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.noneNew} <Link href="/coaches" className="text-link">{t.findCoach}</Link>.</p>
         ) : (
           <ul className="grid gap-3 md:grid-cols-2">
             {open.map((program) => (
-              <li
-                key={program.id}
-                className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4"
-              >
+              <li key={program.id} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
                 <div>
-                  <p className="font-semibold">{program.title}</p>
-                  <p className="text-sm text-muted">
-                    {program.platform_owned
-                      ? t.platform
-                      : program.coach?.display_name ?? t.aCoach}{" "}·{" "}
-                    {t.weeks(program.program_days[0]?.count ?? 0)}
-                  </p>
+                  <Link href={`/programs/${program.id}`} className="font-semibold text-link">{program.title}</Link>
+                  <p className="text-sm text-muted">{program.platform_owned ? t.platform : program.coach?.display_name ?? t.aCoach} · {dayCounts.get(program.id) ?? 0} lessons · {priceLabel(program)}</p>
                 </div>
-                {program.description && (
-                  <p className="flex-1 whitespace-pre-line text-sm">
-                    {program.description}
-                  </p>
-                )}
-                <ActionForm action={startProgram}>
-                  <input type="hidden" name="program_id" value={program.id} />
-                  <SubmitButton
-                    pendingText={t.starting}
-                    className="btn-primary"
-                  >
-                    {t.startToday}
-                  </SubmitButton>
-                  <FormStatus />
-                </ActionForm>
+                {program.description && <p className="flex-1 whitespace-pre-line text-sm">{program.description}</p>}
+                <Link href={`/programs/${program.id}`} className="btn-primary self-start">View program</Link>
               </li>
             ))}
           </ul>

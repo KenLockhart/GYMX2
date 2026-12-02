@@ -11,6 +11,7 @@ import type { ArmoryItem } from "@/lib/types";
 import { idSchema } from "@/lib/validation";
 import { T } from "@/i18n/t";
 import { getTr } from "@/i18n/server";
+import { isCoachEbookItem } from "@/lib/coach-armory";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTr())("Edit item") };
@@ -34,6 +35,7 @@ export default async function EditArmoryItemPage({
     .eq("coach_id", profile.id)
     .maybeSingle<ArmoryItem>();
   if (!data) notFound();
+  if (profile.role === "coach" && !isCoachEbookItem(data)) notFound();
   const payouts = await loadPayoutStatus(profile);
 
   return (
@@ -47,6 +49,7 @@ export default async function EditArmoryItemPage({
       <ArmoryForm
         submitLabel={tr("Save changes")}
         payouts={payouts}
+        coachMode={profile.role === "coach"}
         initial={{
           id: data.id,
           kind: data.kind,

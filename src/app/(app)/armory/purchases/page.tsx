@@ -125,6 +125,9 @@ export default async function MyPurchasesPage() {
           </Link>
           .
         </p>
+        <Link href="/programs/purchases" className="mt-3 inline-block text-link">
+          Program purchases and subscriptions
+        </Link>
       </div>
 
       {memberships.length > 0 && (

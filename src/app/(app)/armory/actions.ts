@@ -15,6 +15,7 @@ import {
 } from "@/lib/armory";
 import { requireCoachOrAdmin } from "@/lib/auth";
 import { hasRetainedArmoryFileReference } from "@/lib/armory-file-retention";
+import { isCoachEbookItem } from "@/lib/coach-armory";
 import { validatePrintfulMappingInput } from "@/lib/printful-mapping";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -93,20 +94,28 @@ export async function saveArmoryItem(_: ActionState, formData: FormData): Promis
   const kind = formData.get("kind");
   const rawItemId = String(formData.get("id") ?? "");
   const supabase = await createClient();
-  let before: Pick<ArmoryItem, "file_path" | "image_path" | "category" | "required_membership_tier"> | null = null;
+  let before: Pick<ArmoryItem, "file_path" | "image_path" | "category" | "kind" | "required_membership_tier"> | null = null;
   if (rawItemId) {
     const parsedId = idSchema.safeParse(rawItemId);
     if (!parsedId.success) return { error: "We couldn't find that item." };
     const { data } = await supabase
       .from("armory_items")
-      .select("file_path, image_path, category, required_membership_tier")
+      .select("file_path, image_path, category, kind, required_membership_tier")
       .eq("id", parsedId.data)
       .eq("coach_id", profile.id)
-      .maybeSingle<Pick<ArmoryItem, "file_path" | "image_path" | "category" | "required_membership_tier">>();
+      .maybeSingle<Pick<ArmoryItem, "file_path" | "image_path" | "category" | "kind" | "required_membership_tier">>();
     if (!data) return { error: "We couldn't find that item." };
     before = data;
   }
   const category = String(formData.get("category") ?? "");
+  if (profile.role === "coach") {
+    if (!isCoachEbookItem({ category, kind })) {
+      return { error: "Coaches can add or sell e-books only." };
+    }
+    if (before && !isCoachEbookItem(before)) {
+      return { error: "This item can no longer be managed from the Armory." };
+    }
+  }
   const physicalKind = kind === "product" || kind === "preview";
   const printfulCategory = category === "gear" || category === "accessories";
   const sizesText = physicalKind && printfulCategory
@@ -253,17 +262,22 @@ export async function saveArmoryItem(_: ActionState, formData: FormData): Promis
 }
 
 export async function removeArmoryItem(_: ActionState, formData: FormData): Promise<ActionState> {
-  await requireCoachOrAdmin();
+  const { profile } = await requireCoachOrAdmin();
   const itemId = idSchema.safeParse(formData.get("item_id"));
   if (!itemId.success) return { error: "Choose an item." };
 
   // Row security decides who may remove it: the owner or an admin.
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let deleteQuery = supabase
     .from("armory_items")
     .delete()
-    .eq("id", itemId.data)
-    .select("file_path, image_path");
+    .eq("id", itemId.data);
+  if (profile.role === "coach") {
+    deleteQuery = deleteQuery
+      .eq("category", "ebook")
+      .in("kind", ["download", "paid"]);
+  }
+  const { data, error } = await deleteQuery.select("file_path, image_path");
   if (error) return { error: "We couldn't remove that item. Please try again." };
   const removed = (data ?? [])[0] as Pick<ArmoryItem, "file_path" | "image_path"> | undefined;
   if (!removed) return { error: "We couldn't find that item." };

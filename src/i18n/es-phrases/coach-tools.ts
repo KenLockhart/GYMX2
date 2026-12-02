@@ -65,6 +65,18 @@ export const coachTools: Record<string, string> = {
   'Items you add show as "From GYMX2".':
     'Los artículos que agregues aparecen como "De GYMX2".',
   "Add item": "Agregar artículo",
+  "Armory Waitlist": "Lista de espera de Armory",
+  "Choose options": "Elegir opciones",
+  "Join the Waitlist": "Unirse a la lista de espera",
+  "Gear & accessories": "Equipo y accesorios",
+  "Add an E-Book": "Agregar un libro electrónico",
+  "Sell an E-Book": "Vender un libro electrónico",
+  "Upload an e-book members download here.":
+    "Sube un libro electrónico que los miembros puedan descargar aquí.",
+  "Members pay here, then download your e-book. Sales go to GYMX2.":
+    "Los miembros pagan aquí y luego descargan tu libro electrónico. Las ventas se destinan a GYMX2.",
+  "Members pay here, then download your e-book. You get the sale minus GYMX2's {PLATFORM_FEE_PERCENT}% fee.":
+    "Los miembros pagan aquí y luego descargan tu libro electrónico. Recibes la venta menos la comisión de GYMX2 del {PLATFORM_FEE_PERCENT}%.",
   "Test mode: no real money moves yet.":
     "Modo de prueba: todavía no se mueve dinero real.",
   "Payments aren't switched on yet. Please check back soon.":

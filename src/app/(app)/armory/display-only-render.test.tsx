@@ -13,7 +13,14 @@ vi.mock("@/lib/supabase/env", () => ({ getSupabaseEnv: () => ({ url: "https://ex
 vi.mock("@/lib/supabase/client", () => ({ createBrowserSupabase: vi.fn() }));
 vi.mock("@/components/buy-panel", () => ({ BuyPanel: () => <button data-checkout="true">Buy now</button> }));
 vi.mock("@/app/(app)/armory/actions", () => ({ removeArmoryItem: vi.fn(), saveArmoryItem: vi.fn(), prepareArmoryUpload: vi.fn() }));
-vi.mock("@/i18n/t", () => ({ T: ({ children }: { children: ReactNode }) => <>{children}</>, useTr: () => (text: string) => text }));
+vi.mock("@/i18n/t", () => ({
+  T: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useTr: () =>
+    (text: string, variables?: Record<string, string | number>) =>
+      text.replace(/\{(\w+)\}/g, (_, key: string) =>
+        String(variables?.[key] ?? `{${key}}`),
+      ),
+}));
 vi.mock("@/i18n/server", () => ({ getLocale: async () => "en", getTr: async () => (text: string) => text }));
 vi.mock("@/components/form-parts", () => ({
   ActionForm: ({ children }: { children: ReactNode }) => <form>{children}</form>,
@@ -179,5 +186,54 @@ describe("display-only rendering", () => {
     expect(html).not.toContain('value="other"');
     const legacyHtml = renderToStaticMarkup(<ArmoryForm payouts="platform" submitLabel="Save changes" initial={{ id: String(mocks.item.id), kind: "preview", category: "other", required_membership_tier: "everyone", title: "Old item", description: "", price: "10", shipping: "0", sizes: "", buy_url: "", file_path: "", file_name: "", image_path: "", image_url: null, visible_to_all: false, made_to_order: false, delivery_min_weeks: null, delivery_max_weeks: null, printful_sku: null, printful_sync_variant_id: null, printful_variant_mappings: [] }} />);
     expect(legacyHtml).toContain("Legacy / Other");
+  });
+
+  it("shows coaches only the e-book download choices and controls", () => {
+    const html = renderToStaticMarkup(
+      <ArmoryForm
+        payouts="missing"
+        coachMode
+        submitLabel="Add an E-Book"
+        initial={{
+          id: "",
+          kind: "paid",
+          category: "ebook",
+          required_membership_tier: "everyone",
+          title: "",
+          description: "",
+          price: "",
+          shipping: "",
+          sizes: "S, M",
+          buy_url: "",
+          file_path: "",
+          file_name: "",
+          image_path: "",
+          image_url: null,
+          visible_to_all: false,
+          made_to_order: false,
+          delivery_min_weeks: null,
+          delivery_max_weeks: null,
+          printful_sku: null,
+          printful_sync_variant_id: null,
+          printful_variant_mappings: [],
+        }}
+      />,
+    );
+
+    expect(html).toContain("Add an E-Book");
+    expect(html).toContain('name="kind" value="paid"');
+    expect(html).toContain('name="category" value="ebook"');
+    expect(html).toContain("Sell an E-Book");
+    expect(html).toContain("10% fee.");
+    expect(html).not.toContain("{PLATFORM_FEE_PERCENT}");
+    expect(html).toContain("Free download");
+    expect(html).toContain("Set up payouts");
+    expect(html).not.toContain("Buy it elsewhere");
+    expect(html).not.toContain("Sell a product");
+    expect(html).not.toContain("Display product only");
+    expect(html).not.toContain("Printful");
+    expect(html).not.toContain("Shipping fee");
+    expect(html).not.toContain('name="sizes"');
+    expect(html).not.toContain('name="buy_url"');
   });
 });

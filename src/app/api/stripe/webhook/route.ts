@@ -10,6 +10,7 @@ import {
 } from "@/lib/platform-membership-server";
 import { updateArmoryCheckoutStatus } from "@/lib/armory-purchases";
 import { handlePrintfulApparelRiskEvent, handlePrintfulApparelStripeEvent } from "@/lib/printful/apparel-stripe-events";
+import { handleProgramStripeEvent } from "@/lib/program-billing-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // Stripe calls this after a payment. The signature check proves the message really came from Stripe.
@@ -23,6 +24,19 @@ export async function POST(request: NextRequest) {
     event = getStripe().webhooks.constructEvent(await request.text(), signature, secret);
   } catch {
     return new NextResponse("Invalid signature", { status: 400 });
+  }
+
+  // Program billing is resolved from its persisted checkout/session/PI/subscription binding
+  // before any legacy membership, apparel, refund, or purchase fallback can see the event.
+  try {
+    const programResult = await handleProgramStripeEvent(event);
+    if (programResult !== "not_program") {
+      return programResult === "handled"
+        ? NextResponse.json({ received: true })
+        : new NextResponse("Could not record program billing event", { status: 500 });
+    }
+  } catch {
+    return new NextResponse("Could not record program billing event", { status: 500 });
   }
 
   // Dedicated apparel settlements are dispatched before the legacy purchase fallback so a

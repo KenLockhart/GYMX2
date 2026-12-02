@@ -5,9 +5,11 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { isPillar } from "@/lib/achievements";
 import { syncProgressQuietly } from "@/lib/achievements-data";
-import { requireAccount, requireCoachOrAdmin } from "@/lib/auth";
+import { requireAuthenticatedAccount, requireCoachOrAdmin } from "@/lib/auth";
 import { canUseProgramIntroVideo } from "@/lib/programs";
-import { todayKey } from "@/lib/reminders";
+import { cancelProgramSubscription, startProgramCheckout } from "@/lib/program-billing-server";
+import { containsExternalProgramPaymentRequest, isProgramAudience, isProgramPricingMode, parseProgramPriceCents } from "@/lib/program-policy";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
 import { idSchema } from "@/lib/validation";
@@ -30,12 +32,13 @@ function introVideoId(formData: FormData) {
 async function ownedReadyProgramVideo(
   profileId: string,
   videoId: string | null,
+  options: { exclusive?: boolean } = {},
 ) {
   if (!videoId) return true;
   const supabase = await createClient();
   const { data } = await supabase
     .from("videos")
-    .select("id, coach_id, status")
+    .select("id, coach_id, status, paid_program_exclusive")
     .eq("id", videoId)
     .eq("coach_id", profileId)
     .eq("status", "ready")
@@ -49,7 +52,34 @@ async function ownedReadyProgramVideo(
         }
       : null,
     profileId,
-  );
+  ) && (data?.paid_program_exclusive === true) === Boolean(options.exclusive);
+}
+
+function studioOffer(formData: FormData) {
+  const title = text(formData, "title", 120);
+  const description = text(formData, "description", 2000);
+  const intro = introVideoId(formData);
+  const pricingMode = formData.get("pricing_mode");
+  const priceCents = parseProgramPriceCents(formData.get("price"));
+  const audience = formData.get("audience");
+  const rawMemberIds = formData.getAll("member_id").map(String);
+  const memberIds = [...new Set(rawMemberIds)];
+
+  if (!title) return { error: "Name the program." } as const;
+  if (containsExternalProgramPaymentRequest(`${title} ${description}`))
+    return { error: "Keep checkout on GYMX2. Remove outside payment instructions or payment links." } as const;
+  if (!intro.success) return { error: "Choose one of your videos." } as const;
+  if (!isProgramPricingMode(pricingMode) || priceCents === null)
+    return { error: "Set a supported price of at least $10.00." } as const;
+  if (!isProgramAudience(audience)) return { error: "Choose who can see this program." } as const;
+  if (rawMemberIds.length > 200 || rawMemberIds.length !== memberIds.length || memberIds.some((id) => !idSchema.safeParse(id).success))
+    return { error: "Choose valid linked members." } as const;
+  if (audience === "selected_members" && memberIds.length === 0)
+    return { error: "Select at least one linked member." } as const;
+  if (formData.get("on_platform_payments") !== "on")
+    return { error: "Agree to collect all program payments through GYMX2." } as const;
+
+  return { title, description, introVideoId: intro.data, pricingMode, priceCents, audience, memberIds } as const;
 }
 
 function ownsProgramForRole(
@@ -67,28 +97,27 @@ export async function createProgram(
   formData: FormData,
 ): Promise<ActionState> {
   const { profile } = await requireCoachOrAdmin();
-  const title = text(formData, "title", 120);
-  if (!title) return { error: "Name the program." };
-  const intro = introVideoId(formData);
-  if (!intro.success) return { error: "Choose one of your videos." };
-  if (!(await ownedReadyProgramVideo(profile.id, intro.data))) {
+  const offer = studioOffer(formData);
+  if ("error" in offer) return offer;
+  if (!(await ownedReadyProgramVideo(profile.id, offer.introVideoId))) {
     return { error: "Choose one of your videos that has finished processing" };
   }
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("programs")
-    .insert({
-      coach_id: profile.id,
-      title,
-      description: text(formData, "description", 2000),
-      platform_owned: profile.role === "admin",
-      intro_video_id: intro.data,
-    })
-    .select("id")
-    .single();
+  const { data, error } = await supabase.rpc("create_or_update_program_studio", {
+    target_program_id: null,
+    target_title: offer.title,
+    target_description: offer.description,
+    target_intro_video_id: offer.introVideoId,
+    target_pricing_mode: offer.pricingMode,
+    target_price_cents: offer.priceCents,
+    target_audience: offer.audience,
+    target_selected_member_ids: offer.memberIds,
+    target_published: false,
+    payment_terms_accepted: true,
+  });
   if (error || !data)
     return { error: "We couldn't create that program. Please try again." };
-  redirect(`/programs/${data.id}`);
+  redirect(`/programs/${data}`);
 }
 
 export async function updateProgram(
@@ -99,38 +128,52 @@ export async function updateProgram(
   const id = idSchema.safeParse(formData.get("program_id"));
   const title = text(formData, "title", 120);
   if (!id.success || !title) return { error: "Name the program." };
+  const supabase = await createClient();
+  const { data: program } = await supabase
+    .from("programs")
+    .select("coach_id, platform_owned, pricing_mode, published")
+    .eq("id", id.data)
+    .maybeSingle();
+  if (!program || !ownsProgramForRole(profile, program))
+    return { error: "We couldn't save that program. Please try again." };
+
+  if (formData.has("pricing_mode")) {
+    const offer = studioOffer(formData);
+    if ("error" in offer) return offer;
+    if (!(await ownedReadyProgramVideo(profile.id, offer.introVideoId))) {
+      return { error: "Choose one of your videos that has finished processing" };
+    }
+    const { error } = await supabase.rpc("create_or_update_program_studio", {
+      target_program_id: id.data,
+      target_title: offer.title,
+      target_description: offer.description,
+      target_intro_video_id: offer.introVideoId,
+      target_pricing_mode: offer.pricingMode,
+      target_price_cents: offer.priceCents,
+      target_audience: offer.audience,
+      target_selected_member_ids: offer.memberIds,
+      target_published: Boolean(program.published),
+      payment_terms_accepted: true,
+    });
+    if (error) return { error: "We couldn't save that program. Please try again." };
+    revalidatePath(`/programs/${id.data}`);
+    revalidatePath("/programs");
+    return { message: "Saved. New purchases will use the updated offer." };
+  }
+
   const intro = introVideoId(formData);
   if (!intro.success) return { error: "Choose one of your videos." };
   if (!(await ownedReadyProgramVideo(profile.id, intro.data))) {
     return { error: "Choose one of your videos that has finished processing" };
   }
   const publish = formData.get("published") === "on";
-  const supabase = await createClient();
-  const { data: program } = await supabase
-    .from("programs")
-    .select("coach_id, platform_owned")
-    .eq("id", id.data)
-    .maybeSingle();
-  if (!ownsProgramForRole(profile, program))
-    return { error: "We couldn't save that program. Please try again." };
-  if (publish) {
-    const { count } = await supabase
-      .from("program_days")
-      .select("id", { count: "exact", head: true })
-      .eq("program_id", id.data);
-    if (!count) return { error: "Add at least one day before publishing." };
-  }
-  const { error } = await supabase
-    .from("programs")
-    .update({
-      title,
-      description: text(formData, "description", 2000),
-      published: publish,
-      intro_video_id: intro.data,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id.data)
-    .eq("coach_id", profile.id);
+  const { error } = await supabase.rpc("update_legacy_program", {
+    target_program_id: id.data,
+    target_title: title,
+    target_description: text(formData, "description", 2000),
+    target_intro_video_id: intro.data,
+    target_published: publish,
+  });
   if (error)
     return { error: "We couldn't save the program. Please try again." };
   revalidatePath(`/programs/${id.data}`);
@@ -152,10 +195,10 @@ export async function deleteProgram(
   const supabase = await createClient();
   const { data: program } = await supabase
     .from("programs")
-    .select("coach_id, platform_owned")
+    .select("coach_id, platform_owned, pricing_mode")
     .eq("id", id.data)
     .maybeSingle();
-  if (!ownsProgramForRole(profile, program))
+  if (!program || !ownsProgramForRole(profile, program))
     return { error: "We couldn't delete the program. Please try again." };
   const { error } = await supabase
     .from("programs")
@@ -197,12 +240,14 @@ export async function saveProgramDay(
   const supabase = await createClient();
   const { data: program } = await supabase
     .from("programs")
-    .select("coach_id, platform_owned")
+    .select("coach_id, platform_owned, pricing_mode")
     .eq("id", programId.data)
     .maybeSingle();
-  if (!ownsProgramForRole(profile, program))
+  if (!program || !ownsProgramForRole(profile, program))
     return { error: "We couldn't save that day." };
-  if (row.video_id && !(await ownedReadyProgramVideo(profile.id, row.video_id))) {
+  if (row.video_id && !(await ownedReadyProgramVideo(profile.id, row.video_id, {
+    exclusive: program.pricing_mode !== null,
+  }))) {
     return { error: "Choose one of your ready videos." };
   }
   const { error } = dayId
@@ -256,28 +301,103 @@ export async function startProgram(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireAccount();
+  const account = await requireAuthenticatedAccount();
+  const { profile } = account;
+  if (profile.role !== "member") return { error: "Only members can start a program." };
   const id = idSchema.safeParse(formData.get("program_id"));
   if (!id.success) return { error: "Choose a program." };
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: enrollment } = await supabase
     .from("program_enrollments")
-    .insert({
-      program_id: id.data,
-      member_id: profile.id,
-      started_on: todayKey(),
+    .select("id")
+    .eq("program_id", id.data)
+    .eq("member_id", profile.id)
+    .maybeSingle();
+  if (enrollment) redirect(`/programs/${id.data}`);
+
+  const { data: program } = await supabase
+    .from("programs")
+    .select("id, pricing_mode, published")
+    .eq("id", id.data)
+    .maybeSingle();
+  if (!program) return { error: "This program is not available." };
+  if (!program.pricing_mode) return { error: "This legacy program is closed to new enrollments." };
+
+  const { data: grants } = await supabase
+    .from("program_access_grants")
+    .select("source_type, status, paid_through")
+    .eq("program_id", id.data)
+    .eq("member_id", profile.id)
+    .eq("status", "active");
+  const hasAccess = (grants ?? []).some((grant) =>
+    grant.source_type === "one_time" ||
+    (grant.source_type === "monthly" && Boolean(grant.paid_through) && Date.parse(grant.paid_through) > Date.now()),
+  );
+  if (hasAccess) {
+    const { error } = await createAdminClient().rpc("ensure_program_enrollment", {
+      target_program_id: id.data,
+      target_member_id: profile.id,
     });
-  if (error && error.code !== "23505")
-    return { error: "We couldn't start that program. Please try again." };
+    if (error) return { error: "We couldn't open your program access. Please try again." };
+    revalidatePath(`/programs/${id.data}`);
+    redirect(`/programs/${id.data}`);
+  }
+
+  if (!program.published) return { error: "This program is not available." };
+
+  const result = await startProgramCheckout(
+    { id: profile.id, email: account.email },
+    id.data,
+  );
+  if (!result.url) return { error: result.error ?? "Checkout isn't available right now." };
+  redirect(result.url);
+}
+
+export async function setProgramPublished(
+  _: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { profile } = await requireCoachOrAdmin();
+  const id = idSchema.safeParse(formData.get("program_id"));
+  const published = formData.get("published") === "true";
+  if (!id.success) return { error: "Choose a program." };
+  const supabase = await createClient();
+  const { data: program } = await supabase
+    .from("programs")
+    .select("coach_id, platform_owned")
+    .eq("id", id.data)
+    .maybeSingle();
+  if (!ownsProgramForRole(profile, program))
+    return { error: "We couldn't update the program status." };
+  const { error } = await supabase.rpc("set_program_studio_published", {
+    target_program_id: id.data,
+    target_published: published,
+  });
+  if (error) return { error: "Add verified paid lessons before publishing this program." };
+  revalidatePath(`/programs/${id.data}`);
   revalidatePath("/programs");
-  redirect(`/programs/${id.data}`);
+  return { message: published ? "Program published." : "Program unpublished." };
+}
+
+export async function cancelProgramSubscriptionAction(
+  _: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const { profile } = await requireAuthenticatedAccount();
+  if (profile.role !== "member") return { error: "Only members can manage program billing." };
+  const id = idSchema.safeParse(formData.get("program_id"));
+  if (!id.success) return { error: "Choose a program." };
+  const result = await cancelProgramSubscription(profile.id, id.data);
+  if (result.error) return { error: result.error };
+  revalidatePath("/programs/purchases");
+  return { message: result.message ?? "Subscription cancellation scheduled." };
 }
 
 export async function leaveProgram(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireAccount();
+  const { profile } = await requireAuthenticatedAccount();
   const id = idSchema.safeParse(formData.get("enrollment_id"));
   if (!id.success) return { error: "Choose a program." };
   const supabase = await createClient();
@@ -297,7 +417,8 @@ export async function setProgramDayDone(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireAccount();
+  const { profile } = await requireAuthenticatedAccount();
+  if (profile.role !== "member") return { error: "Only members can update program progress." };
   const enrollmentId = idSchema.safeParse(formData.get("enrollment_id"));
   const dayId = idSchema.safeParse(formData.get("day_id"));
   const programId = String(formData.get("program_id") ?? "");

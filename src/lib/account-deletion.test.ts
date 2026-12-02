@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   cancelAllPlatformMemberships: vi.fn(),
   sendEmail: vi.fn(),
   accountDeletedEmail: vi.fn(() => ({ subject: "Deleted" })),
+  deleteUser: vi.fn(async () => ({ error: null })),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -48,6 +49,9 @@ const userId = "11111111-1111-4111-8111-111111111111";
 const fetchMock = vi.fn<typeof fetch>();
 let videoRows: { cloudflare_uid: string }[] = [];
 let postVideoRows: { video_uid: string }[] = [];
+let programBillingCount = 0;
+let programBillingError: { message: string } | null = null;
+let ownedPaidProgramCount = 0;
 
 function adminClient() {
   return {
@@ -70,22 +74,29 @@ function adminClient() {
             in() {
               return query;
             },
+            or() {
+              return query;
+            },
+            maybeSingle: vi.fn(async () => ({ data: null, error: null })),
             then(
-              resolve: (value: { data: unknown[]; error: null }) => unknown,
+              resolve: (value: { data: unknown[]; count: number | null; error: { message: string } | null }) => unknown,
               reject: (reason: unknown) => unknown,
             ) {
               let data: unknown[] = [];
+              let count: number | null = null;
               if (table === "videos") data = videoRows;
               if (table === "post_media" && selection.startsWith("video_uid"))
                 data = postVideoRows;
-              return Promise.resolve({ data, error: null }).then(resolve, reject);
+              if (table === "program_checkout_attempts") count = programBillingCount;
+              if (table === "programs") count = ownedPaidProgramCount;
+              return Promise.resolve({ data, count, error: programBillingError }).then(resolve, reject);
             },
           };
           return query;
         },
       };
     },
-    auth: { admin: { deleteUser: vi.fn(async () => ({ error: null })) } },
+    auth: { admin: { deleteUser: mocks.deleteUser } },
   };
 }
 
@@ -99,6 +110,9 @@ describe("account cleanup VOD ownership", () => {
     fetchMock.mockReset();
     videoRows = [];
     postVideoRows = [];
+    programBillingCount = 0;
+    programBillingError = null;
+    ownedPaidProgramCount = 0;
     mocks.createAdminClient.mockImplementation(adminClient);
     mocks.cancelAllMemberships.mockResolvedValue(undefined);
     mocks.cancelAllPlatformMemberships.mockResolvedValue(undefined);
@@ -166,5 +180,45 @@ describe("account cleanup VOD ownership", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][1]?.method).not.toBe("DELETE");
     expect(fetchMock.mock.calls[1][1]?.method).toBe("DELETE");
+  });
+
+  it("stops before any cleanup when the account has Program billing history", async () => {
+    programBillingCount = 1;
+
+    await expect(
+      deleteAccount({ id: userId, email: "test@example.test", name: "Test" }),
+    ).resolves.toBe(false);
+
+    expect(mocks.cancelAllPlatformMemberships).not.toHaveBeenCalled();
+    expect(mocks.cancelAllMemberships).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+    expect(mocks.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("fails closed before cleanup if Program billing history cannot be checked", async () => {
+    programBillingError = { message: "synthetic database failure" };
+
+    await expect(
+      deleteAccount({ id: userId, email: "test@example.test", name: "Test" }),
+    ).resolves.toBe(false);
+
+    expect(mocks.cancelAllPlatformMemberships).not.toHaveBeenCalled();
+    expect(mocks.cancelAllMemberships).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("stops account cleanup when an owned paid Program still contains private content", async () => {
+    ownedPaidProgramCount = 1;
+
+    await expect(
+      deleteAccount({ id: userId, email: "test@example.test", name: "Test" }),
+    ).resolves.toBe(false);
+
+    expect(mocks.cancelAllPlatformMemberships).not.toHaveBeenCalled();
+    expect(mocks.cancelAllMemberships).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
   });
 });

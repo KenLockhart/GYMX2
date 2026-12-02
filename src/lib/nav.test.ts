@@ -82,6 +82,16 @@ describe("menus", () => {
     expect(destinations).toContain("/progress");
     expect(allDestinations("coach", true, false).some((item) => item.href === "/programs")).toBe(true);
   });
+  it("keeps Track for members but removes it from trainer and nutrition coach menus", () => {
+    const has = (role: Role, href: string) =>
+      allDestinations(role).some((i) => i.href === href);
+    expect(has("coach", "/track")).toBe(false);
+    expect(allDestinations("coach", false, true).some((item) => item.href === "/track")).toBe(false);
+    expect(allDestinations("coach", true, false).some((item) => item.href === "/track")).toBe(false);
+    expect(has("coach", "/progress")).toBe(true);
+    expect(has("member", "/track")).toBe(true);
+    expect(has("member", "/progress")).toBe(true);
+  });
   it("puts every admin page in the sidebar once", () => {
     const hrefs = [
       ADMIN_NAV.overview,
