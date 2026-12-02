@@ -4,6 +4,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import type { Profile } from "@/lib/types";
+import { readMyTrackingPreferences } from "@/lib/profile-read-server";
 
 export const getCurrentAccount = cache(async () => {
   const supabase = await createClient();
@@ -13,13 +14,21 @@ export const getCurrentAccount = cache(async () => {
 
   if (!user) return null;
 
-  const { data: profile } = await supabase
+  const { data: profile, error } = await supabase
     .from("profiles")
-    .select("*")
+    .select(
+      "id, role, display_name, bio, coach_requested, requested_professional_classification, requested_professional_region, instagram_url, tiktok_url, youtube_url, x_url, website_url, email_updates, join_mode, goals, experience, focus, onboarded_at, specialties, public_slug, public_page, locale, created_at, updated_at",
+    )
     .eq("id", user.id)
-    .single<Profile>();
+    .maybeSingle<Omit<Profile, "share_tracking" | "protein_target_g" | "calorie_target">>();
 
-  return profile ? { email: user.email ?? "", profile } : null;
+  if (error) throw new Error("Could not load account profile.");
+  if (!profile) return null;
+  const trackingPreferences = await readMyTrackingPreferences(supabase);
+  return {
+    email: user.email ?? "",
+    profile: { ...profile, ...trackingPreferences },
+  };
 });
 
 // Use this only for the app shell, the membership flow, account/privacy/export/deletion, billing

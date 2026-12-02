@@ -8,10 +8,10 @@ export async function GET() {
   if (!account)
     return NextResponse.json({ error: "Sign in first." }, { status: 401 });
 
-  const data = await buildDataExport({
-    id: account.profile.id,
-    email: account.email,
-  });
+  const data = await buildDataExport(
+    { id: account.profile.id, email: account.email },
+    account.profile,
+  );
   const day = new Date().toISOString().slice(0, 10);
   return new NextResponse(JSON.stringify(data, null, 2), {
     headers: {

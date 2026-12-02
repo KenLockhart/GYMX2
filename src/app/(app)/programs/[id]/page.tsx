@@ -27,6 +27,8 @@ import { isProgramAudience, isProgramPricingMode } from "@/lib/program-policy";
 import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
+import { resolveProgramEnrollmentNames } from "@/lib/program-enrollment-names";
 import { idSchema } from "@/lib/validation";
 import {
   deleteProgram,
@@ -299,7 +301,8 @@ export default async function ProgramPage({
       { data: videoData },
       { data: enrollmentData },
       { data: selectedRows },
-      { data: memberRows },
+      memberIdentities,
+      { data: adminMemberRows },
     ] = await Promise.all([
       supabase
         .from("videos")
@@ -310,7 +313,7 @@ export default async function ProgramPage({
       supabase
         .from("program_enrollments")
         .select(
-          "id, started_on, member:profiles!member_id(display_name), program_day_completions(count)",
+          "id, member_id, started_on, member:profiles!member_id(display_name), program_day_completions(count)",
         )
         .eq("program_id", id)
         .order("created_at", { ascending: false }),
@@ -318,24 +321,46 @@ export default async function ProgramPage({
         .from("program_audience_members")
         .select("member_id")
         .eq("program_id", id),
-      supabase
-        .from("coach_members")
-        .select("member:profiles!member_id(id, display_name)")
-        .eq("coach_id", profile.id),
+      listLinkedMemberIdentities(supabase),
+      profile.role === "admin"
+        ? supabase
+            .from("coach_members")
+            .select("member:profiles!member_id(id, display_name)")
+            .eq("coach_id", profile.id)
+        : Promise.resolve({ data: null }),
     ]);
     const allVideos = (videoData ?? []) as { id: string; title: string; paid_program_exclusive: boolean }[];
     const introVideos = allVideos.filter((video) => !video.paid_program_exclusive);
     const videos = isPaidOffer ? allVideos.filter((video) => video.paid_program_exclusive) : allVideos;
-    const members = ((memberRows ?? []) as unknown as { member: { id: string; display_name: string } | null }[])
-      .flatMap((row) => row.member ? [{ id: row.member.id, displayName: row.member.display_name }] : [])
-      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    const members = profile.role === "admin"
+      ? (((adminMemberRows ?? []) as unknown as {
+          member: { id: string; display_name: string } | null;
+        }[])
+          .flatMap((row) => row.member
+            ? [{ id: row.member.id, displayName: row.member.display_name }]
+            : []))
+      : memberIdentities.map((member) => ({
+          id: member.id,
+          displayName: member.display_name,
+        }));
+    members.sort((a, b) => a.displayName.localeCompare(b.displayName));
     const selectedMemberIds = (selectedRows ?? []).map((row) => row.member_id as string);
-    const enrollments = (enrollmentData ?? []) as unknown as {
+    const enrollmentRows = ((enrollmentData ?? []) as unknown as {
       id: string;
+      member_id: string;
       started_on: string;
       member: { display_name: string } | null;
       program_day_completions: { count: number }[];
-    }[];
+    }[]);
+    const enrollmentIdentities = profile.role !== "admin" && enrollmentRows.some(
+      (row) => typeof row.member?.display_name !== "string",
+    )
+      ? memberIdentities
+      : [];
+    const enrollments = resolveProgramEnrollmentNames(
+      enrollmentRows,
+      new Map(enrollmentIdentities.map((member) => [member.id, member.display_name])),
+    );
     const nextNumber = (days.at(-1)?.day_number ?? 0) + 1;
 
     return (
@@ -483,7 +508,7 @@ export default async function ProgramPage({
                     className="flex flex-wrap justify-between gap-2 p-3"
                   >
                     <span className="font-medium">
-                      {row.member?.display_name ?? t.aMember}
+                      {row.memberDisplayName ?? t.aMember}
                     </span>
                     <span className="text-muted">
                       {t.memberProgress(
