@@ -36,6 +36,33 @@ export function isProgramAccessGrantCurrent(
     && Date.parse(grant.paid_through) > now;
 }
 
+export type ProgramAccessGrantRow = {
+  program_id: string;
+  member_id: string;
+  source_type: "one_time" | "monthly";
+  status: string;
+  paid_through: string | null;
+};
+
+export function hasOwnedProgramAccess(input: {
+  viewerId: string;
+  programId: string;
+  pricingMode: "one_time" | "monthly" | null;
+  enrollment?: { program_id: string; member_id: string } | null;
+  grants?: ProgramAccessGrantRow[];
+  now?: number;
+}) {
+  const hasCurrentPaidGrant = (input.grants ?? []).some((grant) =>
+    grant.program_id === input.programId &&
+    grant.member_id === input.viewerId &&
+    isProgramAccessGrantCurrent(grant, input.now),
+  );
+  if (hasCurrentPaidGrant) return true;
+
+  return input.pricingMode === null &&
+    input.enrollment?.program_id === input.programId &&
+    input.enrollment.member_id === input.viewerId;
+}
 export type ProgramIntroVideo = {
   id: string;
   creatorId: string;
@@ -84,6 +111,7 @@ export function canWatchProgramDay(input: {
   program: { id: string; creatorId: string; published: boolean };
   day: { programId: string; dayNumber: number; videoId: string | null };
   enrollment?: ProgramDayEnrollmentAccess | null;
+  hasProgramAccess: boolean;
   today: string;
 }) {
   if (
@@ -104,14 +132,13 @@ export function canWatchProgramDay(input: {
 
   const enrollment = input.enrollment;
   return Boolean(
-      input.viewerRole === "member" &&
+    input.hasProgramAccess &&
       enrollment &&
       enrollment.programId === input.program.id &&
       enrollment.memberId === input.viewerId &&
       input.day.dayNumber <= unlockedThrough(enrollment.startedOn, input.today),
   );
 }
-
 export function canUseProgramDayVideo(
   video: ProgramIntroVideo | null | undefined,
   input: { dayVideoId: string; creatorId: string },

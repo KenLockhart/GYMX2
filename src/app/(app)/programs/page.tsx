@@ -42,11 +42,34 @@ export default async function ProgramsPage() {
       .select("id, coach_id, title, description, published, platform_owned, pricing_mode, price_cents, coach:profiles!coach_id(display_name), program_days(count), program_enrollments(count)")
       .order("created_at", { ascending: false });
     if (profile.role === "coach") query = query.eq("coach_id", profile.id) as typeof query;
-    const { data } = await query;
+    const [{ data }, { data: enrolledRows }] = await Promise.all([
+      query,
+      supabase
+        .from("program_enrollments")
+        .select("id, started_on, program:programs(id, title, pricing_mode, price_cents, coach:profiles!coach_id(display_name), program_days(count)), program_day_completions(count)")
+        .eq("member_id", profile.id)
+        .order("created_at", { ascending: false }),
+    ]);
     const programs = (data ?? []) as unknown as (Program & {
       program_days: { count: number }[];
       program_enrollments: { count: number }[];
     })[];
+    const today = todayKey();
+    const mine = (enrolledRows ?? []) as unknown as {
+      id: string;
+      started_on: string;
+      program: {
+        id: string;
+        title: string;
+        pricing_mode: Program["pricing_mode"];
+        price_cents: number | null;
+        coach: { display_name: string } | null;
+        program_days: { count: number }[];
+      } | null;
+      program_day_completions: { count: number }[];
+    }[];
+    // Program RLS returns a nested row only while this account still has current paid or legacy access.
+    const accessibleMine = mine.filter((row) => row.program !== null);
 
     return (
       <div className="space-y-8">
@@ -55,8 +78,33 @@ export default async function ProgramsPage() {
             <h1 className="text-5xl">{t.title}</h1>
             <p className="mt-2 max-w-2xl text-muted">{profile.role === "coach" ? t.introCoach : t.introAdmin}</p>
           </div>
-          <Link href="/programs/new" className="btn-primary">Create paid program</Link>
+          <div className="flex flex-wrap gap-3">
+            <Link href="/programs/purchases" className="text-link">Your purchases and billing</Link>
+            <Link href="/programs/new" className="btn-primary">Create paid program</Link>
+          </div>
         </header>
+        {accessibleMine.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-2xl">Your programs</h2>
+            <ul className="grid gap-3 md:grid-cols-2">
+              {accessibleMine.map((row) => {
+                const program = row.program!;
+                const total = program.program_days[0]?.count ?? 0;
+                const done = row.program_day_completions[0]?.count ?? 0;
+                const percent = progressPercent(done, total);
+                return (
+                  <li key={row.id} className="rounded-lg border border-border bg-surface p-4">
+                    <Link href={`/programs/${program.id}`} className="text-link font-semibold">{program.title}</Link>
+                    <p className="mt-1 text-sm text-muted">{program.coach?.display_name} · {t.dayOf(Math.min(unlockedThrough(row.started_on, today), total), total, done)}</p>
+                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-raised"><div className="h-full rounded-full bg-accent" style={{ width: `${percent}%` }} /></div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+        <section className="space-y-3">
+          <h2 className="text-2xl">Your created programs</h2>
         {programs.length === 0 ? (
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.none}</p>
         ) : (
@@ -74,6 +122,7 @@ export default async function ProgramsPage() {
             ))}
           </ul>
         )}
+        </section>
       </div>
     );
   }

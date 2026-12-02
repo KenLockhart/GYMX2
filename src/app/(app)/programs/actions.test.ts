@@ -37,7 +37,7 @@ vi.mock("@/lib/program-billing-server", () => ({
   cancelProgramSubscription: mocks.cancelProgramSubscription,
 }));
 
-import { createProgram, saveProgramDay, startProgram } from "./actions";
+import { cancelProgramSubscriptionAction, createProgram, saveProgramDay, setProgramDayDone, startProgram } from "./actions";
 
 const PROGRAM_ID = "10000000-0000-4000-8000-000000000001";
 const VIDEO_ID = "30000000-0000-4000-8000-000000000003";
@@ -274,7 +274,7 @@ describe("startProgram paid access repair", () => {
           eq: vi.fn(() => query),
           then: (resolve: (value: { data: unknown[]; error: null }) => unknown) =>
             Promise.resolve({
-              data: [{ source_type: "one_time", status: "active", paid_through: null }],
+              data: [{ program_id: PROGRAM_ID, member_id: CREATOR_ID, source_type: "one_time", status: "active", paid_through: null }],
               error: null,
             }).then(resolve),
         };
@@ -291,6 +291,168 @@ describe("startProgram paid access repair", () => {
     expect(mocks.adminRpc).toHaveBeenCalledWith("ensure_program_enrollment", {
       target_program_id: PROGRAM_ID,
       target_member_id: CREATOR_ID,
+    });
+  });
+});
+
+function listSelection(data: unknown[]) {
+  const query = {
+    select: vi.fn(() => query),
+    eq: vi.fn(() => query),
+    then: (resolve: (value: { data: unknown[]; error: null }) => unknown) =>
+      Promise.resolve({ data, error: null }).then(resolve),
+  };
+  return query;
+}
+
+function configureStart(options: {
+  role: "member" | "coach" | "admin";
+  enrollment?: unknown;
+  grants?: unknown[];
+  published?: boolean;
+}) {
+  mocks.requireAuthenticatedAccount.mockResolvedValue({
+    profile: { id: CREATOR_ID, role: options.role },
+    email: "owner@example.test",
+  });
+  mocks.from.mockImplementation((table: string) => {
+    if (table === "program_enrollments") return selection(options.enrollment ?? null);
+    if (table === "programs") return selection({
+      id: PROGRAM_ID,
+      pricing_mode: "monthly",
+      published: options.published ?? true,
+    });
+    if (table === "program_access_grants") return listSelection(options.grants ?? []);
+    throw new Error(`Unexpected table ${table}`);
+  });
+  mocks.createClient.mockResolvedValue({ from: mocks.from });
+  mocks.startProgramCheckout.mockResolvedValue({ url: "https://checkout.example.test/session" });
+}
+
+describe("role continuity for owned Programs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.createAdminClient.mockReturnValue({ rpc: mocks.adminRpc });
+    mocks.adminRpc.mockResolvedValue({ data: "enrollment-id", error: null });
+    mocks.redirect.mockImplementation((destination: string) => {
+      throw new Error(`REDIRECT:${destination}`);
+    });
+  });
+
+  it.each(["coach", "admin"] as const)("lets the same %s account resume its active purchase", async (role) => {
+    configureStart({
+      role,
+      grants: [{
+        program_id: PROGRAM_ID,
+        member_id: CREATOR_ID,
+        source_type: "monthly",
+        status: "active",
+        paid_through: new Date(Date.now() + 60_000).toISOString(),
+      }],
+    });
+
+    await expect(startProgram({}, startForm())).rejects.toThrow(`REDIRECT:/programs/${PROGRAM_ID}`);
+    expect(mocks.adminRpc).toHaveBeenCalledWith("ensure_program_enrollment", {
+      target_program_id: PROGRAM_ID,
+      target_member_id: CREATOR_ID,
+    });
+    expect(mocks.startProgramCheckout).not.toHaveBeenCalled();
+  });
+
+  it("does not allow a coach to reopen a held or expired enrollment", async () => {
+    configureStart({
+      role: "coach",
+      enrollment: { id: "owned-enrollment", program_id: PROGRAM_ID, member_id: CREATOR_ID },
+      grants: [{
+        program_id: PROGRAM_ID,
+        member_id: CREATOR_ID,
+        source_type: "monthly",
+        status: "held",
+        paid_through: new Date(Date.now() + 60_000).toISOString(),
+      }],
+    });
+    await expect(startProgram({}, startForm())).resolves.toMatchObject({ error: expect.any(String) });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+    expect(mocks.startProgramCheckout).not.toHaveBeenCalled();
+
+    configureStart({
+      role: "coach",
+      enrollment: { id: "owned-enrollment", program_id: PROGRAM_ID, member_id: CREATOR_ID },
+      grants: [{
+        program_id: PROGRAM_ID,
+        member_id: CREATOR_ID,
+        source_type: "monthly",
+        status: "active",
+        paid_through: "2026-01-01T00:00:00.000Z",
+      }],
+    });
+    await expect(startProgram({}, startForm())).resolves.toMatchObject({ error: expect.any(String) });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+    expect(mocks.startProgramCheckout).not.toHaveBeenCalled();
+  });
+
+  it("lets a current member retry checkout after an expired enrollment", async () => {
+    configureStart({
+      role: "member",
+      enrollment: { id: "owned-enrollment", program_id: PROGRAM_ID, member_id: CREATOR_ID },
+      grants: [{
+        program_id: PROGRAM_ID,
+        member_id: CREATOR_ID,
+        source_type: "monthly",
+        status: "active",
+        paid_through: "2026-01-01T00:00:00.000Z",
+      }],
+    });
+
+    await expect(startProgram({}, startForm())).rejects.toThrow("REDIRECT:https://checkout.example.test/session");
+    expect(mocks.startProgramCheckout).toHaveBeenCalledWith(
+      { id: CREATOR_ID, email: "owner@example.test" }, PROGRAM_ID,
+    );
+  });
+
+  it("does not let a coach start a new purchase through the member checkout path", async () => {
+    configureStart({ role: "coach", published: true });
+
+    await expect(startProgram({}, startForm())).resolves.toMatchObject({ error: "Only members can start a program." });
+    expect(mocks.startProgramCheckout).not.toHaveBeenCalled();
+  });
+
+  it.each(["coach", "admin"] as const)("allows %s role to cancel only its authenticated account's subscription", async (role) => {
+    mocks.requireAuthenticatedAccount.mockResolvedValue({ profile: { id: CREATOR_ID, role } });
+    mocks.cancelProgramSubscription.mockResolvedValue({ message: "Cancellation scheduled." });
+    const data = startForm();
+
+    await expect(cancelProgramSubscriptionAction({}, data)).resolves.toEqual({ message: "Cancellation scheduled." });
+    expect(mocks.cancelProgramSubscription).toHaveBeenCalledWith(CREATOR_ID, PROGRAM_ID);
+  });
+
+  it("never accepts a different buyer ID from submitted form data", async () => {
+    mocks.requireAuthenticatedAccount.mockResolvedValue({ profile: { id: OTHER_ID, role: "coach" } });
+    mocks.cancelProgramSubscription.mockResolvedValue({ error: "Subscription unavailable." });
+    const data = startForm();
+    data.set("member_id", CREATOR_ID);
+
+    await expect(cancelProgramSubscriptionAction({}, data)).resolves.toEqual({ error: "Subscription unavailable." });
+    expect(mocks.cancelProgramSubscription).toHaveBeenCalledWith(OTHER_ID, PROGRAM_ID);
+    expect(mocks.cancelProgramSubscription).not.toHaveBeenCalledWith(CREATOR_ID, PROGRAM_ID);
+  });
+
+  it("keeps progress writes bound to a promoted account's own enrollment", async () => {
+    mocks.requireAuthenticatedAccount.mockResolvedValue({ profile: { id: CREATOR_ID, role: "coach" } });
+    const insert = vi.fn(async () => ({ error: null }));
+    mocks.from.mockReturnValue({ insert });
+    mocks.createClient.mockResolvedValue({ from: mocks.from });
+    const data = new FormData();
+    data.set("enrollment_id", PROGRAM_ID);
+    data.set("day_id", VIDEO_ID);
+    data.set("program_id", PROGRAM_ID);
+    data.set("done", "true");
+
+    await expect(setProgramDayDone({}, data)).resolves.toEqual({ message: "Nice work! +3 points." });
+    expect(insert).toHaveBeenCalledWith({
+      enrollment_id: PROGRAM_ID,
+      day_id: VIDEO_ID,
+      member_id: CREATOR_ID,
     });
   });
 });

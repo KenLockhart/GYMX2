@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getT } from "@/i18n/server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
-import { canUseProgramDayVideo, canWatchProgramDay } from "@/lib/programs";
+import { canUseProgramDayVideo, canWatchProgramDay, hasOwnedProgramAccess, type ProgramAccessGrantRow } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
 import { getProgramPlayerUrl, getPlayerUrl, isStreamConfigured } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -42,7 +42,10 @@ export default async function ProgramDayVideoPage({
     memberId: string;
     startedOn: string;
   } | null = null;
-  if (profile.role === "member") {
+  let hasProgramAccess = false;
+  const isPrivilegedPreview = profile.role === "admin" ||
+    (profile.role === "coach" && profile.id === program.coach_id);
+  if (!isPrivilegedPreview) {
     const { data } = await supabase
       .from("program_enrollments")
       .select("id, program_id, member_id, started_on")
@@ -57,8 +60,26 @@ export default async function ProgramDayVideoPage({
           startedOn: data.started_on,
         }
       : null;
-  }
 
+    const { data: grantRows } = program.pricing_mode === null
+      ? { data: [] }
+      : await supabase
+          .from("program_access_grants")
+          .select("program_id, member_id, source_type, status, paid_through")
+          .eq("program_id", program.id)
+          .eq("member_id", profile.id);
+    hasProgramAccess = hasOwnedProgramAccess({
+      viewerId: profile.id,
+      programId: program.id,
+      pricingMode: program.pricing_mode === "one_time" || program.pricing_mode === "monthly"
+        ? program.pricing_mode
+        : null,
+      enrollment: enrollment
+        ? { program_id: enrollment.programId, member_id: enrollment.memberId }
+        : null,
+      grants: (grantRows ?? []) as ProgramAccessGrantRow[],
+    });
+  }
   if (
     !canWatchProgramDay({
       viewerId: profile.id,
@@ -74,6 +95,7 @@ export default async function ProgramDayVideoPage({
         videoId: day.video_id,
       },
       enrollment,
+      hasProgramAccess,
       today: todayKey(),
     })
   ) {
