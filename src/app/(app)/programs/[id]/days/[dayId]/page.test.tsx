@@ -85,6 +85,8 @@ function clientFor(rows: Map<string, unknown>, queries: QueryRecord[]) {
           return query;
         }),
         maybeSingle: vi.fn(async () => ({ data: rows.get(table) ?? null, error: null })),
+        then: (resolve: (value: { data: unknown; error: null }) => unknown) =>
+          Promise.resolve({ data: rows.get(table) ?? [], error: null }).then(resolve),
       };
       return query;
     },
@@ -116,7 +118,10 @@ describe("program day playback route", () => {
     mocks.createAdminClient.mockImplementation(() =>
       clientFor(adminRows, adminQueries),
     );
-    mocks.isStreamConfigured.mockReturnValue(true);
+    mocks.isStreamConfigured.mockReturnValue(true);    mocks.getT.mockResolvedValue({
+      programs: { back: "Back to program", dayTitle: (number: number, title: string) => `Day ${number}: ${title}` },
+      library: { cantPlay: "This video cannot play right now." },
+    });
     mocks.getPlayerUrl.mockResolvedValue(
       "https://customer.example.test/signed-token/iframe",
     );
@@ -258,7 +263,13 @@ describe("program day playback route", () => {
   });
 
   it("uses exact lesson authorization for exclusive paid media", async () => {
-    userRows.set("programs", { ...PROGRAM, pricing_mode: "one_time" });
+    userRows.set("programs", { ...PROGRAM, pricing_mode: "one_time" });    userRows.set("program_access_grants", [{
+      program_id: PROGRAM_ID,
+      member_id: MEMBER_ID,
+      source_type: "one_time",
+      status: "active",
+      paid_through: null,
+    }]);
     adminRows.set("videos", { ...VIDEO, paid_program_exclusive: true });
 
     await callPage();
@@ -279,5 +290,86 @@ describe("program day playback route", () => {
     await expect(callPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.getProgramPlayerUrl).not.toHaveBeenCalled();
     expect(mocks.getPlayerUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe("promoted buyer day playback", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    userRows.clear();
+    adminRows.clear();
+    userQueries = [];
+    adminQueries = [];
+    viewer = { id: MEMBER_ID, role: "coach" };
+    userRows.set("programs", { ...PROGRAM, pricing_mode: "one_time" });    userRows.set("program_access_grants", [{
+      program_id: PROGRAM_ID,
+      member_id: MEMBER_ID,
+      source_type: "one_time",
+      status: "active",
+      paid_through: null,
+    }]);
+    userRows.set("program_days", DAY);
+    userRows.set("program_enrollments", ENROLLMENT);
+    userRows.set("program_access_grants", [{
+      program_id: PROGRAM_ID,
+      member_id: MEMBER_ID,
+      source_type: "one_time",
+      status: "active",
+      paid_through: null,
+    }]);
+    adminRows.set("videos", { ...VIDEO, paid_program_exclusive: true });
+    mocks.requireAuthenticatedAccount.mockImplementation(async () => ({ profile: viewer }));
+    mocks.createClient.mockImplementation(async () => clientFor(userRows, userQueries));
+    mocks.createAdminClient.mockImplementation(() => clientFor(adminRows, adminQueries));
+    mocks.isStreamConfigured.mockReturnValue(true);    mocks.getT.mockResolvedValue({
+      programs: { back: "Back to program", dayTitle: (number: number, title: string) => `Day ${number}: ${title}` },
+      library: { cantPlay: "This video cannot play right now." },
+    });
+    mocks.getProgramPlayerUrl.mockResolvedValue("https://customer.example.test/program-token/iframe");
+    mocks.todayKey.mockReturnValue("2026-11-18");
+    mocks.notFound.mockImplementation(() => { throw new Error("NEXT_NOT_FOUND"); });
+  });
+
+  it("signs a paid lesson for the promoted viewer's own active grant and enrollment", async () => {
+    await callPage();
+
+    expect(mocks.getProgramPlayerUrl).toHaveBeenCalledWith("cloudflare-uid", {
+      programId: PROGRAM_ID,
+      dayId: DAY_ID,
+      videoId: VIDEO_ID,
+      viewerId: MEMBER_ID,
+    });
+  });
+
+  it.each([
+    ["held", "2026-12-03T00:00:00.000Z"],
+    ["active", "2026-01-01T00:00:00.000Z"],
+  ])("denies a promoted viewer with %s or expired access", async (status, paidThrough) => {
+    userRows.set("programs", { ...PROGRAM, pricing_mode: "monthly" });
+    userRows.set("program_access_grants", [{
+      program_id: PROGRAM_ID,
+      member_id: MEMBER_ID,
+      source_type: "monthly",
+      status,
+      paid_through: paidThrough,
+    }]);
+
+    await expect(callPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(adminQueries).toHaveLength(0);
+    expect(mocks.getProgramPlayerUrl).not.toHaveBeenCalled();
+  });
+
+  it("denies another account even if a query unexpectedly returns a foreign enrollment and grant", async () => {
+    userRows.set("program_enrollments", { ...ENROLLMENT, member_id: OTHER_ID });
+    userRows.set("program_access_grants", [{
+      program_id: PROGRAM_ID,
+      member_id: OTHER_ID,
+      source_type: "one_time",
+      status: "active",
+      paid_through: null,
+    }]);
+
+    await expect(callPage()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(adminQueries).toHaveLength(0);
   });
 });
