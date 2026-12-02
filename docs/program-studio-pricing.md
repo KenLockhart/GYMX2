@@ -16,7 +16,7 @@ Account self-deletion is blocked before any cleanup when the account has Program
 
 ## Checkout readiness
 
-New checkouts are default-off. Before enabling checkout in a separately reviewed deployment, configure `PROGRAM_STUDIO_STRIPE_ACCOUNT_ID` to the exact platform account ID returned by the configured Stripe key, then enable `PROGRAM_STUDIO_CHECKOUT_ENABLED=true`. The checkout path verifies the configured account against Stripe's read-only account response and verifies livemode before using the account snapshot. Coach sales also require a ready connected payout account. No Stripe products or prices are created by this feature; Checkout uses inline price data.
+New checkouts are default-off. Before enabling checkout in a separately reviewed deployment, configure `PROGRAM_STUDIO_STRIPE_ACCOUNT_ID` to the exact platform account ID returned by the configured Stripe key, then enable `PROGRAM_STUDIO_CHECKOUT_ENABLED=true`. The checkout path verifies the configured account against Stripe's read-only account response and verifies livemode before using the account snapshot. Coach sales also require a ready connected payout account. Checkout uses inline price data, so Stripe creates the corresponding price and product when a session is created; the application does not pre-create a separate Stripe catalog.
 
 The account ID above is configuration, not a secret. Stripe secret keys and webhook secrets remain server-only. Turning checkout off blocks new sessions but does not disable webhook settlement, subscription cancellation, or viewing existing paid purchases.
 
