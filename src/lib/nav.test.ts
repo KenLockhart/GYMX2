@@ -55,9 +55,15 @@ describe("menus", () => {
     expect(has("member", "/library/daily-content")).toBe(false);
     expect(has("moderator", "/library/daily-content")).toBe(false);
   });
-  it("provides the private food and recipe workspace to every signed-in role", () => {
+  it("shows food and recipe authoring navigation only to an approved nutrition coach", () => {
     for (const role of roles) {
-      expect(allDestinations(role).some((entry) => entry.href === "/nutrition-studio"), role).toBe(true);
+      expect(allDestinations(role).some((entry) => entry.href === "/nutrition-studio"), role).toBe(false);
+      expect(allDestinations(role, false, true, true).some((entry) => entry.href === "/nutrition-studio"), role).toBe(role === "coach");
+    }
+  });
+  it("keeps private plan and grocery access discoverable for every role", () => {
+    for (const role of roles) {
+      expect(allDestinations(role).some((entry) => entry.href === "/nutrition-meal-plans"), role).toBe(true);
     }
   });
   it("adds Nutrition profile only for a coach with an application", () => {

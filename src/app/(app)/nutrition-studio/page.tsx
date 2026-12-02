@@ -13,6 +13,7 @@ import { FoodEntryForm, type NutritionFoodRecord } from "@/components/nutrition-
 import { RecipeForm } from "@/components/nutrition-studio/recipe-form";
 import { ActionForm, Field, FormStatus, SubmitButton } from "@/components/form-parts";
 import { T } from "@/i18n/t";
+import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 
 export const metadata: Metadata = { title: "Nutrition Studio" };
 export const dynamic = "force-dynamic";
@@ -69,7 +70,7 @@ function mapFood(row: FoodRow): NutritionFoodRecord {
   };
 }
 
-function FoodCard({ food }: { food: NutritionFoodRecord }) {
+function FoodCard({ food, canAuthor }: { food: NutritionFoodRecord; canAuthor: boolean }) {
   const basisLabel = food.basis_kind === "per_100g"
     ? "Per 100 g"
     : `Per ${food.basis_amount} ${food.basis_unit}${food.serving_label ? ` · ${food.serving_label}` : ""}`;
@@ -81,14 +82,14 @@ function FoodCard({ food }: { food: NutritionFoodRecord }) {
           {food.brand && <p className="text-sm text-muted">{food.brand}</p>}
           <p className="text-xs text-muted"><T>User-entered label</T> · {basisLabel}</p>
         </div>
-        <ActionForm action={setNutritionFoodFavorite} className="flex items-center gap-2">
+        {canAuthor && <ActionForm action={setNutritionFoodFavorite} className="flex items-center gap-2">
           <input type="hidden" name="food_id" value={food.id} />
           <input type="hidden" name="is_favorite" value={food.is_favorite ? "false" : "true"} />
           <FormStatus />
           <SubmitButton pendingText="Saving…" className="btn-secondary px-3 py-1.5 text-sm">
             {food.is_favorite ? <T>Remove favorite</T> : <T>Add favorite</T>}
           </SubmitButton>
-        </ActionForm>
+        </ActionForm>}
       </header>
       <div className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2 lg:grid-cols-4">
         {NUTRIENTS.map(({ key, label, unit }) => {
@@ -98,12 +99,12 @@ function FoodCard({ food }: { food: NutritionFoodRecord }) {
       </div>
       <p className="text-sm"><span className="font-medium"><T>Allergen information:</T></span> {food.allergen_statement ? <><T>User-entered:</T> {food.allergen_statement}</> : <T>Unknown</T>}</p>
       {food.dietary_tags.length > 0 && <p className="text-xs text-muted"><T>User-entered dietary labels:</T> {food.dietary_tags.join(", ")}</p>}
-      <details className="rounded-xl border border-border p-3">
+      {canAuthor ? <details className="rounded-xl border border-border p-3">
         <summary className="cursor-pointer text-sm font-semibold"><T>Edit food label</T></summary>
         <div className="mt-4">
           <FoodEntryForm action={updateNutritionFood} initial={food} />
         </div>
-      </details>
+      </details> : <p className="text-xs text-muted"><T>Food labels are read-only until your nutrition authoring access is approved and current.</T></p>}
       <ActionForm
         action={deleteNutritionFood}
         confirmMessage="Delete this food? Saved recipes keep their ingredient snapshots."
@@ -125,6 +126,7 @@ export default async function NutritionStudioPage({
   searchParams: Promise<{ q?: string | string[]; favorites?: string | string[] }>;
 }) {
   const { profile } = await requireAccount();
+  const canAuthor = await canAuthorPrivateNutritionContent(profile.role);
   const params = await searchParams;
   const query = typeof params.q === "string" ? params.q.trim().slice(0, 100).toLocaleLowerCase() : "";
   const favoritesOnly = params.favorites === "1";
@@ -171,7 +173,7 @@ export default async function NutritionStudioPage({
         <p className="max-w-3xl rounded-xl border border-border p-3 text-sm text-muted"><T>Nutrition values are estimates from user-entered labels. Unknown values remain unknown. Dietary labels and allergen statements are user-entered information, not verified facts or health advice.</T></p>
         <div className="flex flex-wrap gap-2">
           <Link href="/nutrition-studio/calculator" className="btn-secondary inline-flex px-4 py-2"><T>Open the optional energy calculator</T></Link>
-          <Link href="/nutrition-meal-plans" className="btn-primary inline-flex px-4 py-2">Build a private meal plan</Link>
+          <Link href="/nutrition-meal-plans" className="btn-primary inline-flex px-4 py-2">{canAuthor ? "Build a private meal plan" : "View meal plans and groceries"}</Link>
         </div>
       </header>
 
@@ -180,14 +182,14 @@ export default async function NutritionStudioPage({
       <section className="space-y-5">
         <div>
           <h2 className="text-3xl"><T>My food library</T></h2>
-          <p className="text-sm text-muted"><T>Add your own food label values. Blank nutrients and allergen information stay unknown.</T></p>
+          <p className="text-sm text-muted">{canAuthor ? <T>Add your own food label values. Blank nutrients and allergen information stay unknown.</T> : <T>Your food library is read-only. Food and recipe authoring is limited to coaches with an approved, current nutrition credential.</T>}</p>
         </div>
-        <details className="rounded-2xl border border-border bg-surface p-5" open={allFoods.length === 0}>
+        {canAuthor ? <details className="rounded-2xl border border-border bg-surface p-5" open={allFoods.length === 0}>
           <summary className="cursor-pointer text-lg font-semibold"><T>Add a label-based food</T></summary>
           <div className="mt-5">
             <FoodEntryForm action={createNutritionFood} />
           </div>
-        </details>
+        </details> : <p role="status" className="rounded-xl border border-border p-4 text-sm text-muted"><T>You can view or delete your existing private entries. Food labels and favorites cannot be changed without approved nutrition authoring access.</T></p>}
         <form method="get" action="/nutrition-studio" className="flex flex-wrap items-end gap-3 rounded-xl border border-border p-4">
           <Field label="Search your foods" name="q" maxLength={100} defaultValue={query} />
           <label className="flex items-center gap-2 py-2 text-sm">
@@ -198,7 +200,7 @@ export default async function NutritionStudioPage({
           {(query || favoritesOnly) && <Link href="/nutrition-studio" className="text-link text-sm"><T>Clear</T></Link>}
         </form>
         <div className="grid gap-4 lg:grid-cols-2">
-          {foods.map((food) => <FoodCard key={food.id} food={food} />)}
+          {foods.map((food) => <FoodCard key={food.id} food={food} canAuthor={canAuthor} />)}
           {foods.length === 0 && <p className="rounded-xl border border-border p-4 text-sm text-muted">{query || favoritesOnly ? <T>No foods matched these filters.</T> : <T>Your private food library is empty.</T>}</p>}
         </div>
         {foodsAreTruncated && <p role="status" className="rounded-xl border border-border p-3 text-sm text-muted"><T>More than 500 foods match. Refine your search to see all matching entries.</T></p>}
@@ -207,14 +209,14 @@ export default async function NutritionStudioPage({
       <section className="space-y-5">
         <div>
           <h2 className="text-3xl"><T>Recipe Studio</T></h2>
-          <p className="text-sm text-muted"><T>Create, edit, scale, duplicate, print, or delete private recipes from your own foods.</T></p>
+          <p className="text-sm text-muted">{canAuthor ? <T>Create, edit, scale, duplicate, print, or delete private recipes from your own foods.</T> : <T>Your saved recipes remain private and read-only. Approved, current nutrition professionals can create and update recipes.</T>}</p>
         </div>
-        <details className="rounded-2xl border border-border bg-surface p-5" open={savedRecipes.length === 0}>
+        {canAuthor ? <details className="rounded-2xl border border-border bg-surface p-5" open={savedRecipes.length === 0}>
           <summary className="cursor-pointer text-lg font-semibold"><T>Create a private recipe</T></summary>
           <div className="mt-5">
             <RecipeForm action={savePrivateNutritionRecipe} foods={allFoods} />
           </div>
-        </details>
+        </details> : <p role="status" className="rounded-xl border border-border p-4 text-sm text-muted"><T>You can view, print, or delete your own saved recipes. Creating, duplicating, and editing recipes requires approved nutrition authoring access.</T></p>}
         <div className="space-y-4">
           {savedRecipes.map((recipe) => (
             <article key={recipe.id} className="space-y-4 rounded-2xl border border-border bg-surface p-5">
@@ -224,7 +226,7 @@ export default async function NutritionStudioPage({
                   <p className="text-sm text-muted">{recipe.servings} <T>servings</T>{recipe.prep_minutes !== null ? ` · ${recipe.prep_minutes} min prep` : ""}{recipe.cook_minutes !== null ? ` · ${recipe.cook_minutes} min cook` : ""}</p>
                 </div>
                 <div className="flex flex-wrap gap-3 text-sm">
-                  <Link href={`/nutrition-studio/recipes/${recipe.id}`} className="text-link"><T>Edit</T></Link>
+                  <Link href={`/nutrition-studio/recipes/${recipe.id}`} className="text-link">{canAuthor ? <T>Edit</T> : <T>View</T>}</Link>
                   <Link href={`/nutrition-studio/recipes/${recipe.id}/print`} className="text-link"><T>Printable view</T></Link>
                 </div>
               </div>
@@ -232,11 +234,11 @@ export default async function NutritionStudioPage({
               <p className="text-xs text-muted">{recipe.allergen_statement ? <><T>User-entered allergen note:</T> {recipe.allergen_statement}</> : <T>Allergen information unknown</T>}</p>
               <p className="text-xs text-muted"><T>Open the recipe to review its complete saved ingredients and nutrition estimate.</T></p>
               <div className="flex flex-wrap items-start gap-4 border-t border-border pt-3">
-                <ActionForm action={duplicatePrivateNutritionRecipe} className="flex items-center gap-2">
+                {canAuthor && <ActionForm action={duplicatePrivateNutritionRecipe} className="flex items-center gap-2">
                   <input type="hidden" name="recipe_id" value={recipe.id} />
                   <SubmitButton pendingText="Duplicating…" className="text-sm text-link underline"><T>Duplicate</T></SubmitButton>
                   <FormStatus />
-                </ActionForm>
+                </ActionForm>}
                 <ActionForm action={deletePrivateNutritionRecipe} confirmMessage="Delete this private recipe?" className="flex items-center gap-2">
                   <input type="hidden" name="recipe_id" value={recipe.id} />
                   <SubmitButton pendingText="Deleting…" className="text-sm text-danger underline"><T>Delete recipe</T></SubmitButton>

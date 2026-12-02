@@ -12,10 +12,12 @@ export function PlanCatalogControls({
   planId,
   title,
   isTemplate,
+  canAuthor,
 }: {
   planId: string;
   title: string;
   isTemplate: boolean;
+  canAuthor: boolean;
 }) {
   const router = useRouter();
   const [busy, startTransition] = useTransition();
@@ -47,10 +49,10 @@ export function PlanCatalogControls({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        <button className="btn-secondary" type="button" disabled={busy} onClick={() => duplicate(false)}>
+        {canAuthor && <button className="btn-secondary" type="button" disabled={busy} onClick={() => duplicate(false)}>
           Duplicate
-        </button>
-        {!isTemplate && (
+        </button>}
+        {canAuthor && !isTemplate && (
           <button className="btn-secondary" type="button" disabled={busy} onClick={() => duplicate(true)}>
             Save as private template
           </button>

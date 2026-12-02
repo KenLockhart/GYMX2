@@ -1,6 +1,6 @@
 # Private meal plans and grocery lists
 
-The `/nutrition-meal-plans` workspace lets any signed-in account create private daily, weekly, monthly (30-day), or custom plans. Custom plans support 1–366 days. Plans support breakfast, lunch, dinner, snack, pre-workout, and post-workout slots, plus a training/rest tag for each day. A plan supports up to 1,000 meals.
+The `/nutrition-meal-plans` workspace lets approved nutrition professionals create private daily, weekly, monthly (30-day), or custom plans. Custom plans support 1–366 days. Plans support breakfast, lunch, dinner, snack, pre-workout, and post-workout slots, plus a training/rest tag for each day. A plan supports up to 1,000 meals.
 
 ## Privacy and saved facts
 
@@ -27,3 +27,6 @@ The local candidate replayed all 71 timestamp-ordered migrations on the disposab
 Ingredient reads use at most 100 parent meal IDs per request, with complete exact-count pagination inside each chunk and duplicate detection across chunks. A fake-transport regression collects 2,400 ingredients through 12 bounded filters and 24 pages; failures reject the entire read. The helper test exceeds the app's 1,000-meal limit to exercise chunking; it does not imply a higher supported plan size.
 
 Final combined source `cd42cf1731537468197066396a6512b85d2400f9` passed the isolated production build with 857/857 source hashes matching and no environment files. The final schema check included all 72 ordered migrations; Program/role-continuity/Meal TAP passed 68/20/80 assertions, with rollback. The disposable clone was dropped after verification. The protected source database was unchanged. These are local engineering checks, not production approval or interactive browser verification.
+## Professional authoring
+
+Food, Recipe and Meal Plan creation and structural editing require the current approved nutrition capability. Members and admins cannot create, edit, duplicate, template or refresh plans through the UI or direct RPC. Owners retain read/delete access to existing private records and their own grocery checklists; credential expiry does not grant access to anyone else. Client assignment and members' assigned-plan views remain separate unfinished work. The calculator and manual personal food journal do not create professional catalog content.

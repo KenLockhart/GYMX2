@@ -5,6 +5,7 @@ import { PlanCatalogControls } from "@/components/nutrition-meal-plans/plan-cata
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { loadOwnNutritionMealPlans } from "@/lib/nutrition-meal-plans-server";
 import { createNutritionMealPlan } from "./actions";
+import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 
 export const metadata: Metadata = { title: "Private meal plans" };
 
@@ -14,6 +15,7 @@ export default async function NutritionMealPlansPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const { profile } = await requireAuthenticatedAccount();
+  const canAuthor = await canAuthorPrivateNutritionContent(profile.role);
   const query = await searchParams;
   const requestedPage = Number(query.page ?? 0);
   const page = Number.isInteger(requestedPage) && requestedPage >= 0 ? requestedPage : 0;
@@ -26,11 +28,13 @@ export default async function NutritionMealPlansPage({
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Your private workspace</p>
         <h1 className="text-4xl sm:text-5xl">Meal plans and groceries</h1>
         <p className="max-w-3xl text-muted">
-          Build a daily, weekly, monthly, or custom plan from your saved recipes. Recipe facts are copied into each plan so later recipe edits do not rewrite your history.
+          {canAuthor
+            ? "Build a daily, weekly, monthly, or custom plan from your saved recipes. Recipe facts are copied into each plan so later recipe edits do not rewrite your history."
+            : "Your existing private plans and grocery lists remain available to view. Creating or changing plan content is limited to approved, current nutrition professionals."}
         </p>
       </header>
 
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.75fr)]">
+      {canAuthor ? <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.75fr)]">
         <div className="space-y-4 rounded-2xl border border-border bg-surface p-5 sm:p-6">
           <div>
             <h2 className="text-2xl">Start a plan</h2>
@@ -69,7 +73,9 @@ export default async function NutritionMealPlansPage({
             </p>
           )}
         </aside>
-      </section>
+      </section> : <p role="status" className="rounded-2xl border border-border bg-surface p-5 text-sm text-muted">
+        Plan creation, templates, and structural edits are available to approved nutrition professionals. Existing plans remain private to their owner; grocery checklist actions stay available.
+      </p>}
 
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -97,7 +103,7 @@ export default async function NutritionMealPlansPage({
                   </div>
                   <Link className="btn-secondary shrink-0" href={`/nutrition-meal-plans/${plan.id}`}>Open</Link>
                 </div>
-                <PlanCatalogControls planId={plan.id} title={plan.title} isTemplate={plan.is_template} />
+                <PlanCatalogControls planId={plan.id} title={plan.title} isTemplate={plan.is_template} canAuthor={canAuthor} />
               </li>
             ))}
           </ul>
