@@ -16,7 +16,8 @@ import { getLocale, getT } from "@/i18n/server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import {
   canPreviewProgramIntro,
-  isProgramAccessGrantCurrent,
+  hasOwnedProgramAccess,
+  type ProgramAccessGrantRow,
   nextDay,
   progressPercent,
   unlockedThrough,
@@ -519,33 +520,46 @@ export default async function ProgramPage({
     );
   }
 
-  // Members and admins.
+  // Non-owner viewers, including buyers whose account also has a creator role.
   const { data: enrollment } = await supabase
     .from("program_enrollments")
-    .select("id, started_on")
+    .select("id, program_id, member_id, started_on")
     .eq("program_id", id)
     .eq("member_id", profile.id)
     .maybeSingle();
-  const { data: grantRows } = profile.role === "member"
-    ? await supabase
-        .from("program_access_grants")
-        .select("source_type, status, paid_through")
-        .eq("program_id", id)
-        .eq("member_id", profile.id)
-        .eq("status", "active")
-    : { data: [] };
-  const hasPaidAccess = (grantRows ?? []).some((grant) =>
-    isProgramAccessGrantCurrent(grant),
-  );
+  const { data: grantRows } = await supabase
+    .from("program_access_grants")
+    .select("program_id, member_id, source_type, status, paid_through")
+    .eq("program_id", id)
+    .eq("member_id", profile.id);
+  const grants = (grantRows ?? []) as ProgramAccessGrantRow[];
+  const ownedEnrollment = enrollment
+    ? { program_id: enrollment.program_id, member_id: enrollment.member_id }
+    : null;
+  const hasPaidAccess = hasOwnedProgramAccess({
+    viewerId: profile.id,
+    programId: id,
+    pricingMode: paidPricingMode,
+    grants,
+  });
+  const hasProgramAccess = hasOwnedProgramAccess({
+    viewerId: profile.id,
+    programId: id,
+    pricingMode: paidPricingMode,
+    enrollment: ownedEnrollment,
+    grants,
+  });
+  const hasHeldGrant = grants.some((grant) => grant.program_id === id && grant.member_id === profile.id && grant.status === "held");
   const previewCount = isPaidOffer && days.length === 0
     ? await supabase.rpc("get_program_preview_day_count", { target_program_ids: [id] })
     : { data: [] };
   const displayedDayCount = days.length || Number(previewCount.data?.[0]?.day_count ?? 0);
-  const { data: completionData } = enrollment
+  const progressEnrollmentId = enrollment && (profile.role === "admin" || hasProgramAccess) ? enrollment.id : null;
+  const { data: completionData } = progressEnrollmentId
     ? await supabase
         .from("program_day_completions")
         .select("day_id")
-        .eq("enrollment_id", enrollment.id)
+        .eq("enrollment_id", progressEnrollmentId)
     : { data: [] };
   const completed = new Set(
     (completionData ?? []).map((row) => row.day_id as string),
@@ -581,7 +595,7 @@ export default async function ProgramPage({
 
       {intro && <ProgramIntroPreview intro={intro} t={t} />}
 
-      {enrollment ? (
+      {enrollment && (profile.role === "admin" || hasProgramAccess) && (
         <div className="max-w-2xl space-y-2">
           <div className="flex justify-between text-sm">
             <span>{t.daysDone(completed.size, days.length)}</span>
@@ -596,12 +610,17 @@ export default async function ProgramPage({
             />
           </div>
         </div>
-      ) : (
-        profile.role === "member" && isPaidOffer && (hasPaidAccess || program.published) ? (
+      )}
+
+      {isPaidOffer && (
+        ((hasPaidAccess && !enrollment) ||
+          (profile.role === "member" && program.published && !hasPaidAccess && !hasHeldGrant)) && (
           <ActionForm action={startProgram}>
             <input type="hidden" name="program_id" value={program.id} />
             <SubmitButton pendingText={t.starting} className="btn-primary">
-              {hasPaidAccess ? "Open purchased program" : "Continue to secure checkout"}
+              {hasPaidAccess
+                ? "Open purchased program"
+                : enrollment ? "Restore program access" : "Continue to secure checkout"}
             </SubmitButton>
             {!hasPaidAccess && (
               <div className="mt-4 max-w-2xl space-y-2 text-sm text-muted">
@@ -621,9 +640,8 @@ export default async function ProgramPage({
             )}
             <FormStatus />
           </ActionForm>
-        ) : null
+        )
       )}
-
       {isPaidOffer && days.length === 0 && displayedDayCount > 0 && (
         <p className="max-w-2xl rounded-xl border border-border bg-surface p-5 text-sm text-muted">
           This paid program includes {displayedDayCount} lessons. Lesson titles, instructions, and private videos are available after purchase.
@@ -663,7 +681,7 @@ export default async function ProgramPage({
                       )}
                       {day.video_id &&
                         (profile.role === "admin" ||
-                          (profile.role === "member" && enrollment)) && (
+                          (enrollment && hasProgramAccess)) && (
                           <Link
                             href={`/programs/${program.id}/days/${day.id}`}
                             className="text-link mt-2 inline-block text-sm"
@@ -686,7 +704,7 @@ export default async function ProgramPage({
                     )
                   )}
                 </div>
-                {enrollment && isOpen && (
+                {enrollment && isOpen && (profile.role === "admin" || hasProgramAccess) && (
                   <ActionForm action={setProgramDayDone} className="space-y-1">
                     <input
                       type="hidden"

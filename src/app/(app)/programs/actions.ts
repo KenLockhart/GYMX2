@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { isPillar } from "@/lib/achievements";
 import { syncProgressQuietly } from "@/lib/achievements-data";
 import { requireAuthenticatedAccount, requireCoachOrAdmin } from "@/lib/auth";
-import { canUseProgramIntroVideo } from "@/lib/programs";
+import { canUseProgramIntroVideo, isProgramAccessGrantCurrent } from "@/lib/programs";
 import { cancelProgramSubscription, startProgramCheckout } from "@/lib/program-billing-server";
 import { containsExternalProgramPaymentRequest, isProgramAudience, isProgramPricingMode, parseProgramPriceCents } from "@/lib/program-policy";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -303,46 +303,63 @@ export async function startProgram(
 ): Promise<ActionState> {
   const account = await requireAuthenticatedAccount();
   const { profile } = account;
-  if (profile.role !== "member") return { error: "Only members can start a program." };
   const id = idSchema.safeParse(formData.get("program_id"));
   if (!id.success) return { error: "Choose a program." };
-  const supabase = await createClient();
-  const { data: enrollment } = await supabase
-    .from("program_enrollments")
-    .select("id")
-    .eq("program_id", id.data)
-    .eq("member_id", profile.id)
-    .maybeSingle();
-  if (enrollment) redirect(`/programs/${id.data}`);
 
-  const { data: program } = await supabase
-    .from("programs")
-    .select("id, pricing_mode, published")
-    .eq("id", id.data)
-    .maybeSingle();
+  const supabase = await createClient();
+  const [{ data: enrollment }, { data: program }] = await Promise.all([
+    supabase
+      .from("program_enrollments")
+      .select("id, program_id, member_id")
+      .eq("program_id", id.data)
+      .eq("member_id", profile.id)
+      .maybeSingle(),
+    supabase
+      .from("programs")
+      .select("id, pricing_mode, published")
+      .eq("id", id.data)
+      .maybeSingle(),
+  ]);
   if (!program) return { error: "This program is not available." };
-  if (!program.pricing_mode) return { error: "This legacy program is closed to new enrollments." };
+
+  // Existing legacy enrollments remain account-owned even though legacy starts are closed.
+  if (program.pricing_mode === null) {
+    if (enrollment?.member_id === profile.id && enrollment.program_id === id.data)
+      redirect("/programs/" + id.data);
+    return { error: "This legacy program is closed to new enrollments." };
+  }
 
   const { data: grants } = await supabase
     .from("program_access_grants")
-    .select("source_type, status, paid_through")
+    .select("program_id, member_id, source_type, status, paid_through")
     .eq("program_id", id.data)
-    .eq("member_id", profile.id)
-    .eq("status", "active");
-  const hasAccess = (grants ?? []).some((grant) =>
-    grant.source_type === "one_time" ||
-    (grant.source_type === "monthly" && Boolean(grant.paid_through) && Date.parse(grant.paid_through) > Date.now()),
+    .eq("member_id", profile.id);
+  const hasPaidAccess = (grants ?? []).some((grant) =>
+    grant.program_id === id.data &&
+    grant.member_id === profile.id &&
+    isProgramAccessGrantCurrent(grant),
   );
-  if (hasAccess) {
+
+  if (enrollment?.member_id === profile.id && enrollment.program_id === id.data) {
+    if (hasPaidAccess) redirect("/programs/" + id.data);
+    // An expired member subscription may be purchased again; other roles can only resume
+    // while their own paid entitlement remains current. Held access stays backend-blocked.
+    if (profile.role !== "member")
+      return { error: "This program access is paused or unavailable." };
+  }
+
+  if (hasPaidAccess) {
     const { error } = await createAdminClient().rpc("ensure_program_enrollment", {
       target_program_id: id.data,
       target_member_id: profile.id,
     });
     if (error) return { error: "We couldn't open your program access. Please try again." };
-    revalidatePath(`/programs/${id.data}`);
-    redirect(`/programs/${id.data}`);
+    revalidatePath("/programs/" + id.data);
+    redirect("/programs/" + id.data);
   }
 
+  // New purchases remain limited to member accounts; role changes only preserve existing ownership.
+  if (profile.role !== "member") return { error: "Only members can start a program." };
   if (!program.published) return { error: "This program is not available." };
 
   const result = await startProgramCheckout(
@@ -352,7 +369,6 @@ export async function startProgram(
   if (!result.url) return { error: result.error ?? "Checkout isn't available right now." };
   redirect(result.url);
 }
-
 export async function setProgramPublished(
   _: ActionState,
   formData: FormData,
@@ -384,7 +400,7 @@ export async function cancelProgramSubscriptionAction(
   formData: FormData,
 ): Promise<ActionState> {
   const { profile } = await requireAuthenticatedAccount();
-  if (profile.role !== "member") return { error: "Only members can manage program billing." };
+  // Billing follows the authenticated account ID, so changing its role cannot trap its subscription.
   const id = idSchema.safeParse(formData.get("program_id"));
   if (!id.success) return { error: "Choose a program." };
   const result = await cancelProgramSubscription(profile.id, id.data);
@@ -418,7 +434,7 @@ export async function setProgramDayDone(
   formData: FormData,
 ): Promise<ActionState> {
   const { profile } = await requireAuthenticatedAccount();
-  if (profile.role !== "member") return { error: "Only members can update program progress." };
+  // Database RLS binds progress to this account own enrollment and current Program access.
   const enrollmentId = idSchema.safeParse(formData.get("enrollment_id"));
   const dayId = idSchema.safeParse(formData.get("day_id"));
   const programId = String(formData.get("program_id") ?? "");

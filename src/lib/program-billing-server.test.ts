@@ -1004,3 +1004,16 @@ describe("Programs Stripe adapter", () => {
     expect(stripe.charges.retrieve).not.toHaveBeenCalled();
   });
 });
+
+describe("program cancellation ownership after role changes", () => {
+  it("refuses a different account before retrieving or cancelling the provider subscription", async () => {
+    const row = makeMonthlyAttemptRow();
+    const stripe = makeStripe({ subscription: monthlySubscription() });
+    const { service } = makeDeps({ attempt: row, stripe, enabled: false });
+    const otherMember = "66666666-6666-4666-8666-666666666666";
+
+    await expect(service.cancelProgramSubscription(otherMember, ids.program)).resolves.toHaveProperty("error");
+    expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+    expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+  });
+});
