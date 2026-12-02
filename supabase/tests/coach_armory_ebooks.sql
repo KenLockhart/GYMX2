@@ -2,6 +2,7 @@
 -- Every fixture is in one transaction and is rolled back at the end.
 \set ON_ERROR_STOP on
 begin;
+select extensions.plan(1);
 
 -- The schema-only dump omits ACLs. Restore only the source Armory grants needed
 -- to exercise the authenticated role inside this disposable test transaction.
@@ -188,4 +189,6 @@ begin
 end;
 $$;
 
+select extensions.pass('coach e-book authoring restrictions and admin controls');
+select * from extensions.finish();
 rollback;
