@@ -14,11 +14,39 @@ type WaitlistEntry = {
   created_at: string;
 };
 
+type EmailStatus = {
+  request_id: string;
+  status: "waiting" | "sending" | "retry" | "sent" | "needs_review";
+  attempt_count: number;
+  next_attempt_at: string | null;
+  sent_at: string | null;
+  failure_code: string | null;
+};
+
+function formatEmailStatus(status: EmailStatus | undefined) {
+  if (!status) return "Status unavailable";
+  const label = status.status.replaceAll("_", " ");
+  const detail = status.status === "sent" && status.sent_at
+    ? `Sent ${new Date(status.sent_at).toLocaleString()}`
+    : status.status === "retry" && status.next_attempt_at
+      ? `Retry after ${new Date(status.next_attempt_at).toLocaleString()}`
+      : status.status === "needs_review" && status.failure_code
+        ? `Needs review (${status.failure_code.replaceAll("_", " ")})`
+        : `${status.attempt_count} attempts`;
+  return `${label} · ${detail}`;
+}
+
 export default async function ArmoryWaitlistAdminPage() {
   await requireAdmin();
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("list_armory_waitlist_requests");
+  const [{ data, error }, { data: statusData, error: statusError }] = await Promise.all([
+    supabase.rpc("list_armory_waitlist_requests"),
+    supabase.rpc("list_armory_waitlist_email_status"),
+  ]);
   const entries = (data ?? []) as WaitlistEntry[];
+  const statuses = new Map(
+    ((statusData ?? []) as EmailStatus[]).map((entry) => [entry.request_id, entry]),
+  );
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 sm:px-6">
@@ -42,6 +70,7 @@ export default async function ArmoryWaitlistAdminPage() {
                 <th scope="col" className="p-3 font-medium">Name</th>
                 <th scope="col" className="p-3 font-medium">Email</th>
                 <th scope="col" className="p-3 font-medium">Mobile phone</th>
+                <th scope="col" className="p-3 font-medium">Availability email</th>
                 <th scope="col" className="p-3 font-medium">Requested</th>
               </tr>
             </thead>
@@ -52,6 +81,9 @@ export default async function ArmoryWaitlistAdminPage() {
                   <td className="p-3">{entry.contact_name}</td>
                   <td className="p-3"><a className="text-link" href={`mailto:${entry.email}`}>{entry.email}</a></td>
                   <td className="p-3"><a className="text-link" href={`tel:${entry.phone}`}>{entry.phone}</a></td>
+                  <td className="p-3">
+                    {statusError ? "Status unavailable" : <span className="capitalize">{formatEmailStatus(statuses.get(entry.request_id))}</span>}
+                  </td>
                   <td className="p-3">{new Date(entry.created_at).toLocaleString()}</td>
                 </tr>
               ))}
@@ -59,6 +91,7 @@ export default async function ArmoryWaitlistAdminPage() {
           </table>
         </div>
       )}
+      {statusError && <p role="status" className="text-sm text-muted">Delivery status is temporarily unavailable.</p>}
     </main>
   );
 }
