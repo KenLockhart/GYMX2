@@ -99,6 +99,7 @@ describe("buildPlanInputs", () => {
   it("uses Mifflin-St Jeor for explicit light activity and flags weight cycling", () => {
     const result = buildPlanInputs(fixture);
     expect(result.bmi).toBeCloseTo(33.9, 1);
+    expect(result.estimatedMaintenanceCalories).toBe(2846);
     expect(result.estimatedMaintenanceCalories).toBeGreaterThan(2700);
     expect(result.calorieTarget).toBeGreaterThanOrEqual(2200);
     expect(result.calorieTarget).toBeLessThanOrEqual(2400);
