@@ -1,6 +1,7 @@
 import "server-only";
 import { encodeUploadMetadata } from "./tus";
 import type { VideoStatus } from "./types";
+import { createAdminClient } from "./supabase/admin";
 
 const MAX_DURATION_SECONDS = 2 * 60 * 60;
 const UPLOAD_WINDOW_MS = 6 * 60 * 60 * 1000;
@@ -178,9 +179,32 @@ export async function getVideoState(uid: string): Promise<{
   };
 }
 
-// Links expire after an hour, so a shared link stops working. Fine for up to 1,000 plays a day;
-// Cloudflare recommends switching to a signing key above that.
-export async function getPlayerUrl(uid: string) {
+export async function hasSignedUrlProtection(
+  uid: string,
+  expectedCreatorId: string,
+): Promise<boolean> {
+  if (!CREATOR_ID_PATTERN.test(expectedCreatorId)) return false;
+  const response = await streamRequest(`/${videoUidPath(uid)}`);
+  if (!response.ok)
+    throw new Error(`Cloudflare couldn't verify private playback (${response.status}).`);
+  const body = (await response.json()) as {
+    result?: { uid?: unknown; creator?: unknown; requireSignedURLs?: unknown } | null;
+  };
+  return body.result?.uid === uid && body.result.creator === expectedCreatorId && body.result.requireSignedURLs === true;
+}
+
+async function assertNotPaidProgramExclusive(uid: string) {
+  const { data, error } = await createAdminClient()
+    .from("videos")
+    .select("paid_program_exclusive")
+    .eq("cloudflare_uid", uid)
+    .maybeSingle();
+  if (error) throw new Error("Program video access could not be verified.");
+  if (data?.paid_program_exclusive === true)
+    throw new Error("This video is available only through its authorized Program lesson.");
+}
+
+async function mintPlayerUrl(uid: string) {
   const response = await streamRequest(`/${videoUidPath(uid)}/token`, {
     method: "POST",
   });
@@ -194,8 +218,35 @@ export async function getPlayerUrl(uid: string) {
   return `https://customer-${customerCode}.cloudflarestream.com/${result.token}/iframe`;
 }
 
+// Links expire after an hour, so a shared link stops working. Fine for up to 1,000 plays a day;
+// Cloudflare recommends switching to a signing key above that.
+export async function getPlayerUrl(uid: string) {
+  await assertNotPaidProgramExclusive(uid);
+  return mintPlayerUrl(uid);
+}
+
+export async function getProgramPlayerUrl(
+  uid: string,
+  input: { programId: string; dayId: string; videoId: string; viewerId: string },
+) {
+  const { data, error } = await createAdminClient().rpc(
+    "authorize_program_video_playback",
+    {
+      target_program_id: input.programId,
+      target_day_id: input.dayId,
+      target_video_id: input.videoId,
+      target_viewer_id: input.viewerId,
+      target_cloudflare_uid: uid,
+    },
+  );
+  if (error || data !== true)
+    throw new Error("Program video access could not be verified.");
+  return mintPlayerUrl(uid);
+}
+
 // A still from the video, through the same short-lived token as playback.
 export async function getThumbnailUrl(uid: string) {
+  await assertNotPaidProgramExclusive(uid);
   const response = await streamRequest(`/${videoUidPath(uid)}/token`, {
     method: "POST",
   });
@@ -246,6 +297,25 @@ export async function deleteVideo(uid: string, expectedCreatorId: string) {
     !CREATOR_ID_PATTERN.test(expectedCreatorId)
   )
     throw new Error("The expected video owner is invalid.");
+
+  // A lesson video may already have been sold. Refuse deletion before touching Cloudflare,
+  // including account cleanup paths that call this helper before a database delete.
+  const { data: referencedVideo, error: referenceError } = await createAdminClient()
+    .from("videos")
+    .select("id, paid_program_exclusive")
+    .eq("cloudflare_uid", uid)
+    .maybeSingle();
+  if (referenceError) throw new Error("Program video retention could not be verified.");
+  if (referencedVideo?.paid_program_exclusive === true) {
+    const { data: attachedDay, error: dayReferenceError } = await createAdminClient()
+      .from("program_days")
+      .select("id")
+      .eq("video_id", referencedVideo.id)
+      .limit(1)
+      .maybeSingle();
+    if (dayReferenceError) throw new Error("Program video retention could not be verified.");
+    if (attachedDay) throw new Error("Paid Program lesson videos must be retained.");
+  }
 
   // The database row that references a UID is not proof that the provider UID belongs to the
   // same person. Verify the authoritative Cloudflare creator before every VOD delete.

@@ -14,9 +14,11 @@ const CHUNK_BYTES = 50 * 1024 * 1024;
 export function UploadForm({
   returnTo = "/library",
   dailyContentUpload = false,
+  paidProgramId = null,
 }: {
   returnTo?: string;
   dailyContentUpload?: boolean;
+  paidProgramId?: string | null;
 }) {
   const t = useT().library;
   const locale = useLocale();
@@ -45,9 +47,11 @@ export function UploadForm({
 
     const { Upload } = await import("tus-js-client");
     new Upload(file, {
-      endpoint: dailyContentUpload
-        ? `/api/videos/upload?returnTo=${encodeURIComponent(returnTo)}`
-        : "/api/videos/upload",
+      endpoint: paidProgramId
+        ? `/api/videos/upload?programId=${encodeURIComponent(paidProgramId)}`
+        : dailyContentUpload
+          ? `/api/videos/upload?returnTo=${encodeURIComponent(returnTo)}`
+          : "/api/videos/upload",
       chunkSize: CHUNK_BYTES,
       retryDelays: [0, 3000, 5000, 10000, 20000],
       metadata: {
@@ -104,7 +108,7 @@ export function UploadForm({
             ))}
           </select>
         </label>
-        {dailyContentUpload ? (
+        {dailyContentUpload || paidProgramId ? (
           <input type="hidden" name="visibility" value="private" />
         ) : (
           <label className="block space-y-1.5">

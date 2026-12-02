@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const OWNER = "00000000-0000-4000-8000-000000000003";
 const ADMIN_B = "00000000-0000-4000-8000-000000000004";
-const mocks = vi.hoisted(() => ({ insert: vi.fn(), update: vi.fn(), adminRpc: vi.fn(), signedUpload: vi.fn(), profileId: "00000000-0000-4000-8000-000000000003", profileRole: "admin", existingAudience: "everyone" }));
+const mocks = vi.hoisted(() => ({ insert: vi.fn(), update: vi.fn(), remove: vi.fn(), eq: vi.fn(), in: vi.fn(), adminRpc: vi.fn(), signedUpload: vi.fn(), profileId: "00000000-0000-4000-8000-000000000003", profileRole: "admin", existingAudience: "everyone", existingCategory: "gear", existingKind: "product" }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
@@ -11,14 +11,17 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () 
   const query = {
     insert: (fields: unknown) => { mocks.insert(fields); return query; },
     update: (fields: unknown) => { mocks.update(fields); return query; },
-    select: () => query, eq: () => query,
+    delete: () => { mocks.remove(); return query; },
+    select: () => query,
+    eq: (column: string, value: unknown) => { mocks.eq(column, value); return query; },
+    in: (column: string, value: unknown) => { mocks.in(column, value); return query; },
     single: async () => ({ data: { id: "00000000-0000-4000-8000-000000000001" } }),
-    maybeSingle: async () => ({ data: { file_path: null, image_path: null, category: "gear", required_membership_tier: mocks.existingAudience } }),
+    maybeSingle: async () => ({ data: { file_path: null, image_path: null, category: mocks.existingCategory, kind: mocks.existingKind, required_membership_tier: mocks.existingAudience } }),
     then: (resolve: (value: unknown) => void) => Promise.resolve({ error: null }).then(resolve),
   };
   return query;
 } }) }));
-import { prepareArmoryUpload, saveArmoryItem } from "./actions";
+import { prepareArmoryUpload, removeArmoryItem, saveArmoryItem } from "./actions";
 function request(id = "") {
   const data = new FormData();
   for (const [k, v] of Object.entries({ id, kind: "preview", category: "gear", required_membership_tier: "everyone", title: "GYMX2 Cap", price: "38.44", shipping: "0", sizes: "S, M", visible_to_all: "on" })) data.set(k, v);
@@ -29,6 +32,8 @@ beforeEach(() => {
   mocks.profileId = OWNER;
   mocks.profileRole = "admin";
   mocks.existingAudience = "everyone";
+  mocks.existingCategory = "gear";
+  mocks.existingKind = "product";
   mocks.adminRpc.mockResolvedValue({ data: false, error: null });
   mocks.signedUpload.mockResolvedValue({ data: { path: `${OWNER}/abc-cap.png`, token: "opaque" }, error: null });
 });
@@ -121,5 +126,82 @@ describe("individual preview saves", () => {
     });
     expect(mocks.signedUpload).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^${OWNER}/`)));
     expect(result.path).toMatch(new RegExp(`^${OWNER}/`));
+  });
+
+  it("allows a coach to upload an e-book file to their own storage folder", async () => {
+    mocks.profileRole = "coach";
+    const result = await prepareArmoryUpload({
+      bucket: "armory-files",
+      file_name: "training-guide.epub",
+      size: 2048,
+    });
+
+    expect(result.path).toMatch(new RegExp(`^${OWNER}/`));
+    expect(mocks.signedUpload).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^${OWNER}/`)));
+  });
+
+  it("allows a coach to create a paid downloadable e-book", async () => {
+    mocks.profileRole = "coach";
+    const data = request();
+    data.set("kind", "paid");
+    data.set("category", "ebook");
+    data.set("price", "9.99");
+    data.set("file_path", `${OWNER}/guide.pdf`);
+    data.set("file_name", "guide.pdf");
+
+    await expect(saveArmoryItem({}, data)).rejects.toThrow("redirect");
+
+    expect(mocks.insert).toHaveBeenCalledWith(expect.objectContaining({
+      coach_id: OWNER,
+      category: "ebook",
+      kind: "paid",
+      price_cents: 999,
+      file_path: `${OWNER}/guide.pdf`,
+      file_name: "guide.pdf",
+      buy_url: null,
+    }));
+  });
+
+  it.each([
+    ["physical product kind", "product", "ebook"],
+    ["wrong category", "paid", "gear"],
+    ["off-platform link kind", "link", "ebook"],
+  ])("rejects a coach's %s before writing", async (_label, kind, category) => {
+    mocks.profileRole = "coach";
+    const data = request();
+    data.set("kind", kind);
+    data.set("category", category);
+
+    const result = await saveArmoryItem({}, data);
+
+    expect(result).toEqual({ error: "Coaches can add or sell e-books only." });
+    expect(mocks.insert).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("does not let a coach edit an existing legacy non-ebook listing through its old URL", async () => {
+    mocks.profileRole = "coach";
+    const data = request("00000000-0000-4000-8000-000000000001");
+    data.set("kind", "paid");
+    data.set("category", "ebook");
+    data.set("file_path", `${OWNER}/guide.pdf`);
+    data.set("file_name", "guide.pdf");
+
+    const result = await saveArmoryItem({}, data);
+
+    expect(result).toEqual({ error: "This item can no longer be managed from the Armory." });
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  it("does not let a coach delete a legacy non-ebook listing through its old URL", async () => {
+    mocks.profileRole = "coach";
+    const data = new FormData();
+    data.set("item_id", "00000000-0000-4000-8000-000000000001");
+
+    await removeArmoryItem({}, data);
+
+    expect(mocks.eq).toHaveBeenCalledWith("category", "ebook");
+    expect(mocks.in).toHaveBeenCalledWith("kind", ["download", "paid"]);
   });
 });

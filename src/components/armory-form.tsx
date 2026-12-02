@@ -170,15 +170,25 @@ export function ArmoryForm({
   initial,
   submitLabel,
   payouts,
+  coachMode = false,
 }: {
   initial: ArmoryFormValues;
   submitLabel: string;
+  coachMode?: boolean;
   // "ready": the coach can be paid. "missing": they need to set up payouts first. "platform": GYMX2's own item.
   payouts: "ready" | "missing" | "platform";
 }) {
   const tr = useTr();
-  const [kind, setKind] = useState<ArmoryKind>(initial.kind);
-  const [category, setCategory] = useState(initial.category);
+  const [kind, setKind] = useState<ArmoryKind>(
+    coachMode
+      ? initial.kind === "download"
+        ? "download"
+        : "paid"
+      : initial.kind,
+  );
+  const [category, setCategory] = useState(
+    coachMode ? "ebook" : initial.category,
+  );
   const [requiredMembershipTier, setRequiredMembershipTier] = useState<ArmoryAudience>(
     initial.required_membership_tier,
   );
@@ -198,6 +208,7 @@ export function ArmoryForm({
   const printfulRows = buildPrintfulVariantRows(sizesText, printfulVariantMappings);
   // Choosing gear picks the Gear category; a digital file can't stay in Gear.
   function chooseKind(next: ArmoryKind) {
+    if (coachMode && next !== "download" && next !== "paid") return;
     setKind(next);
     if (next === "product" || next === "preview") setCategory("gear");
     else if ((next === "download" || next === "paid") && category === "gear")
@@ -209,6 +220,64 @@ export function ArmoryForm({
   const [imageLabel, setImageLabel] = useState(
     initial.image_path ? "cover image" : "",
   );
+  const kindChoices = coachMode
+    ? ([
+        [
+          "download",
+          "Free download",
+          tr("Upload an e-book members download here."),
+        ],
+        [
+          "paid",
+          "Sell an E-Book",
+          payouts === "platform"
+            ? tr("Members pay here, then download your e-book. Sales go to GYMX2.")
+            : tr(
+                "Members pay here, then download your e-book. You get the sale minus GYMX2's {PLATFORM_FEE_PERCENT}% fee.",
+                { PLATFORM_FEE_PERCENT },
+              ),
+        ],
+      ] as const)
+    : ([
+        [
+          "preview",
+          "Display product only",
+          "Show a physical product without allowing purchases.",
+        ],
+        [
+          "link",
+          "Buy it elsewhere",
+          "Link to your shop, Amazon, Gumroad and so on.",
+        ],
+        [
+          "download",
+          "Free download",
+          "Upload a file members download here.",
+        ],
+        [
+          "paid",
+          "Sell a digital file",
+          payouts === "platform"
+            ? tr(
+                "An ebook or program members pay for and download. Sales go to GYMX2.",
+              )
+            : tr(
+                "An ebook or program members pay for and download. You get the sale minus GYMX2's {PLATFORM_FEE_PERCENT}% fee.",
+                { PLATFORM_FEE_PERCENT },
+              ),
+        ],
+        [
+          "product",
+          "Sell a product",
+          payouts === "platform"
+            ? tr(
+                "Physical products. Buyers provide a shipping address and select a size when available.",
+              )
+            : tr(
+                "Physical products. Buyers provide a shipping address and select a size when available. You keep the shipping fee.",
+              ),
+        ],
+      ] as const);
 
   return (
     <ActionForm action={saveArmoryItem} className="max-w-xl space-y-5">
@@ -255,48 +324,7 @@ export function ArmoryForm({
           <T>How do people get it?</T>
         </legend>
         <div className="grid gap-2 sm:grid-cols-2">
-          {(
-            [
-              [
-                "preview",
-                "Display product only",
-                "Show a physical product without allowing purchases.",
-              ],
-              [
-                "link",
-                "Buy it elsewhere",
-                "Link to your shop, Amazon, Gumroad and so on.",
-              ],
-              [
-                "download",
-                "Free download",
-                "Upload a file members download here.",
-              ],
-              [
-                "paid",
-                "Sell a digital file",
-                payouts === "platform"
-                  ? tr(
-                      "An ebook or program members pay for and download. Sales go to GYMX2.",
-                    )
-                  : tr(
-                      "An ebook or program members pay for and download. You get the sale minus GYMX2's {PLATFORM_FEE_PERCENT}% fee.",
-                      { PLATFORM_FEE_PERCENT },
-                    ),
-              ],
-              [
-                "product",
-                "Sell a product",
-                payouts === "platform"
-                  ? tr(
-                      "Physical products. Buyers provide a shipping address and select a size when available.",
-                    )
-                  : tr(
-                      "Physical products. Buyers provide a shipping address and select a size when available. You keep the shipping fee.",
-                    ),
-              ],
-            ] as const
-          ).map(([value, title, detail]) => (
+          {kindChoices.map(([value, title, detail]) => (
             <label
               key={value}
               className={`cursor-pointer rounded-lg border p-3 ${kind === value ? "border-accent bg-surface-raised" : "border-border"}`}
@@ -320,23 +348,27 @@ export function ArmoryForm({
         </div>
       </fieldset>
 
-      <label className="block space-y-1.5">
-        <span className="text-sm font-medium">
-          <T>Category</T>
-        </span>
-        <select
-          name="category"
-          value={category}
-          onChange={(event) => setCategory(event.target.value)}
-          className="field-input"
-        >
-          {categories.map((option) => (
-            <option key={option.value} value={option.value}>
-              <T>{option.label}</T>
-            </option>
-          ))}
-        </select>
-      </label>
+      {coachMode ? (
+        <input type="hidden" name="category" value="ebook" />
+      ) : (
+        <label className="block space-y-1.5">
+          <span className="text-sm font-medium">
+            <T>Category</T>
+          </span>
+          <select
+            name="category"
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+            className="field-input"
+          >
+            {categories.map((option) => (
+              <option key={option.value} value={option.value}>
+                <T>{option.label}</T>
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="block space-y-1.5">
         <span className="text-sm font-medium"><T>Membership access</T></span>
         <select

@@ -8,18 +8,22 @@ import {
   SubmitButton,
 } from "@/components/form-parts";
 import { PillarTag } from "@/components/game-parts";
+import { ProgramStudioForm } from "@/components/program-studio";
 import { PILLARS } from "@/lib/achievements";
 import { LOCALE_TAG, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/messages";
 import { getLocale, getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { requireAuthenticatedAccount } from "@/lib/auth";
 import {
   canPreviewProgramIntro,
+  hasOwnedProgramAccess,
+  type ProgramAccessGrantRow,
   nextDay,
   progressPercent,
   unlockedThrough,
 } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
+import { isProgramAudience, isProgramPricingMode } from "@/lib/program-policy";
 import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -29,6 +33,7 @@ import {
   deleteProgramDay,
   leaveProgram,
   saveProgramDay,
+  setProgramPublished,
   setProgramDayDone,
   startProgram,
   updateProgram,
@@ -242,7 +247,7 @@ export default async function ProgramPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { profile } = await requireAccount();
+  const { profile } = await requireAuthenticatedAccount();
   const { id } = await params;
   if (!idSchema.safeParse(id).success) notFound();
   const all = await getT();
@@ -253,11 +258,21 @@ export default async function ProgramPage({
   const { data: program } = await supabase
     .from("programs")
     .select(
-      "id, coach_id, title, description, published, platform_owned, intro_video_id, coach:profiles!coach_id(display_name)",
+      "id, coach_id, title, description, published, platform_owned, intro_video_id, pricing_mode, price_cents, audience, offer_revision, coach:profiles!coach_id(display_name)",
     )
     .eq("id", id)
     .maybeSingle();
   if (!program) notFound();
+  const paidPricingMode = isProgramPricingMode(program.pricing_mode)
+    ? program.pricing_mode
+    : null;
+  const paidAudience = isProgramAudience(program.audience)
+    ? program.audience
+    : null;
+  const isPaidOffer = paidPricingMode !== null
+    && typeof program.price_cents === "number"
+    && paidAudience !== null;
+  if (program.pricing_mode !== null && !isPaidOffer) notFound();
   const isOwner = program.coach_id === profile.id;
   const coachName = program.platform_owned
     ? t.platform
@@ -280,10 +295,15 @@ export default async function ProgramPage({
   });
 
   if (isOwner) {
-    const [{ data: videoData }, { data: enrollmentData }] = await Promise.all([
+    const [
+      { data: videoData },
+      { data: enrollmentData },
+      { data: selectedRows },
+      { data: memberRows },
+    ] = await Promise.all([
       supabase
         .from("videos")
-        .select("id, title")
+        .select("id, title, paid_program_exclusive")
         .eq("coach_id", profile.id)
         .eq("status", "ready")
         .order("created_at", { ascending: false }),
@@ -294,8 +314,22 @@ export default async function ProgramPage({
         )
         .eq("program_id", id)
         .order("created_at", { ascending: false }),
+      supabase
+        .from("program_audience_members")
+        .select("member_id")
+        .eq("program_id", id),
+      supabase
+        .from("coach_members")
+        .select("member:profiles!member_id(id, display_name)")
+        .eq("coach_id", profile.id),
     ]);
-    const videos = (videoData ?? []) as { id: string; title: string }[];
+    const allVideos = (videoData ?? []) as { id: string; title: string; paid_program_exclusive: boolean }[];
+    const introVideos = allVideos.filter((video) => !video.paid_program_exclusive);
+    const videos = isPaidOffer ? allVideos.filter((video) => video.paid_program_exclusive) : allVideos;
+    const members = ((memberRows ?? []) as unknown as { member: { id: string; display_name: string } | null }[])
+      .flatMap((row) => row.member ? [{ id: row.member.id, displayName: row.member.display_name }] : [])
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    const selectedMemberIds = (selectedRows ?? []).map((row) => row.member_id as string);
     const enrollments = (enrollmentData ?? []) as unknown as {
       id: string;
       started_on: string;
@@ -309,66 +343,64 @@ export default async function ProgramPage({
         <Link href="/programs" className="text-link text-sm">
           {t.back}
         </Link>
-        <ActionForm action={updateProgram} className="max-w-2xl space-y-3">
-          <input type="hidden" name="program_id" value={program.id} />
-          <Field
-            label={t.programTitle}
-            name="title"
-            maxLength={120}
-            defaultValue={program.title}
-            required
-          />
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium">{t.description}</span>
-            <textarea
-              name="description"
-              rows={3}
-              maxLength={2000}
-              defaultValue={program.description}
-              className="field-input"
+        {isPaidOffer ? (
+          <div className="space-y-4">
+            <ProgramStudioForm
+              key={`${program.id}:${program.offer_revision}`}
+              action={updateProgram}
+              members={members}
+              introVideos={introVideos}
+              initial={{
+                id: program.id,
+                title: program.title,
+                description: program.description,
+                introVideoId: program.intro_video_id,
+                pricingMode: paidPricingMode,
+                priceCents: program.price_cents as number,
+                audience: paidAudience,
+                selectedMemberIds,
+              }}
             />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium">{t.introVideoOptional}</span>
-            <select
-              name="intro_video_id"
-              defaultValue={program.intro_video_id ?? ""}
-              className="field-input"
-            >
-              <option value="">{t.noIntroVideo}</option>
-              {videos.map((video) => (
-                <option key={video.id} value={video.id}>
-                  {video.title}
-                </option>
-              ))}
-            </select>
-            <span className="block text-xs text-muted">
-              {t.introVideoHint}
-            </span>
-          </label>
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              name="published"
-              defaultChecked={program.published}
-              className="mt-0.5 size-4 accent-accent"
-            />
-            <span>
-              {t.published}
-              <span className="block text-muted">
-                {program.platform_owned
-                  ? t.publishedPlatformHint
-                  : t.publishedHint}
-              </span>
-            </span>
-          </label>
-          <div className="flex items-center gap-3">
-            <SubmitButton pendingText={t.saving} className="btn-primary">
-              {t.saveProgram}
-            </SubmitButton>
-            <FormStatus />
+            <div className="flex flex-wrap items-center gap-3">
+              <Link href={`/library/upload?programId=${program.id}`} className="btn-secondary">Upload private lesson video</Link>
+              <ActionForm action={setProgramPublished}>
+                <input type="hidden" name="program_id" value={program.id} />
+                <input type="hidden" name="published" value={program.published ? "false" : "true"} />
+                <SubmitButton pendingText="Saving…" className="btn-primary">
+                  {program.published ? "Unpublish program" : "Publish paid program"}
+                </SubmitButton>
+                <FormStatus />
+              </ActionForm>
+              <span className="text-sm text-muted">{program.published ? "Published" : "Draft"}</span>
+            </div>
           </div>
-        </ActionForm>
+        ) : (
+          <div className="space-y-4">
+            <p className="max-w-2xl rounded-lg border border-border bg-surface p-4 text-sm text-muted">
+              This is a grandfathered program. Existing members keep their progress; new starts are closed. Create a paid successor from the Programs page.
+            </p>
+            <ActionForm action={updateProgram} className="max-w-2xl space-y-3">
+              <input type="hidden" name="program_id" value={program.id} />
+              <Field label={t.programTitle} name="title" maxLength={120} defaultValue={program.title} required />
+              <label className="block space-y-1.5">
+                <span className="text-sm font-medium">{t.description}</span>
+                <textarea name="description" rows={3} maxLength={2000} defaultValue={program.description} className="field-input" />
+              </label>
+              <label className="block space-y-1.5">
+                <span className="text-sm font-medium">{t.introVideoOptional}</span>
+                <select name="intro_video_id" defaultValue={program.intro_video_id ?? ""} className="field-input">
+                  <option value="">{t.noIntroVideo}</option>
+                  {introVideos.map((video) => <option key={video.id} value={video.id}>{video.title}</option>)}
+                </select>
+              </label>
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" name="published" defaultChecked={program.published} className="mt-0.5 size-4 accent-accent" />
+                <span>{t.published}<span className="block text-muted">{program.platform_owned ? t.publishedPlatformHint : t.publishedHint}</span></span>
+              </label>
+              <div className="flex items-center gap-3"><SubmitButton pendingText={t.saving} className="btn-primary">{t.saveProgram}</SubmitButton><FormStatus /></div>
+            </ActionForm>
+          </div>
+        )}
 
         {intro && <ProgramIntroPreview intro={intro} t={t} />}
 
@@ -425,7 +457,7 @@ export default async function ProgramPage({
           ))}
           <div className="space-y-3 rounded-lg border border-dashed border-border p-4">
             <p className="font-semibold">{t.addDayN(nextNumber)}</p>
-            <DayForm
+              <DayForm
               programId={program.id}
               nextNumber={nextNumber}
               videos={videos}
@@ -488,18 +520,46 @@ export default async function ProgramPage({
     );
   }
 
-  // Members and admins.
+  // Non-owner viewers, including buyers whose account also has a creator role.
   const { data: enrollment } = await supabase
     .from("program_enrollments")
-    .select("id, started_on")
+    .select("id, program_id, member_id, started_on")
     .eq("program_id", id)
     .eq("member_id", profile.id)
     .maybeSingle();
-  const { data: completionData } = enrollment
+  const { data: grantRows } = await supabase
+    .from("program_access_grants")
+    .select("program_id, member_id, source_type, status, paid_through")
+    .eq("program_id", id)
+    .eq("member_id", profile.id);
+  const grants = (grantRows ?? []) as ProgramAccessGrantRow[];
+  const ownedEnrollment = enrollment
+    ? { program_id: enrollment.program_id, member_id: enrollment.member_id }
+    : null;
+  const hasPaidAccess = hasOwnedProgramAccess({
+    viewerId: profile.id,
+    programId: id,
+    pricingMode: paidPricingMode,
+    grants,
+  });
+  const hasProgramAccess = hasOwnedProgramAccess({
+    viewerId: profile.id,
+    programId: id,
+    pricingMode: paidPricingMode,
+    enrollment: ownedEnrollment,
+    grants,
+  });
+  const hasHeldGrant = grants.some((grant) => grant.program_id === id && grant.member_id === profile.id && grant.status === "held");
+  const previewCount = isPaidOffer && days.length === 0
+    ? await supabase.rpc("get_program_preview_day_count", { target_program_ids: [id] })
+    : { data: [] };
+  const displayedDayCount = days.length || Number(previewCount.data?.[0]?.day_count ?? 0);
+  const progressEnrollmentId = enrollment && (profile.role === "admin" || hasProgramAccess) ? enrollment.id : null;
+  const { data: completionData } = progressEnrollmentId
     ? await supabase
         .from("program_day_completions")
         .select("day_id")
-        .eq("enrollment_id", enrollment.id)
+        .eq("enrollment_id", progressEnrollmentId)
     : { data: [] };
   const completed = new Set(
     (completionData ?? []).map((row) => row.day_id as string),
@@ -509,7 +569,7 @@ export default async function ProgramPage({
     ? unlockedThrough(enrollment.started_on, today)
     : 0;
   const upNext = enrollment ? nextDay(days, completed, unlocked) : null;
-  const percent = progressPercent(completed.size, days.length);
+  const percent = progressPercent(completed.size, displayedDayCount);
 
   return (
     <div className="space-y-8">
@@ -521,7 +581,11 @@ export default async function ProgramPage({
           {t.byCoach(coachName)}
         </p>
         <h1 className="mt-1 text-5xl">{program.title}</h1>
-        <p className="mt-2 text-sm text-muted">{t.weeks(days.length)}</p>
+        <p className="mt-2 text-sm text-muted">
+          {isPaidOffer
+            ? `${displayedDayCount} lessons · ${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((program.price_cents as number) / 100)}${paidPricingMode === "monthly" ? " / month" : " one-time"}`
+            : t.weeks(displayedDayCount)}
+        </p>
         {program.description && (
           <p className="mt-3 max-w-2xl whitespace-pre-line">
             {program.description}
@@ -531,7 +595,7 @@ export default async function ProgramPage({
 
       {intro && <ProgramIntroPreview intro={intro} t={t} />}
 
-      {enrollment ? (
+      {enrollment && (profile.role === "admin" || hasProgramAccess) && (
         <div className="max-w-2xl space-y-2">
           <div className="flex justify-between text-sm">
             <span>{t.daysDone(completed.size, days.length)}</span>
@@ -546,18 +610,43 @@ export default async function ProgramPage({
             />
           </div>
         </div>
-      ) : (
-        profile.role === "member" && (
+      )}
+
+      {isPaidOffer && (
+        ((hasPaidAccess && !enrollment) ||
+          (profile.role === "member" && program.published && !hasPaidAccess && !hasHeldGrant)) && (
           <ActionForm action={startProgram}>
             <input type="hidden" name="program_id" value={program.id} />
             <SubmitButton pendingText={t.starting} className="btn-primary">
-              {t.startToday}
+              {hasPaidAccess
+                ? "Open purchased program"
+                : enrollment ? "Restore program access" : "Continue to secure checkout"}
             </SubmitButton>
+            {!hasPaidAccess && (
+              <div className="mt-4 max-w-2xl space-y-2 text-sm text-muted">
+                {paidPricingMode === "monthly" ? (
+                  <p>
+                    Monthly subscriptions renew each month until canceled. Cancel any time; access continues through the paid period. Any refund, including a partial refund, or a card dispute pauses program access and stops future program subscription charges. Access does not resume automatically.
+                  </p>
+                ) : (
+                  <p>
+                    Any refund, including a partial refund, or a card dispute pauses program access. Access does not resume automatically.
+                  </p>
+                )}
+                <p>
+                  Read the <Link href="/terms" className="text-link">Terms</Link> and <Link href="/refunds" className="text-link">Refund Policy</Link>.
+                </p>
+              </div>
+            )}
             <FormStatus />
           </ActionForm>
         )
       )}
-
+      {isPaidOffer && days.length === 0 && displayedDayCount > 0 && (
+        <p className="max-w-2xl rounded-xl border border-border bg-surface p-5 text-sm text-muted">
+          This paid program includes {displayedDayCount} lessons. Lesson titles, instructions, and private videos are available after purchase.
+        </p>
+      )}
       <ol className="space-y-3">
         {days.map((day) => {
           const isOpen =
@@ -592,7 +681,7 @@ export default async function ProgramPage({
                       )}
                       {day.video_id &&
                         (profile.role === "admin" ||
-                          (profile.role === "member" && enrollment)) && (
+                          (enrollment && hasProgramAccess)) && (
                           <Link
                             href={`/programs/${program.id}/days/${day.id}`}
                             className="text-link mt-2 inline-block text-sm"
@@ -615,7 +704,7 @@ export default async function ProgramPage({
                     )
                   )}
                 </div>
-                {enrollment && isOpen && (
+                {enrollment && isOpen && (profile.role === "admin" || hasProgramAccess) && (
                   <ActionForm action={setProgramDayDone} className="space-y-1">
                     <input
                       type="hidden"
@@ -648,7 +737,7 @@ export default async function ProgramPage({
         })}
       </ol>
 
-      {enrollment && (
+      {enrollment && program.pricing_mode === null && (
         <ActionForm
           action={leaveProgram}
           confirmMessage={t.confirmLeave(program.title)}

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LEVELS } from "@/lib/achievements";
 import { syncProgress } from "@/lib/achievements-data";
+import { coachProgressLevelName } from "@/lib/coach-progress-levels";
 import { LOCALE_TAG, type Locale } from "@/i18n/config";
 import { getLocale, getT } from "@/i18n/server";
 import { requireAccount } from "@/lib/auth";
@@ -35,7 +36,12 @@ export default async function ProgressPage() {
   const all = await getT();
   const t = all.progress;
   const locale = await getLocale();
-  const levelName = (name: string) => all.options.levels[name] ?? name;
+  const levelName = (name: string, number?: number) => {
+    if (isCoach && number !== undefined) {
+      return coachProgressLevelName(number) ?? name;
+    }
+    return all.options.levels[name] ?? name;
+  };
   const badgeName = (name: string) => all.options.badges[name]?.name ?? name;
 
   return (
@@ -67,7 +73,7 @@ export default async function ProgressPage() {
         <div className="rounded-lg border border-border bg-surface p-5 md:col-span-2">
           <p className="text-sm text-muted">{t.level(level.number)}</p>
           <p className="mt-1 text-4xl font-bold uppercase">
-            {levelName(level.name)}
+            {levelName(level.name, level.number)}
           </p>
           <div
             className="mt-4 h-3 overflow-hidden rounded-full bg-surface-raised"
@@ -85,7 +91,7 @@ export default async function ProgressPage() {
           <p className="mt-2 text-sm text-muted">
             {t.points(points)} ·{" "}
             {level.next
-              ? t.toNext(level.toNext, levelName(level.next))
+              ? t.toNext(level.toNext, levelName(level.next, level.number + 1))
               : t.topLevel}
           </p>
         </div>
@@ -199,7 +205,7 @@ export default async function ProgressPage() {
         <h2 className="text-2xl">{t.howPoints}</h2>
         <p className="max-w-2xl text-sm text-muted">
           {isCoach ? t.pointsCoach : t.pointsMember} {t.levels}{" "}
-          {LEVELS.map((item) => `${levelName(item.name)} ${item.from}`).join(
+          {LEVELS.map((item, index) => `${levelName(item.name, index + 1)} ${item.from}`).join(
             " · ",
           )}
           .

@@ -5,9 +5,12 @@ const mocks = vi.hoisted(() => ({
   getCurrentAccount: vi.fn(),
   createUpload: vi.fn(),
   deleteVideo: vi.fn(),
+  hasSignedUrlProtection: vi.fn(),
   isStreamConfigured: vi.fn(),
   insertVideo: vi.fn(),
   from: vi.fn(),
+  createClient: vi.fn(),
+  programMaybeSingle: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -17,12 +20,14 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/stream", () => ({
   createUpload: mocks.createUpload,
   deleteVideo: mocks.deleteVideo,
+  hasSignedUrlProtection: mocks.hasSignedUrlProtection,
   isStreamConfigured: mocks.isStreamConfigured,
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: mocks.from }),
 }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 
 import { POST } from "./route";
 
@@ -30,9 +35,10 @@ function encoded(value: string) {
   return Buffer.from(value).toString("base64");
 }
 
-function uploadRequest(returnTo?: string, visibility = "private") {
+function uploadRequest(returnTo?: string, visibility = "private", programId?: string) {
   const url = new URL("http://localhost/api/videos/upload");
   if (returnTo !== undefined) url.searchParams.set("returnTo", returnTo);
+  if (programId !== undefined) url.searchParams.set("programId", programId);
   return new NextRequest(url, {
     method: "POST",
     headers: {
@@ -56,8 +62,16 @@ describe("video upload authorization", () => {
       uid: "stream-video-1",
     });
     mocks.deleteVideo.mockResolvedValue(undefined);
+    mocks.hasSignedUrlProtection.mockResolvedValue(true);
     mocks.insertVideo.mockResolvedValue({ error: null });
     mocks.from.mockReturnValue({ insert: mocks.insertVideo });
+    mocks.programMaybeSingle.mockResolvedValue({
+      data: { id: "11111111-1111-4111-8111-111111111111", coach_id: "coach-id", platform_owned: false, pricing_mode: "one_time" },
+      error: null,
+    });
+    mocks.createClient.mockResolvedValue({
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.programMaybeSingle }) }) }),
+    });
   });
 
   it("lets an admin upload only under the admin's own profile", async () => {
@@ -138,5 +152,38 @@ describe("video upload authorization", () => {
 
     expect(response.status).toBe(502);
     expect(mocks.deleteVideo).toHaveBeenCalledWith("stream-video-1", "coach-id");
+  });
+
+  it("creates a paid Program upload only after confirming its exact owner and private provider flag", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "coach-id", role: "coach" } });
+
+    const response = await POST(uploadRequest(undefined, "members", "11111111-1111-4111-8111-111111111111"));
+
+    expect(response.status).toBe(201);
+    expect(mocks.hasSignedUrlProtection).toHaveBeenCalledWith("stream-video-1", "coach-id");
+    expect(mocks.insertVideo).toHaveBeenCalledWith(expect.objectContaining({
+      coach_id: "coach-id", visibility: "private", paid_program_exclusive: true,
+    }));
+  });
+
+  it("rejects a mismatched paid Program owner before contacting Cloudflare", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "other-coach", role: "coach" } });
+
+    const response = await POST(uploadRequest(undefined, "private", "11111111-1111-4111-8111-111111111111"));
+
+    expect(response.status).toBe(403);
+    expect(mocks.createUpload).not.toHaveBeenCalled();
+    expect(mocks.hasSignedUrlProtection).not.toHaveBeenCalled();
+  });
+
+  it("cleans up and refuses the row when Cloudflare does not confirm signed URL protection", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "coach-id", role: "coach" } });
+    mocks.hasSignedUrlProtection.mockResolvedValue(false);
+
+    const response = await POST(uploadRequest(undefined, "private", "11111111-1111-4111-8111-111111111111"));
+
+    expect(response.status).toBe(502);
+    expect(mocks.deleteVideo).toHaveBeenCalledWith("stream-video-1", "coach-id");
+    expect(mocks.insertVideo).not.toHaveBeenCalled();
   });
 });

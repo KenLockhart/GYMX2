@@ -124,7 +124,9 @@ export default async function PublicArmoryPage({
               <Link href="/armory/sales" className="btn-secondary"><T>Sales</T></Link>
               {account?.profile.role === "admin" && <Link href="/admin/armory-waitlist" className="btn-secondary"><T>Armory Waitlist</T></Link>}
               {account?.profile.role === "coach" && <Link href="/armory/payouts" className="btn-secondary"><T>Payouts</T></Link>}
-              <Link href="/armory/new" className="btn-primary"><T>Add an item</T></Link>
+              <Link href="/armory/new" className="btn-primary">
+                {account?.profile.role === "coach" ? <T>Add an E-Book</T> : <T>Add an item</T>}
+              </Link>
             </div>
           )}
         </div>

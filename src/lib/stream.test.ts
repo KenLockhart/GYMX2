@@ -2,9 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+const adminMocks = vi.hoisted(() => ({
+  maybeSingle: vi.fn(),
+  rpc: vi.fn(),
+}));
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => ({ select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: adminMocks.maybeSingle }), maybeSingle: adminMocks.maybeSingle }) }) }),
+    rpc: adminMocks.rpc,
+  }),
+}));
+
 const fetchMock = vi.fn<typeof fetch>();
 
 beforeEach(() => {
+  adminMocks.maybeSingle.mockResolvedValue({ data: null, error: null });
+  adminMocks.rpc.mockResolvedValue({ data: true, error: null });
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account");
   vi.stubEnv("CLOUDFLARE_STREAM_TOKEN", "test-token");
   vi.stubEnv("CLOUDFLARE_STREAM_CUSTOMER_CODE", "test-customer");
@@ -59,6 +72,40 @@ describe("createLiveInput playback privacy", () => {
     );
   });
 
+  it("refuses generic playback and thumbnail tokens for exclusive Program media", async () => {
+    const { getPlayerUrl, getThumbnailUrl } = await import("./stream");
+    adminMocks.maybeSingle.mockResolvedValue({
+      data: { paid_program_exclusive: true }, error: null,
+    });
+
+    await expect(getPlayerUrl("exclusive-video")).rejects.toThrow("authorized Program lesson");
+    await expect(getThumbnailUrl("exclusive-video")).rejects.toThrow("authorized Program lesson");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("authorizes the exact Program lesson before minting its video token", async () => {
+    const { getProgramPlayerUrl } = await import("./stream");
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ result: { token: "program-token" } })));
+
+    await expect(getProgramPlayerUrl("exact-cloudflare-uid", {
+      programId: "program-1", dayId: "day-1", videoId: "video-1", viewerId: "member-1",
+    })).resolves.toContain("program-token");
+    expect(adminMocks.rpc).toHaveBeenCalledWith("authorize_program_video_playback", expect.objectContaining({
+      target_video_id: "video-1", target_cloudflare_uid: "exact-cloudflare-uid", target_viewer_id: "member-1",
+    }));
+    expect(fetchMock.mock.calls[0][0]).toContain("/exact-cloudflare-uid/token");
+  });
+
+  it("does not mint a token when the exact media binding is denied", async () => {
+    const { getProgramPlayerUrl } = await import("./stream");
+    adminMocks.rpc.mockResolvedValue({ data: false, error: null });
+
+    await expect(getProgramPlayerUrl("other-uid", {
+      programId: "program-1", dayId: "day-1", videoId: "video-1", viewerId: "member-1",
+    })).rejects.toThrow("Program video access could not be verified");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("requires signed URLs only when private one-on-one playback is requested", async () => {
     const { createLiveInput } = await import("./stream");
 
@@ -69,6 +116,33 @@ describe("createLiveInput playback privacy", () => {
       mode: "off",
       requireSignedURLs: true,
     });
+  });
+
+  it("confirms exact provider UID, uploader, and signed URL protection for exclusive uploads", async () => {
+    const { hasSignedUrlProtection } = await import("./stream");
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ result: {
+      uid: "paid-video", creator: "coach-id", requireSignedURLs: true,
+    } })));
+
+    await expect(hasSignedUrlProtection("paid-video", "coach-id")).resolves.toBe(true);
+  });
+
+  it("rejects provider readback for a different UID, owner, or public playback", async () => {
+    const { hasSignedUrlProtection } = await import("./stream");
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ result: {
+        uid: "other-video", creator: "coach-id", requireSignedURLs: true,
+      } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ result: {
+        uid: "paid-video", creator: "other-coach", requireSignedURLs: true,
+      } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ result: {
+        uid: "paid-video", creator: "coach-id", requireSignedURLs: false,
+      } })));
+
+    await expect(hasSignedUrlProtection("paid-video", "coach-id")).resolves.toBe(false);
+    await expect(hasSignedUrlProtection("paid-video", "coach-id")).resolves.toBe(false);
+    await expect(hasSignedUrlProtection("paid-video", "coach-id")).resolves.toBe(false);
   });
 });
 
@@ -93,6 +167,30 @@ describe("VOD deletion ownership guard", () => {
     expect(fetchMock.mock.calls[1][0]).toBe(
       `https://api.cloudflare.com/client/v4/accounts/test-account/stream/${uid}`,
     );
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("DELETE");
+  });
+
+  it("refuses to delete retained exclusive Program media before provider calls", async () => {
+    const { deleteVideo } = await import("./stream");
+    adminMocks.maybeSingle
+      .mockResolvedValueOnce({ data: { id: "video-row", paid_program_exclusive: true }, error: null })
+      .mockResolvedValueOnce({ data: { id: "day-row" }, error: null });
+
+    await expect(deleteVideo(uid, owner)).rejects.toThrow("Paid Program lesson videos must be retained");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("still cleans up an exclusive upload that was never attached to a Program lesson", async () => {
+    const { deleteVideo } = await import("./stream");
+    adminMocks.maybeSingle
+      .mockResolvedValueOnce({ data: { id: "video-row", paid_program_exclusive: true }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ result: { creator: owner } })))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+
+    await expect(deleteVideo(uid, owner)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1]?.method).toBe("DELETE");
   });
 
