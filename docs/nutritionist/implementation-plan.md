@@ -1,6 +1,15 @@
 # Nutritionist integration implementation plan
 
-## Current local foundation status (December 2, 2026)
+## Release status and authoring policy — December 2, 2026
+
+PRs #100–#104 were merged and deployed to GYMX2 at main `4445f5bae53400ecbe240514212704bf500bddf9`; their six migrations were applied to the expected hosted project. Program checkout remains default-off pending Stripe readiness checks. The historical local-only verification notes below precede that release.
+
+The user's clarified policy is that approved nutrition professionals create Food Libraries, Recipes and Meal Plans. Admins, ordinary members, generic trainers and pending/expired/revoked nutrition professionals do not receive authoring controls or mutation access. Approved hybrid professionals qualify through the same current nutrition capability. The server and database both verify the existing credential classification, US jurisdiction, authorization revision and expiry; a profile label alone does not grant permission. Existing owned records remain private and readable, and whole-record owner deletion remains independent of professional approval. Grocery checklist actions on retained own plans remain separate from plan structure editing. Calculator and personal journal activity are separate self-service tools.
+
+This correction does not implement client plan assignment, publishing, professional journal review or clinical services. Members' assigned-plan workflow remains outstanding; members do not create personal plans. The journal increment is still under development and stores manual consumed-food records without creating catalog entries.
+
+Correction validation: 73 ordered migrations on an isolated clean schema; authoring, Food/Recipe and Meal TAP passed 25/25, 52/52 and 94/94, including real linked-member rows and expired-owner referenced-food deletion. Forty focused tests, type generation, full TypeScript, scoped lint and read-only review passed. An isolated Next 16.4.5 production build passed with all 863 copied source hashes matching, no environment files and only public Google Fonts hosts allowed externally. No browser/device interaction proof is claimed. Documentation-only changes follow the tested application source.
+## Historical foundation validation before deployment
 
 - The audit baseline remains production-backed main commit `03c34a3b3f625f25fc6f4f2caa1099d6dd63928f`. Its findings describe that deployed baseline; they do not imply any Nutrition work is deployed.
 - The professional-classification, credential-review and legacy privacy-guard foundation is the pushed draft [PR #101](https://github.com/KenLockhart/GYMX2/pull/101), targeting [Program PR #100](https://github.com/KenLockhart/GYMX2/pull/100). Both are unreleased. The recorded combined local integration commit `8a49ca6c523c694f6dcc45b49cb80c0ec560463d` was verification state, not a production deployment.
@@ -41,7 +50,7 @@
 - **Implemented locally, unreleased:** positive trainer checks fence legacy tracking, daily/weekly check-ins, intake, shared memos, session/live access, consultation actions and task assignment. The effective six-argument task RPC retains its pillar parameter. Nutrition-only links do not imply health consent or trainer privileges. The isolated SQL TAP suite covers denial and compatibility paths.
 - **Implemented locally, unreleased:** the existing profile and credential flow accepts professional classifications and US state, admin review controls capability approval, signed-in discovery projects approved general-education profiles, and the role-specific dashboard/navigation links only to working features. Credential or jurisdiction edits invalidate the bound approval; re-verification alone does not restore it.
 - The general-education capability in this foundation is not an authorization for individualized coaching, meal-plan assignment or clinical work. Those service scopes remain unavailable until the separate state-policy and compliance gate is approved.
-- Public general education, private professional Studio drafts, a member-owned food library, and self-service logs can be developed independently of individualized or clinical service approval, as long as they do not disclose member health information to professionals.
+- Public general education, private professional Studio drafts, member-owned journals and self-service logs can be developed independently of individualized or clinical service approval, as long as they do not disclose member health information to professionals.
 
 ### Phase 2 — Member consent and scope-safe access
 
