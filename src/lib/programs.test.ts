@@ -5,6 +5,7 @@ import {
   canUseProgramIntroVideo,
   canWatchProgramDay,
   isProgramAccessGrantCurrent,
+  hasOwnedProgramAccess,
   nextDay,
   progressPercent,
   unlockedThrough,
@@ -64,6 +65,89 @@ describe("paid Program grant access labels", () => {
   });
 });
 
+describe("owned Program access after account role changes", () => {
+  const viewerId = "buyer-1";
+  const programId = "paid-program-1";
+  const enrollment = { program_id: programId, member_id: viewerId };
+
+  it("accepts only the viewer's current grant or exact legacy enrollment", () => {
+    expect(hasOwnedProgramAccess({
+      viewerId,
+      programId,
+      pricingMode: "one_time",
+      enrollment,
+      grants: [{
+        program_id: programId,
+        member_id: viewerId,
+        source_type: "one_time",
+        status: "active",
+        paid_through: null,
+      }],
+    })).toBe(true);
+    expect(hasOwnedProgramAccess({
+      viewerId,
+      programId,
+      pricingMode: null,
+      enrollment,
+    })).toBe(true);
+  });
+
+  it("rejects a foreign account, unrelated program, or audience-only viewer", () => {
+    const foreignGrant = {
+      program_id: programId,
+      member_id: "another-buyer",
+      source_type: "one_time" as const,
+      status: "active",
+      paid_through: null,
+    };
+    expect(hasOwnedProgramAccess({
+      viewerId,
+      programId,
+      pricingMode: "one_time",
+      enrollment: { ...enrollment, member_id: "another-buyer" },
+      grants: [foreignGrant],
+    })).toBe(false);
+    expect(hasOwnedProgramAccess({
+      viewerId,
+      programId: "another-program",
+      pricingMode: "one_time",
+      enrollment,
+      grants: [{
+        program_id: programId,
+        member_id: viewerId,
+        source_type: "one_time",
+        status: "active",
+        paid_through: null,
+      }],
+    })).toBe(false);
+    expect(hasOwnedProgramAccess({
+      viewerId,
+      programId,
+      pricingMode: "one_time",
+      enrollment: null,
+      grants: [],
+    })).toBe(false);
+  });
+
+  it("rejects held and expired monthly grants", () => {
+    const monthly = {
+      program_id: programId,
+      member_id: viewerId,
+      source_type: "monthly" as const,
+      status: "active",
+      paid_through: "2026-12-01T11:59:59.000Z",
+    };
+    expect(hasOwnedProgramAccess({
+      viewerId, programId, pricingMode: "monthly", enrollment, grants: [monthly],
+      now: Date.parse("2026-12-01T12:00:00.000Z"),
+    })).toBe(false);
+    expect(hasOwnedProgramAccess({
+      viewerId, programId, pricingMode: "monthly", enrollment,
+      grants: [{ ...monthly, status: "held", paid_through: "2026-12-02T00:00:00Z" }],
+      now: Date.parse("2026-12-01T12:00:00.000Z"),
+    })).toBe(false);
+  });
+});
 describe("nextDay", () => {
   const days = [
     { id: "a", day_number: 1 },
@@ -174,126 +258,130 @@ describe("program day playback access", () => {
     startedOn: "2026-11-18",
   };
 
-  it("lets the creator and admins preview scoped days without enrollment", () => {
-    expect(
-      canWatchProgramDay({
-        viewerId: "creator-1",
-        viewerRole: "coach",
-        program: { ...program, published: false },
-        day,
-        today: "2026-11-18",
-      }),
-    ).toBe(true);
-    expect(
-      canWatchProgramDay({
-        viewerId: "admin-1",
-        viewerRole: "admin",
-        program: { ...program, published: false },
-        day,
-        today: "2026-11-18",
-      }),
-    ).toBe(true);
+  it("keeps creator and admin preview access without enrollment", () => {
+    expect(canWatchProgramDay({
+      viewerId: "creator-1",
+      viewerRole: "coach",
+      program: { ...program, published: false },
+      day,
+      hasProgramAccess: false,
+      today: "2026-11-18",
+    })).toBe(true);
+    expect(canWatchProgramDay({
+      viewerId: "admin-1",
+      viewerRole: "admin",
+      program: { ...program, published: false },
+      day,
+      hasProgramAccess: false,
+      today: "2026-11-18",
+    })).toBe(true);
   });
 
-  it("requires a visible program, the viewer's enrollment, and an unlocked day", () => {
-    expect(
-      canWatchProgramDay({
-        viewerId: "member-1",
-        viewerRole: "member",
-        program,
-        day,
-        enrollment,
-        today: "2026-11-18",
-      }),
-    ).toBe(true);
-    expect(
-      canWatchProgramDay({
-        viewerId: "member-1",
-        viewerRole: "member",
-        program,
-        day: { ...day, dayNumber: 2 },
-        enrollment,
-        today: "2026-11-18",
-      }),
-    ).toBe(false);
-    expect(
-      canWatchProgramDay({
-        viewerId: "member-1",
-        viewerRole: "member",
-        program: { ...program, published: false },
-        day,
-        enrollment,
-        today: "2026-11-18",
-      }),
-    ).toBe(true);
-    expect(
-      canWatchProgramDay({
-        viewerId: "member-2",
-        viewerRole: "member",
-        program,
-        day,
-        enrollment,
-        today: "2026-11-18",
-      }),
-    ).toBe(false);
+  it("lets a promoted coach continue with the same account's enrollment and paid access", () => {
+    expect(canWatchProgramDay({
+      viewerId: "member-1",
+      viewerRole: "coach",
+      program,
+      day,
+      enrollment,
+      hasProgramAccess: true,
+      today: "2026-11-18",
+    })).toBe(true);
   });
 
-  it("rejects foreign days, video-less days, and unrelated roles", () => {
-    expect(
-      canWatchProgramDay({
-        viewerId: "member-1",
-        viewerRole: "member",
-        program,
-        day: { ...day, programId: "program-2" },
-        enrollment,
-        today: "2026-11-18",
-      }),
-    ).toBe(false);
-    expect(
-      canWatchProgramDay({
-        viewerId: "creator-1",
-        viewerRole: "coach",
-        program,
-        day: { ...day, videoId: null },
-        today: "2026-11-18",
-      }),
-    ).toBe(false);
-    expect(
-      canWatchProgramDay({
-        viewerId: "moderator-1",
-        viewerRole: "moderator",
-        program,
-        day,
-        today: "2026-11-18",
-      }),
-    ).toBe(false);
+  it("requires the viewer's exact enrollment, current access, and an unlocked day", () => {
+    expect(canWatchProgramDay({
+      viewerId: "member-1",
+      viewerRole: "member",
+      program,
+      day,
+      enrollment,
+      hasProgramAccess: true,
+      today: "2026-11-18",
+    })).toBe(true);
+    expect(canWatchProgramDay({
+      viewerId: "member-1",
+      viewerRole: "member",
+      program,
+      day: { ...day, dayNumber: 2 },
+      enrollment,
+      hasProgramAccess: true,
+      today: "2026-11-18",
+    })).toBe(false);
+    expect(canWatchProgramDay({
+      viewerId: "member-1",
+      viewerRole: "member",
+      program,
+      day,
+      enrollment,
+      hasProgramAccess: false,
+      today: "2026-11-18",
+    })).toBe(false);
+    expect(canWatchProgramDay({
+      viewerId: "member-2",
+      viewerRole: "member",
+      program,
+      day,
+      enrollment,
+      hasProgramAccess: true,
+      today: "2026-11-18",
+    })).toBe(false);
+    expect(canWatchProgramDay({
+      viewerId: "member-1",
+      viewerRole: "member",
+      program: { ...program, published: false },
+      day,
+      enrollment,
+      hasProgramAccess: true,
+      today: "2026-11-18",
+    })).toBe(true);
+  });
+
+  it("rejects foreign days, video-less days, and unrelated viewers without entitlement", () => {
+    expect(canWatchProgramDay({
+      viewerId: "member-1",
+      viewerRole: "member",
+      program,
+      day: { ...day, programId: "program-2" },
+      enrollment,
+      hasProgramAccess: true,
+      today: "2026-11-18",
+    })).toBe(false);
+    expect(canWatchProgramDay({
+      viewerId: "creator-1",
+      viewerRole: "coach",
+      program,
+      day: { ...day, videoId: null },
+      hasProgramAccess: false,
+      today: "2026-11-18",
+    })).toBe(false);
+    expect(canWatchProgramDay({
+      viewerId: "moderator-1",
+      viewerRole: "moderator",
+      program,
+      day,
+      hasProgramAccess: false,
+      today: "2026-11-18",
+    })).toBe(false);
   });
 
   it("accepts only the exact ready video owned by the program creator", () => {
     const video = { id: "video-1", creatorId: "creator-1", status: "ready" };
-    expect(
-      canUseProgramDayVideo(video, {
-        dayVideoId: "video-1",
-        creatorId: "creator-1",
-      }),
-    ).toBe(true);
-    expect(
-      canUseProgramDayVideo(video, {
-        dayVideoId: "video-2",
-        creatorId: "creator-1",
-      }),
-    ).toBe(false);
-    expect(
-      canUseProgramDayVideo(
-        { ...video, creatorId: "another-creator" },
-        { dayVideoId: "video-1", creatorId: "creator-1" },
-      ),
-    ).toBe(false);
-    expect(
-      canUseProgramDayVideo(
-        { ...video, status: "processing" },
-        { dayVideoId: "video-1", creatorId: "creator-1" },
-      ),
-    ).toBe(false);
+    expect(canUseProgramDayVideo(video, {
+      dayVideoId: "video-1",
+      creatorId: "creator-1",
+    })).toBe(true);
+    expect(canUseProgramDayVideo(video, {
+      dayVideoId: "video-2",
+      creatorId: "creator-1",
+    })).toBe(false);
+    expect(canUseProgramDayVideo(
+      { ...video, creatorId: "another-creator" },
+      { dayVideoId: "video-1", creatorId: "creator-1" },
+    )).toBe(false);
+    expect(canUseProgramDayVideo(
+      { ...video, status: "processing" },
+      { dayVideoId: "video-1", creatorId: "creator-1" },
+    )).toBe(false);
   });
 });
