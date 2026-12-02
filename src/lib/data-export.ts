@@ -420,9 +420,10 @@ export async function buildDataExport(
       return [section.name, error ? undefined : data] as const;
     }),
   );
-  const sections: Record<string, unknown[]> = Object.fromEntries(
-    results.filter(([, rows]) => Array.isArray(rows) && rows.length > 0),
-  );
+  const sections: Record<string, unknown[]> = {};
+  for (const [name, rows] of results) {
+    if (Array.isArray(rows) && rows.length > 0) sections[name] = rows;
+  }
 
   const [{ data: links, error: linksError }, identities] = await Promise.all([
     supabase
