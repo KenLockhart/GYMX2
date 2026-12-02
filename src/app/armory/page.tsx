@@ -7,6 +7,7 @@ import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import { parsePrintfulArmorySaleLinks, printfulSaleHrefForItem } from "@/lib/armory-printful-links";
+import { ARMORY_WAITLIST_ITEM_IDS, isArmoryWaitlistItemId } from "@/lib/armory-waitlist";
 import type { ArmoryItem, PublicArmoryItem } from "@/lib/types";
 import { T } from "@/i18n/t";
 import { getTr } from "@/i18n/server";
@@ -58,6 +59,7 @@ export default async function PublicArmoryPage({
   })() : Promise.resolve(null);
   let items: CatalogItem[] = [];
   let saleLinks = null as ReturnType<typeof parsePrintfulArmorySaleLinks>;
+  let publicWaitlistItemIds = new Set<string>();
   let error = false;
   const accountCanReadPrivateInventory = Boolean(
     account && (account.profile.role !== "member" || entitlement?.ok && entitlement.entitlement),
@@ -87,6 +89,21 @@ export default async function PublicArmoryPage({
     saleLinks = saleLinksResult;
   }
 
+  try {
+    const { data, error: waitlistProjectionError } = await supabase
+      .from("public_armory_catalog")
+      .select("id, kind, category, required_membership_tier")
+      .in("id", [...ARMORY_WAITLIST_ITEM_IDS]);
+    if (!waitlistProjectionError) {
+      publicWaitlistItemIds = new Set((data ?? [])
+        .filter((item) => item.kind === "preview" && item.category === "gear" &&
+          item.required_membership_tier === "everyone")
+        .map((item) => item.id));
+    }
+  } catch {
+    // Keep waitlist entry hidden if the current public projection cannot be confirmed.
+  }
+
   // Authenticated rows are already filtered by audience and visibility in RLS;
   // anonymous rows come from the Everyone-only public projection.
   const visibleItems = items;
@@ -105,6 +122,7 @@ export default async function PublicArmoryPage({
           {canManage && (
             <div className="flex flex-wrap gap-2">
               <Link href="/armory/sales" className="btn-secondary"><T>Sales</T></Link>
+              {account?.profile.role === "admin" && <Link href="/admin/armory-waitlist" className="btn-secondary"><T>Armory Waitlist</T></Link>}
               {account?.profile.role === "coach" && <Link href="/armory/payouts" className="btn-secondary"><T>Payouts</T></Link>}
               <Link href="/armory/new" className="btn-primary"><T>Add an item</T></Link>
             </div>
@@ -144,9 +162,15 @@ export default async function PublicArmoryPage({
                   ? "GYMX2"
                   : item.coach?.display_name ?? "Coach";
               const saleHref = isDisplayOnly(item) ? printfulSaleHrefForItem(saleLinks, item.id) : null;
+              const privateVisibilityAllowsWaitlist = !("visible_to_all" in item) ||
+                (item.visible_to_all && item.required_membership_tier === "everyone");
+              const showWaitlist = !saleHref && isArmoryWaitlistItemId(item.id) &&
+                publicWaitlistItemIds.has(item.id) && isDisplayOnly(item) && item.category === "gear" &&
+                privateVisibilityAllowsWaitlist;
+              const itemHref = saleHref ?? (showWaitlist ? `/armory/${item.id}?waitlist=1` : `/armory/${item.id}`);
               return (
                 <li key={item.id} className="overflow-hidden rounded-lg border border-border bg-surface">
-                  <Link href={saleHref ?? `/armory/${item.id}`} className="block focus-visible:outline-accent">
+                  <Link href={itemHref} className="block focus-visible:outline-accent">
                     <div className="flex aspect-square items-center justify-center overflow-hidden bg-surface-raised">
                       {image ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -167,7 +191,9 @@ export default async function PublicArmoryPage({
                       {delivery && <p className="text-xs text-muted">{tr("Made to order. Estimated delivery: {min}–{max} weeks.", { min: delivery.minWeeks, max: delivery.maxWeeks })}</p>}
                       {isDisplayOnly(item) && (saleHref
                         ? <p className="text-xs text-accent"><T>Choose options</T></p>
-                        : <p className="text-xs text-accent"><T>Coming soon · Not for sale</T></p>)}
+                        : showWaitlist
+                          ? <p className="text-xs text-accent"><T>Join the Waitlist</T></p>
+                          : <p className="text-xs text-accent"><T>Coming soon · Not for sale</T></p>)}
                     </div>
                   </Link>
                 </li>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import { ArmoryPublicHeader } from "@/components/armory-public-header";
+import { ArmoryWaitlistForm } from "@/components/armory-waitlist-form";
 import { BuyPanel } from "@/components/buy-panel";
 import { GuestBuyPanel } from "@/components/guest-buy-panel";
 import { T } from "@/i18n/t";
@@ -22,6 +23,7 @@ import {
 import { confirmCheckoutSession } from "@/lib/purchases";
 import { isPublicArmorySale } from "@/lib/armory-commerce-core";
 import { parsePrintfulArmorySaleLinks, printfulSaleHrefForItem } from "@/lib/armory-printful-links";
+import { ARMORY_WAITLIST_ITEM_IDS, isArmoryWaitlistItemId } from "@/lib/armory-waitlist";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import { stripePublishableKey, isStripeTestMode } from "@/lib/stripe";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -72,6 +74,7 @@ export default async function ArmoryItemPage({
   const returnedSession = account && query.purchase === "done" && typeof query.session_id === "string"
     ? query.session_id
     : null;
+  const waitlistOpenRequested = query.waitlist === "1";
   if (account && returnedSession) {
     await confirmCheckoutSession(returnedSession, account.profile.id);
   }
@@ -162,6 +165,22 @@ export default async function ArmoryItemPage({
       ? "GYMX2"
       : item.coach?.display_name ?? "Coach";
 
+  let waitlistEligible = false;
+  if (isArmoryWaitlistItemId(item.id) && isDisplayOnly(item) && item.category === "gear") {
+    try {
+      const { data, error } = await supabase
+        .from("public_armory_catalog")
+        .select("id, kind, category, required_membership_tier")
+        .eq("id", item.id)
+        .maybeSingle();
+      waitlistEligible = !error && data?.id === item.id && data.kind === "preview" &&
+        data.category === "gear" && data.required_membership_tier === "everyone" &&
+        ARMORY_WAITLIST_ITEM_IDS.includes(item.id as (typeof ARMORY_WAITLIST_ITEM_IDS)[number]);
+    } catch {
+      // Private signed-in rows do not qualify unless the current public projection confirms them.
+    }
+  }
+
   return (
     <>
       <ArmoryPublicHeader signedIn={Boolean(account)} />
@@ -206,6 +225,8 @@ export default async function ArmoryItemPage({
                   <div className="space-y-2">
                     {printfulSaleHref ? (
                       <Link href={printfulSaleHref} className="btn-primary inline-block"><T>Choose options</T></Link>
+                    ) : waitlistEligible ? (
+                      <ArmoryWaitlistForm itemId={item.id} initiallyOpen={waitlistOpenRequested} />
                     ) : (
                       <p role="status" className="rounded-lg border border-accent bg-surface p-3 text-sm"><T>Coming soon · Not for sale</T></p>
                     )}
