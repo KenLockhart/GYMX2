@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   CalendarMonth,
   ResponseButtons,
@@ -7,7 +8,7 @@ import {
   type CalendarItem,
 } from "@/components/calendar-parts";
 import { getLocale, getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import {
   monthParam,
   monthRange,
@@ -45,6 +46,8 @@ export default async function CalendarPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { profile } = await requireAccount();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id)))
+    redirect("/nutrition");
   const t = (await getT()).calendar;
   const locale = await getLocale();
   const month = parseMonth((await searchParams).month);

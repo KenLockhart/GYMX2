@@ -7,7 +7,7 @@ import {
   SubmitButton,
 } from "@/components/form-parts";
 import { formatMoney } from "@/lib/armory";
-import { requireCoach } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import type { Plan } from "@/lib/membership-server";
 import {
   JOIN_MODES,
@@ -120,7 +120,7 @@ async function PlanForm({ plan }: { plan?: Plan }) {
 
 export default async function PlansPage() {
   const tr = await getTr();
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const supabase = await createClient();
   const [{ data: planData }, { data: subscriberData }, { data: payout }] =
     await Promise.all([

@@ -17,6 +17,8 @@ export type CoachCard = {
   acceptingClients: boolean;
   // Only coaches with an approved profile have the details below; others show a basic card.
   hasProfile: boolean;
+  // Admin-approved general-education classifications only; empty for ordinary trainer profiles.
+  nutritionEducation?: string[];
   populations: string[];
   languages: string;
   motivation: string | null;

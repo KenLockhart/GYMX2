@@ -14,6 +14,8 @@ import {
   DISPLAY_LABEL,
   KNOWN_ORGANIZATIONS,
   kindLabel,
+  PROFESSIONAL_CLASSIFICATIONS,
+  US_STATES,
 } from "@/lib/credentials";
 import type { OwnCredential } from "@/lib/credentials-server";
 import { createBrowserSupabase } from "@/lib/supabase/client";
@@ -27,6 +29,9 @@ const EMPTY = {
   credentialNumber: "",
   issuedOn: "",
   expiresOn: "",
+  professionalClassification: "fitness_trainer",
+  jurisdictionCountry: "US",
+  jurisdictionRegion: "",
 };
 
 const TONE = {
@@ -112,6 +117,9 @@ export function CredentialsStep({
                     <T>
                       <T>{kindLabel(c.kind)}</T>
                     </T>
+                    {c.professionalClassification !== "fitness_trainer" &&
+                      ` · ${PROFESSIONAL_CLASSIFICATIONS.find((item) => item.value === c.professionalClassification)?.label ?? "Nutrition qualification"}`}
+                    {c.jurisdictionRegion && ` · ${c.jurisdictionRegion}, US`}
                     {c.expiresOn && ` · expires ${c.expiresOn}`}
                   </p>
                 </div>
@@ -210,6 +218,19 @@ export function CredentialsStep({
               value={form.kind}
               options={CREDENTIAL_KINDS}
               onChange={(v) => v && setForm({ ...form, kind: v })}
+            />
+            <SelectInput
+              label={tr("Professional qualification")}
+              value={form.professionalClassification}
+              options={PROFESSIONAL_CLASSIFICATIONS}
+              onChange={(v) => v && setForm({ ...form, professionalClassification: v })}
+            />
+            <SelectInput
+              label={tr("US professional jurisdiction (state)")}
+              value={form.jurisdictionRegion || null}
+              options={US_STATES}
+              emptyLabel={tr("Not state-specific")}
+              onChange={(v) => setForm({ ...form, jurisdictionRegion: v ?? "" })}
             />
             <div className="space-y-1.5">
               <TextInput

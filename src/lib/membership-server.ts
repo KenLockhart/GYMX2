@@ -88,6 +88,19 @@ export async function startMembershipCheckout(
   if (!plan?.stripe_price_id)
     return { error: "That plan isn't available right now." };
   if (plan.coach_id === member.id) return { error: "This is your own plan." };
+  const [{ data: coach }, { data: trainerCapability }] = await Promise.all([
+    db.from("profiles").select("role").eq("id", plan.coach_id).maybeSingle(),
+    db
+      .from("coach_professional_capabilities")
+      .select("id")
+      .eq("coach_id", plan.coach_id)
+      .eq("capability", "fitness_training")
+      .eq("status", "approved")
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  if (coach?.role !== "coach" || !trainerCapability)
+    return { error: "That plan isn't available right now." };
   const { data: block } = await db
     .from("coach_blocks")
     .select("coach_id")

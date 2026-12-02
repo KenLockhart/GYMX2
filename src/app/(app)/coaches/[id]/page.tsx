@@ -65,7 +65,7 @@ export default async function CoachPage({
     await confirmMembershipCheckout(query.session_id as string, profile.id);
 
   const supabase = await createClient();
-  const [coachResult, joinedResult] = await Promise.all([
+  const [coachResult, joinedResult, trainerProfiles, nutritionProfiles] = await Promise.all([
     supabase
       .from("profiles")
       .select(
@@ -80,7 +80,14 @@ export default async function CoachPage({
       .eq("coach_id", id)
       .eq("member_id", profile.id)
       .maybeSingle(),
+    supabase.rpc("list_trainer_profiles"),
+    supabase.rpc("list_nutrition_education_profiles"),
   ]);
+  const trainerVisible = ((trainerProfiles.data ?? []) as { coach_id: string }[])
+    .some((row) => row.coach_id === id);
+  const nutritionVisible = ((nutritionProfiles.data ?? []) as { coach_id: string }[])
+    .some((row) => row.coach_id === id);
+  if (!trainerVisible && !nutritionVisible) notFound();
   const coach = coachResult.data;
   const badges = coach
     ? ((await loadBadges([coach.id])).get(coach.id) ?? [])
@@ -88,8 +95,9 @@ export default async function CoachPage({
   if (!coach) notFound();
 
   const isMember = profile.role === "member";
+  const isTrainer = trainerVisible;
   const isJoined = Boolean(joinedResult.data);
-  const showPlans = coach.join_mode !== "free";
+  const showPlans = isTrainer && coach.join_mode !== "free";
   const [{ data: planData }, { data: mine }] = await Promise.all([
     showPlans
       ? supabase

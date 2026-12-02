@@ -14,6 +14,10 @@ export type OwnCredential = {
   credentialNumber: string;
   issuedOn: string | null;
   expiresOn: string | null;
+  professionalClassification: string;
+  jurisdictionCountry: string;
+  jurisdictionRegion: string | null;
+  authorizationRevision: number;
   hasDocument: boolean;
   status: CredentialRowStatus;
   shown: DisplayStatus | null;
@@ -28,7 +32,7 @@ export async function loadOwnCredentials(
   const { data } = await supabase
     .from("coach_credentials")
     .select(
-      "id, kind, organization, title, credential_number, issued_on, expires_on, document_path, status, admin_note",
+      "id, kind, organization, title, credential_number, issued_on, expires_on, professional_classification, jurisdiction_country, jurisdiction_region, authorization_revision, document_path, status, admin_note",
     )
     .eq("coach_id", coachId)
     .order("created_at");
@@ -40,6 +44,10 @@ export async function loadOwnCredentials(
     credentialNumber: row.credential_number as string,
     issuedOn: row.issued_on as string | null,
     expiresOn: row.expires_on as string | null,
+    professionalClassification: row.professional_classification as string,
+    jurisdictionCountry: row.jurisdiction_country as string,
+    jurisdictionRegion: row.jurisdiction_region as string | null,
+    authorizationRevision: row.authorization_revision as number,
     hasDocument: Boolean(row.document_path),
     status: row.status as CredentialRowStatus,
     shown: displayStatus(

@@ -55,6 +55,33 @@ describe("menus", () => {
     expect(has("member", "/library/daily-content")).toBe(false);
     expect(has("moderator", "/library/daily-content")).toBe(false);
   });
+  it("adds Nutrition profile only for a coach with an application", () => {
+    for (const role of roles) {
+      const hasNutrition = allDestinations(role, true).some(
+        (entry) => entry.href === "/nutrition",
+      );
+      expect(hasNutrition, role).toBe(role === "coach");
+    }
+    expect(
+      allDestinations("coach", false).some((entry) => entry.href === "/nutrition"),
+    ).toBe(false);
+    expect(
+      allDestinations("coach", true).filter((entry) => entry.href === "/nutrition"),
+    ).toHaveLength(1);
+  });
+  it("keeps nutrition-only coaches out of trainer and consultation destinations", () => {
+    const destinations = allDestinations("coach", true, false).map((item) => item.href);
+    expect(destinations).toContain("/nutrition");
+    expect(destinations).not.toContain("/members");
+    expect(destinations).not.toContain("/tasks");
+    expect(destinations).not.toContain("/calendar");
+    expect(destinations).not.toContain("/plans");
+    expect(destinations).not.toContain("/checkins");
+    expect(destinations).not.toContain("/insights");
+    expect(destinations).not.toContain("/track");
+    expect(destinations).toContain("/progress");
+    expect(allDestinations("coach", true, false).some((item) => item.href === "/programs")).toBe(true);
+  });
   it("puts every admin page in the sidebar once", () => {
     const hrefs = [
       ADMIN_NAV.overview,

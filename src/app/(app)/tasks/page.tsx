@@ -5,7 +5,8 @@ import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import type { Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/messages";
 import { getLocale, getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
+import { redirect } from "next/navigation";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { deleteTask, setTaskCompleted } from "./actions";
@@ -254,6 +255,8 @@ async function CoachTasks({
 
 export default async function TasksPage() {
   const { profile } = await requireAccount();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id)))
+    redirect("/nutrition");
   const t = (await getT()).tasks;
   const locale = await getLocale();
 

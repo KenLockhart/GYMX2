@@ -9,7 +9,7 @@ import {
 } from "@/components/private-live-room";
 import { GroupCritiqueGate } from "@/components/group-critique-room";
 import { getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import { canGoLive } from "@/lib/live";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -29,6 +29,8 @@ export default async function LivePage({
   params: Promise<{ id: string }>;
 }) {
   const { profile } = await requireAccount();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id)))
+    notFound();
   const { id } = await params;
   if (!idSchema.safeParse(id).success) notFound();
 

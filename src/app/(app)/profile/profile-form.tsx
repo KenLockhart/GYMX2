@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   ActionForm,
   Field,
@@ -7,6 +8,8 @@ import {
   SubmitButton,
 } from "@/components/form-parts";
 import { useT } from "@/i18n/client";
+import { PROFESSIONAL_CLASSIFICATIONS, US_STATES } from "@/lib/credentials";
+import { T } from "@/i18n/t";
 import type { Profile } from "@/lib/types";
 import { updateProfile } from "./actions";
 
@@ -43,6 +46,9 @@ export function ProfileForm({
 }) {
   const t = useT();
   const f = t.profile.form;
+  const [requestedType, setRequestedType] = useState(
+    profile.requested_professional_classification,
+  );
   return (
     <ActionForm action={updateProfile} className="max-w-xl space-y-6">
       <section className="space-y-4">
@@ -97,18 +103,59 @@ export function ProfileForm({
       </section>
 
       {profile.role === "member" && (
-        <label className="flex items-start gap-3 text-sm">
-          <input
-            type="checkbox"
-            name="coach_requested"
-            defaultChecked={profile.coach_requested}
-            className="mt-0.5 size-4 accent-accent"
-          />
-          <span>
-            {t.auth.signup.coach}
-            <span className="block text-muted">{t.auth.signup.coachHint}</span>
-          </span>
-        </label>
+        <section className="space-y-3 rounded-xl border border-border p-4">
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              name="coach_requested"
+              defaultChecked={profile.coach_requested}
+              className="mt-0.5 size-4 accent-accent"
+            />
+            <span>
+              {t.auth.signup.coach}
+              <span className="block text-muted">{t.auth.signup.coachHint}</span>
+            </span>
+          </label>
+          <label className="block space-y-1.5 text-sm">
+            <span className="font-medium"><T>Professional type requested</T></span>
+            <select
+              name="requested_professional_classification"
+              value={requestedType}
+              onChange={(event) => setRequestedType(event.target.value)}
+              className="field-input"
+            >
+              {PROFESSIONAL_CLASSIFICATIONS.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </select>
+          </label>
+          {requestedType !== "fitness_trainer" && (
+            <label className="block space-y-1.5 text-sm">
+              <span className="font-medium"><T>US service state</T></span>
+              <select
+                name="requested_professional_region"
+                defaultValue={profile.requested_professional_region ?? ""}
+                required
+                className="field-input"
+              >
+                <option value=""><T>Choose a state</T></option>
+                {US_STATES.map((state) => (
+                  <option key={state.value} value={state.value}>{state.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {requestedType === "fitness_trainer" && (
+            <input
+              type="hidden"
+              name="requested_professional_region"
+              value={profile.requested_professional_region ?? ""}
+            />
+          )}
+          <p className="text-xs text-muted">
+            <T>This is an application request only. GYMX2 admins review professional status and qualifications.</T>
+          </p>
+        </section>
       )}
 
       <FormStatus />

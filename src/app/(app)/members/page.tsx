@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireCoach } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { BadgeRow } from "@/components/game-parts";
 import { loadBadges } from "@/lib/achievements-data";
@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function MembersPage() {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
 
   const supabase = await createClient();
   const { data, error } = await supabase

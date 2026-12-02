@@ -387,6 +387,7 @@ export function toCoachView(
     reviewCategories?: CoachProfileView["reviews"]["categories"];
     credentials?: CoachProfileView["credentials"];
     verification?: CredentialStatus;
+    nutritionEducation?: string[];
   },
 ): CoachProfileView {
   const firstName =
@@ -426,6 +427,7 @@ export function toCoachView(
     photoUrl: extras.photoUrl,
     headline: draft.headline,
     verification: extras.verification ?? "unverified",
+    nutritionEducation: extras.nutritionEducation ?? [],
     specialties: draft.specialties,
     location: draft.location,
     formats: draft.formats.length ? draft.formats : ["online"],

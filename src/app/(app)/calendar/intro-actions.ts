@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { requireAccount } from "@/lib/auth";
+import { requireAccount, requireTrainer } from "@/lib/auth";
 import {
   introErrorMessage,
   introMessageSchema,
@@ -22,9 +22,7 @@ export async function addIntroSlots(input: {
   location: string;
   meetingUrl: string;
 }): Promise<Result & { added?: number }> {
-  const { profile } = await requireAccount();
-  if (profile.role !== "coach")
-    return { error: "Only coaches can offer intros." };
+  const { profile } = await requireTrainer();
   const parsed = introSlotsSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const soon = Date.now() + 60 * 60 * 1000;
@@ -60,7 +58,7 @@ export async function addIntroSlots(input: {
 }
 
 export async function removeIntroSlot(slotId: string): Promise<Result> {
-  await requireAccount();
+  await requireTrainer();
   const id = idSchema.safeParse(slotId);
   if (!id.success) return { error: "Time not found." };
   const supabase = await createClient();

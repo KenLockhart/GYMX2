@@ -3,7 +3,7 @@ import { PillarTag } from "@/components/game-parts";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireCoach } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { Memo } from "@/lib/types";
@@ -40,7 +40,7 @@ export default async function MemberPage({
   const tr = await getTr();
   const locale = await getLocale();
   const intakeCopy = (await getT()).intake;
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const { id } = await params;
 
   const supabase = await createClient();

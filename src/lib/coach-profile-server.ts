@@ -164,7 +164,7 @@ export async function buildView(
   viewer?: { id: string; role: string },
 ) {
   const isMember = viewer?.role === "member" && viewer.id !== coach.id;
-  const [photoUrl, reviews, creds, answers, weights, slots, saved] =
+  const [photoUrl, reviews, creds, answers, weights, slots, saved, nutritionEducation] =
     await Promise.all([
       signedCoachPhoto(photoPath),
       loadCoachReviews(coach.id),
@@ -183,6 +183,12 @@ export async function buildView(
               .then(({ data }) => Boolean(data)),
           )
         : Promise.resolve(undefined),
+      createClient().then(async (db) => {
+        const { data } = await db.rpc("list_nutrition_education_profiles");
+        return ((data ?? []) as { coach_id: string; classification: string }[])
+          .filter((row) => row.coach_id === coach.id)
+          .map((row) => row.classification);
+      }),
     ]);
   const view = toCoachView(draft, {
     id: coach.id,
@@ -193,8 +199,13 @@ export async function buildView(
     reviewCategories: reviews.categories,
     credentials: creds.credentials,
     verification: creds.verification,
+    nutritionEducation,
   });
-  if (slots.length) {
+  const supabase = await createClient();
+  const { data: trainerRows } = await supabase.rpc("list_trainer_profiles");
+  const hasTrainerCapability = ((trainerRows ?? []) as { coach_id: string }[])
+    .some((row) => row.coach_id === coach.id);
+  if (slots.length && hasTrainerCapability) {
     view.intro = {
       title: "Free intro session",
       priceCents: 0,

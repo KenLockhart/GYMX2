@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import { getMemberCoachIntakeClearance } from "@/lib/member-intake-server";
 import { createClient } from "@/lib/supabase/server";
 import { idSchema } from "@/lib/validation";
@@ -11,6 +11,8 @@ export default async function SessionJoinPage({
   params: Promise<{ id: string }>;
 }) {
   const { profile } = await requireAccount();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id)))
+    notFound();
   const { id } = await params;
   if (!idSchema.safeParse(id).success) notFound();
 

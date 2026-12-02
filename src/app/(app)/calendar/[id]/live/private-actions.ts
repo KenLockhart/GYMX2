@@ -1,6 +1,6 @@
 "use server";
 
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import {
   acceptPrivateSession as acceptPrivateSessionImpl,
   markPrivateBroadcastLive as markPrivateBroadcastLiveImpl,
@@ -27,6 +27,7 @@ async function authorizedContext(): Promise<
   | null
 > {
   const { profile } = await requireAccount();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id))) return null;
   const user = await createClient();
   const {
     data: { user: authenticatedUser },

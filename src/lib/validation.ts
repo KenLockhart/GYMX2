@@ -1,4 +1,5 @@
 import { VIDEO_CATEGORIES } from "./video-library";
+import { PROFESSIONAL_CLASSIFICATIONS, US_STATES } from "./credentials";
 import { ARMORY_AUDIENCE_VALUES, ARMORY_CATEGORY_VALUES } from "./armory";
 import { z } from "zod";
 
@@ -58,17 +59,39 @@ export const profileSchema = z.object({
     .trim()
     .max(1000, "Use 1,000 characters or fewer for your bio."),
   coach_requested: z.boolean(),
+  requested_professional_classification: z.enum(
+    PROFESSIONAL_CLASSIFICATIONS.map((item) => item.value) as [
+      (typeof PROFESSIONAL_CLASSIFICATIONS)[number]["value"],
+      ...(typeof PROFESSIONAL_CLASSIFICATIONS)[number]["value"][],
+    ],
+  ),
+  requested_professional_region: z.union([
+    z.literal(""),
+    z.enum(US_STATES.map((state) => state.value) as [string, ...string[]]),
+  ]).transform((value) => value || null),
   instagram_url: socialLink("Instagram"),
   tiktok_url: socialLink("TikTok"),
   youtube_url: socialLink("YouTube"),
   x_url: socialLink("X"),
   website_url: socialLink("website"),
   email_updates: z.boolean(),
-});
+}).refine(
+  (value) =>
+    value.requested_professional_classification === "fitness_trainer" ||
+    Boolean(value.requested_professional_region),
+  {
+    message: "Choose the US state where you expect to practice.",
+    path: ["requested_professional_region"],
+  },
+);
 
 export const setRoleSchema = z.object({
   user_id: z.uuid(),
   role: z.enum(["member", "coach", "moderator", "admin"]),
+  professional_classification: z.enum([
+    "keep",
+    ...PROFESSIONAL_CLASSIFICATIONS.map((item) => item.value),
+  ]),
 });
 
 export const emailLinkTypeSchema = z.enum(["email", "recovery"]);

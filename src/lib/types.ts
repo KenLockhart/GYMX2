@@ -6,6 +6,8 @@ export type Profile = {
   display_name: string;
   bio: string;
   coach_requested: boolean;
+  requested_professional_classification: string;
+  requested_professional_region: string | null;
   instagram_url: string | null;
   tiktok_url: string | null;
   youtube_url: string | null;
@@ -30,7 +32,13 @@ export type Profile = {
 
 export type AdminUser = Pick<
   Profile,
-  "id" | "display_name" | "role" | "coach_requested" | "created_at"
+  | "id"
+  | "display_name"
+  | "role"
+  | "coach_requested"
+  | "created_at"
+  | "requested_professional_classification"
+  | "requested_professional_region"
 > & { email: string };
 
 export type VideoStatus = "uploading" | "processing" | "ready" | "failed";

@@ -8,7 +8,7 @@ import {
 } from "@/components/form-parts";
 import { PILLARS } from "@/lib/achievements";
 import { getT } from "@/i18n/server";
-import { requireCoach } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createTask } from "../actions";
 
@@ -17,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function NewTaskPage() {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const all = await getT();
   const t = all.tasks;
   const n = t.new;

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CoachIntakeSummary } from "@/components/coach-intake-summary";
 import { getT } from "@/i18n/server";
-import { requireCoach } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import { loadCoachMemberIntake } from "@/lib/member-intake-server";
 import { createClient } from "@/lib/supabase/server";
 import { idSchema } from "@/lib/validation";
@@ -17,7 +17,7 @@ export default async function CoachMemberIntakePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const { id: rawId } = await params;
   const memberId = idSchema.safeParse(rawId);
   if (!memberId.success) notFound();
