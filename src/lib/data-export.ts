@@ -420,7 +420,7 @@ export async function buildDataExport(
       return [section.name, error ? undefined : data] as const;
     }),
   );
-  const sections = Object.fromEntries(
+  const sections: Record<string, unknown[]> = Object.fromEntries(
     results.filter(([, rows]) => Array.isArray(rows) && rows.length > 0),
   );
 
