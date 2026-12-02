@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ResponseButtons, SessionTime } from "@/components/calendar-parts";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import { getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import {
   getMemberCoachIntakeClearance,
   loadCoachSessionIntakes,
@@ -37,6 +37,8 @@ export default async function SessionPage({
   params: Promise<{ id: string }>;
 }) {
   const { profile } = await requireAccount();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id)))
+    notFound();
   const { id } = await params;
   const all = (await getT()).calendar;
   const t = all.session;

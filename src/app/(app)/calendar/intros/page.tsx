@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { IntroTimes } from "@/components/intro-times";
 import { getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import { loadCoachIntroSlots } from "@/lib/intros-server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -13,8 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // Coaches publish free intro times. Members book them from the coach's profile.
 export default async function IntroTimesPage() {
-  const { profile } = await requireAccount();
-  if (profile.role !== "coach") redirect("/calendar");
+  const { profile } = await requireTrainer();
   const t = (await getT()).calendar;
   const supabase = await createClient();
   const [slots, { data: published }] = await Promise.all([

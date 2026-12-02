@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import {
   CHECKIN_SCALES,
   needsAttention,
@@ -46,6 +46,7 @@ export default async function CoachCheckinsPage({
   const { profile } = await requireAccount();
   if (profile.role === "member") redirect("/checkin");
   if (profile.role !== "coach") redirect("/dashboard");
+  if (!(await hasTrainerCapability(profile.id))) redirect("/nutrition");
 
   const current = weekStart(todayKey());
   const weeks = previousWeeks(current, 8);

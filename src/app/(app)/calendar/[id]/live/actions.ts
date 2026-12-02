@@ -3,7 +3,7 @@
 import { after } from "next/server";
 import { z } from "zod";
 import { syncProgressQuietly } from "@/lib/achievements-data";
-import { requireAccount, requireCoach } from "@/lib/auth";
+import { requireAccount, requireTrainer } from "@/lib/auth";
 import { canGoLive, LIVE_CHAT_MAX } from "@/lib/live";
 import { notifyLiveNow } from "@/lib/notify";
 import {
@@ -26,7 +26,7 @@ export type LiveChatMessage = {
 
 // The coach's own session, read with their permissions so nobody else can open the room.
 async function ownSession(sessionId: string) {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const id = idSchema.safeParse(sessionId);
   if (!id.success) return null;
   const supabase = await createClient();

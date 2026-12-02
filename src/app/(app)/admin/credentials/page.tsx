@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CredentialDecision } from "@/components/credential-decision";
+import {
+  NutritionCapabilityDecision,
+  type NutritionCredentialCandidate,
+} from "@/components/nutrition-capability-decision";
 import { requireAdmin } from "@/lib/auth";
 import {
   displayStatus,
   DISPLAY_LABEL,
   kindLabel,
+  PROFESSIONAL_CLASSIFICATIONS,
   type CredentialRowStatus,
 } from "@/lib/credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -22,6 +27,9 @@ type Row = {
   credential_number: string;
   issued_on: string | null;
   expires_on: string | null;
+  professional_classification: string;
+  jurisdiction_country: string;
+  jurisdiction_region: string | null;
   document_path: string | null;
   status: CredentialRowStatus;
   verification_source: string;
@@ -34,7 +42,7 @@ export default async function CredentialQueuePage() {
   await requireAdmin();
   const supabase = await createClient();
   const columns =
-    "id, coach_id, kind, organization, title, credential_number, issued_on, expires_on, document_path, status, verification_source, verified_at, updated_at, coach:profiles!coach_id(display_name)";
+    "id, coach_id, kind, organization, title, credential_number, issued_on, expires_on, professional_classification, jurisdiction_country, jurisdiction_region, document_path, status, verification_source, verified_at, updated_at, coach:profiles!coach_id(display_name)";
   const [{ data: pendingData }, { data: recentData }] = await Promise.all([
     supabase
       .from("coach_credentials")
@@ -50,6 +58,34 @@ export default async function CredentialQueuePage() {
   ]);
   const pending = (pendingData ?? []) as unknown as Row[];
   const recent = (recentData ?? []) as unknown as Row[];
+  const { data: applicationData } = await supabase
+    .from("coach_professional_capabilities")
+    .select("id, coach_id, classification, jurisdiction_region, coach:profiles!coach_id(display_name)")
+    .eq("capability", "nutrition_education")
+    .eq("status", "requested")
+    .order("created_at");
+  const applications = (applicationData ?? []) as unknown as {
+    id: string;
+    coach_id: string;
+    classification: string;
+    jurisdiction_region: string;
+    coach: { display_name: string } | null;
+  }[];
+  const applicationCoachIds = [...new Set(applications.map((app) => app.coach_id))];
+  const { data: candidateData } = applicationCoachIds.length
+    ? await supabase
+        .from("coach_credentials")
+        .select("id, coach_id, title, organization, professional_classification, jurisdiction_region, expires_on")
+        .in("coach_id", applicationCoachIds)
+        .eq("status", "verified")
+    : { data: [] };
+  const candidates = (candidateData ?? []) as unknown as (
+    NutritionCredentialCandidate & {
+      coach_id: string;
+      professional_classification: string;
+    }
+  )[];
+  const currentDate = new Date().toISOString().slice(0, 10);
 
   const paths = pending.flatMap((row) =>
     row.document_path ? [row.document_path] : [],
@@ -147,6 +183,13 @@ export default async function CredentialQueuePage() {
                         )}
                     </dd>
                   </div>
+                  <div>
+                    <dt className="text-muted">Qualification classification</dt>
+                    <dd>
+                      {PROFESSIONAL_CLASSIFICATIONS.find((item) => item.value === row.professional_classification)?.label ?? row.professional_classification}
+                      {row.jurisdiction_region ? ` · ${row.jurisdiction_region}, ${row.jurisdiction_country}` : ""}
+                    </dd>
+                  </div>
                 </dl>
                 <ol className="space-y-0.5 text-xs text-muted">
                   {(events ?? [])
@@ -165,6 +208,47 @@ export default async function CredentialQueuePage() {
                 <CredentialDecision id={row.id} />
               </li>
             ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-3xl">Nutrition education applications ({applications.length})</h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted">
+            Approving a credential alone does not authorize nutrition services. This separate review grants general education publication only, and requires the exact current qualification and state. Individualized coaching and clinical services remain unavailable.
+          </p>
+        </div>
+        {applications.length === 0 ? (
+          <p className="rounded-lg border border-border bg-surface p-4 text-muted">No nutrition applications waiting.</p>
+        ) : (
+          <ul className="space-y-4">
+            {applications.map((application) => {
+              const qualification = PROFESSIONAL_CLASSIFICATIONS.find((item) => item.value === application.classification)?.label ?? application.classification;
+              const matchingCredentials = candidates
+                .filter((credential) =>
+                  credential.coach_id === application.coach_id &&
+                  credential.professional_classification === application.classification &&
+                  credential.jurisdiction_region === application.jurisdiction_region &&
+                  (!credential.expires_on || credential.expires_on >= currentDate),
+                )
+                .map(({ id, title, organization, jurisdiction_region, expires_on }) => ({
+                  id,
+                  title,
+                  organization,
+                  jurisdiction_region,
+                  expires_on,
+                }));
+              return (
+                <li key={application.id} className="space-y-3 rounded-2xl border border-border bg-surface p-5">
+                  <div>
+                    <h3 className="text-lg font-semibold">{application.coach?.display_name ?? "Professional"}</h3>
+                    <p className="text-sm text-muted">{qualification} · {application.jurisdiction_region}, US · general education requested</p>
+                  </div>
+                  <NutritionCapabilityDecision capabilityId={application.id} credentials={matchingCredentials} />
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

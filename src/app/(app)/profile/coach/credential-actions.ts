@@ -49,6 +49,9 @@ export async function addCredential(input: unknown): Promise<Result> {
     credential_number: parsed.data.credentialNumber,
     issued_on: parsed.data.issuedOn,
     expires_on: parsed.data.expiresOn,
+    professional_classification: parsed.data.professionalClassification,
+    jurisdiction_country: parsed.data.jurisdictionCountry,
+    jurisdiction_region: parsed.data.jurisdictionRegion || null,
   });
   if (error) return { error: "We couldn't add that. Please try again." };
   return done(profile.id);
@@ -59,12 +62,14 @@ export async function deleteCredential(id: string): Promise<Result> {
   const parsed = idSchema.safeParse(id);
   if (!parsed.success) return { error: "That credential wasn't found." };
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("coach_credentials")
     .delete()
     .eq("id", parsed.data)
     .eq("coach_id", profile.id)
     .select("document_path");
+  if (error)
+    return { error: "Replace this qualification in its application before removing it." };
   const path = data?.[0]?.document_path as string | null | undefined;
   if (path) await createAdminClient().storage.from(DOC_BUCKET).remove([path]);
   return done(profile.id);

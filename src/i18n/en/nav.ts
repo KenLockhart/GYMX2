@@ -18,6 +18,7 @@ export const nav = {
     "/armory/purchases": "Purchases",
     "/affiliate": "Affiliate program",
     "/profile/coach": "Coach profile",
+    "/nutrition": "Nutrition profile",
     "/plans": "Memberships",
     "/insights": "Insights",
     "/checkins": "Check-ins",

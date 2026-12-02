@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SessionForm } from "@/components/calendar-parts";
 import { getT } from "@/i18n/server";
-import { requireCoach } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import { loadCoachMembers } from "../members";
 import { saveSession } from "../actions";
 
@@ -11,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function NewSessionPage() {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const { members, error } = await loadCoachMembers(profile.id);
   const t = (await getT()).calendar;
 

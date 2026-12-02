@@ -22,7 +22,7 @@ export default async function BookIntroPage({
   const id = idSchema.safeParse((await params).id);
   if (!id.success) notFound();
   const supabase = await createClient();
-  const [{ data: coach }, { data: published }] = await Promise.all([
+  const [{ data: coach }, { data: published }, { data: trainers }] = await Promise.all([
     supabase
       .from("profiles")
       .select("id, display_name")
@@ -34,8 +34,11 @@ export default async function BookIntroPage({
       .select("coach_id")
       .eq("coach_id", id.data)
       .maybeSingle(),
+    supabase.rpc("list_trainer_profiles"),
   ]);
-  if (!coach || !published) notFound();
+  const trainerVisible = ((trainers ?? []) as { coach_id: string }[])
+    .some((row) => row.coach_id === id.data);
+  if (!coach || !published || !trainerVisible) notFound();
   const isMember = profile.role === "member";
   const [slots, existing] = await Promise.all([
     loadOpenSlots(coach.id as string),

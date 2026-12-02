@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CoachIntakeSummary } from "@/components/coach-intake-summary";
 import { getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import {
   loadCoachSessionIntakes,
   loadMyPendingIntakeBookings,
@@ -28,6 +28,8 @@ export default async function SessionIntakePage({
   params: Promise<{ id: string }>;
 }) {
   const { profile } = await requireAccount();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id)))
+    notFound();
   const { id: rawId } = await params;
   const sessionId = idSchema.safeParse(rawId);
   if (!sessionId.success) notFound();

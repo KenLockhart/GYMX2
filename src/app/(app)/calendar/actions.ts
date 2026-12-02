@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { requireAccount, requireCoach } from "@/lib/auth";
+import { requireAccount, requireTrainer } from "@/lib/auth";
 import { syncProgressQuietly } from "@/lib/achievements-data";
 import { planSessionEmails } from "@/lib/calendar";
 import { notifySession, type SessionSnapshot } from "@/lib/notify";
@@ -52,7 +52,7 @@ export async function saveSession(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
 
   const parsed = sessionSchema.safeParse({
     id: formData.get("id") ?? "",
@@ -124,7 +124,7 @@ export async function cancelSession(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireCoach();
+  await requireTrainer();
   const sessionId = idSchema.safeParse(formData.get("session_id"));
   if (!sessionId.success) return { error: "Choose a session." };
 

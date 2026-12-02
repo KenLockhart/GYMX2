@@ -30,6 +30,8 @@ export async function loadDiscoveryCards(viewer: {
     { data: saved },
     { data: passed },
     { data: blocks },
+    { data: trainerProfiles },
+    { data: nutritionProfiles },
     answers,
     weights,
   ] = await Promise.all([
@@ -70,6 +72,8 @@ export async function loadDiscoveryCards(viewer: {
           .select("coach_id")
           .eq("member_id", viewer.id)
       : Promise.resolve({ data: [] }),
+    supabase.rpc("list_trainer_profiles"),
+    supabase.rpc("list_nutrition_education_profiles"),
     isMember ? loadMyAnswers(viewer.id) : Promise.resolve(null),
     isMember ? loadMatchWeights() : Promise.resolve(null),
   ]);
@@ -77,6 +81,16 @@ export async function loadDiscoveryCards(viewer: {
   const profileByCoach = new Map(
     (published ?? []).map((row) => [row.coach_id as string, row]),
   );
+  const trainerIds = new Set(
+    ((trainerProfiles ?? []) as { coach_id: string }[]).map((row) => row.coach_id),
+  );
+  const nutritionByCoach = new Map<string, string[]>();
+  for (const row of (nutritionProfiles ?? []) as { coach_id: string; classification: string }[]) {
+    const current = nutritionByCoach.get(row.coach_id) ?? [];
+    if (!current.includes(row.classification)) current.push(row.classification);
+    nutritionByCoach.set(row.coach_id, current);
+  }
+  const visibleProfessionalIds = new Set([...trainerIds, ...nutritionByCoach.keys()]);
   const ratings = new Map<string, { sum: number; count: number }>();
   for (const r of reviews ?? []) {
     const entry = ratings.get(r.coach_id as string) ?? { sum: 0, count: 0 };
@@ -114,7 +128,7 @@ export async function loadDiscoveryCards(viewer: {
       ? await loadCoachIdentities([...profileByCoach.keys()])
       : new Map<string, "woman" | "man" | "nonbinary">();
 
-  return (coaches ?? []).map((coach) => {
+  return (coaches ?? []).filter((coach) => visibleProfessionalIds.has(coach.id as string)).map((coach) => {
     const id = coach.id as string;
     const row = profileByCoach.get(id);
     const draft = row ? readDraft(row.data) : null;
@@ -158,6 +172,7 @@ export async function loadDiscoveryCards(viewer: {
       verified: verifiedSet.has(id),
       acceptingClients: draft ? draft.acceptingClients : true,
       hasProfile: Boolean(draft),
+      nutritionEducation: nutritionByCoach.get(id) ?? [],
       populations: draft?.populations.map((p) => p.label) ?? [],
       languages: draft?.availability.languages ?? "",
       motivation: draft?.style.motivation.primary ?? null,

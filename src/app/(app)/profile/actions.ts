@@ -24,6 +24,14 @@ export async function updateProfile(
     // Only members can ask to become coaches.
     coach_requested:
       profile.role === "member" && formData.get("coach_requested") === "on",
+    requested_professional_classification:
+      profile.role === "member"
+        ? formData.get("requested_professional_classification") ?? "fitness_trainer"
+        : profile.requested_professional_classification,
+    requested_professional_region:
+      profile.role === "member"
+        ? formData.get("requested_professional_region") ?? ""
+        : profile.requested_professional_region ?? "",
     instagram_url: formData.get("instagram_url") ?? "",
     tiktok_url: formData.get("tiktok_url") ?? "",
     youtube_url: formData.get("youtube_url") ?? "",

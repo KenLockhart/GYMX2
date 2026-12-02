@@ -19,6 +19,7 @@ export const nav: Messages["nav"] = {
     "/armory/purchases": "Compras",
     "/affiliate": "Programa de afiliados",
     "/profile/coach": "Perfil de coach",
+    "/nutrition": "Perfil de nutrición",
     "/plans": "Membresías",
     "/insights": "Estadísticas",
     "/checkins": "Check-ins",

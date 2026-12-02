@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { requireAccount, requireCoach } from "@/lib/auth";
+import { requireAccount, requireTrainer } from "@/lib/auth";
 import {
   CHECKIN_QUESTION_MAX,
   CHECKIN_TEXT_MAX,
@@ -102,7 +102,7 @@ export async function replyToCheckin(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const parsed = replySchema.safeParse({
     checkin_id: formData.get("checkin_id"),
     body: formData.get("body") ?? "",
@@ -140,7 +140,7 @@ export async function deleteCheckinReply(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  await requireCoach();
+  await requireTrainer();
   const id = idSchema.safeParse(formData.get("reply_id"));
   if (!id.success) return { error: "That reply wasn't found." };
   const supabase = await createClient();

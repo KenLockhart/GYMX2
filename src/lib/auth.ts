@@ -46,6 +46,21 @@ export async function requireCoach() {
   return account;
 }
 
+// Coach is an account role, while trainer access is a separately approved capability.
+// Nutrition education alone must never unlock member health or coaching tools.
+export async function hasTrainerCapability(coachId: string) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("list_trainer_profiles");
+  const trainerProfiles = data as Array<{ coach_id: string }> | null;
+  return !error && (trainerProfiles ?? []).some((row) => row.coach_id === coachId);
+}
+
+export async function requireTrainer() {
+  const account = await requireCoach();
+  if (!(await hasTrainerCapability(account.profile.id))) redirect("/nutrition");
+  return account;
+}
+
 export async function requireAdmin() {
   const account = await requireAccount();
   if (account.profile.role !== "admin") redirect("/dashboard");

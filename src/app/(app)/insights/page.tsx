@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EarningsChart } from "@/components/earnings-chart";
-import { requireCoachOrAdmin } from "@/lib/auth";
+import { hasTrainerCapability, requireCoachOrAdmin } from "@/lib/auth";
 import {
   bestSellers,
   earnings,
@@ -55,6 +55,8 @@ export default async function InsightsPage({
 }) {
   const tr = await getTr();
   const { profile } = await requireCoachOrAdmin();
+  if (profile.role === "coach" && !(await hasTrainerCapability(profile.id)))
+    redirect("/nutrition");
   const isAdmin = profile.role === "admin";
   const { coach } = await searchParams;
 

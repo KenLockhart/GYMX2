@@ -50,7 +50,7 @@ const item = (href: string, label: string, icon: IconName): NavItem => ({
 });
 
 // The top bar: the handful of places each role visits most.
-export function primaryNav(role: Role): NavItem[] {
+export function primaryNav(role: Role, trainerProfile = true): NavItem[] {
   const start = [
     item("/dashboard", "Dashboard", "dashboard"),
     item("/tasks", "Tasks", "tasks"),
@@ -61,6 +61,13 @@ export function primaryNav(role: Role): NavItem[] {
     item("/community", "Community", "community"),
     item("/programs", "Programs", "programs"),
   ];
+  if (role === "coach" && !trainerProfile)
+    return [
+      start[0],
+      start[3],
+      item("/armory", "Armory", "armory"),
+      ...end,
+    ];
   if (role === "coach")
     return [
       ...start,
@@ -79,7 +86,11 @@ export function primaryNav(role: Role): NavItem[] {
 }
 
 // Everything else, grouped in the profile menu.
-export function menuGroups(role: Role): NavGroup[] {
+export function menuGroups(
+  role: Role,
+  nutritionProfile = false,
+  trainerProfile = true,
+): NavGroup[] {
   const account: NavGroup = {
     title: "Account",
     items: [
@@ -115,13 +126,20 @@ export function menuGroups(role: Role): NavGroup[] {
   if (role === "coach")
     return [
       {
-        title: "Coaching",
+        title: trainerProfile ? "Coaching" : "Professional",
         items: [
           item("/profile/coach", "Coach profile", "coachProfile"),
-          item("/plans", "Memberships", "memberships"),
-          item("/insights", "Insights", "insights"),
-          item("/checkins", "Check-ins", "checkin"),
-          item("/library/daily-content", "Daily content", "dailyContent"),
+          ...(nutritionProfile
+            ? [item("/nutrition", "Nutrition profile", "coachProfile")]
+            : []),
+          ...(trainerProfile
+            ? [
+                item("/plans", "Memberships", "memberships"),
+                item("/insights", "Insights", "insights"),
+                item("/checkins", "Check-ins", "checkin"),
+                item("/library/daily-content", "Daily content", "dailyContent"),
+              ]
+            : []),
           item("/groups", "My community", "groups"),
           item("/moderation", "Reports", "reports"),
         ],
@@ -210,16 +228,20 @@ export function isActive(pathname: string, href: string) {
 }
 
 // Every destination for a role, for search.
-export function allDestinations(role: Role): NavItem[] {
+export function allDestinations(
+  role: Role,
+  nutritionProfile = false,
+  trainerProfile = true,
+): NavItem[] {
   const seen = new Set<string>();
   const list = [
-    ...primaryNav(role),
+    ...primaryNav(role, trainerProfile),
     item(
       messagesHref(role),
       role === "admin" ? "Review conversations" : "Messages",
       "messages",
     ),
-    ...menuGroups(role).flatMap((g) => g.items),
+    ...menuGroups(role, nutritionProfile, trainerProfile).flatMap((g) => g.items),
     ...(role === "admin"
       ? [ADMIN_NAV.overview, ...ADMIN_NAV.groups.flatMap((g) => g.items)]
       : []),

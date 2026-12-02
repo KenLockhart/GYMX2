@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   credentialInputSchema,
   displayStatus,
+  isCurrentNutritionCapability,
   overallVerification,
 } from "./credentials";
 
@@ -63,6 +64,57 @@ describe("credentials", () => {
         organization: "X",
         title: "Y",
       }).success,
+    ).toBe(false);
+  });
+
+  it("requires the exact current classification, credential revision and US state", () => {
+    const capability = {
+      coachId: "coach-1",
+      classification: "registered_dietitian",
+      status: "approved",
+      jurisdictionCountry: "US",
+      jurisdictionRegion: "NY",
+      credentialId: "credential-rd",
+      credentialRevision: 4,
+    };
+    const currentCredential = {
+      id: "credential-rd",
+      coachId: "coach-1",
+      professionalClassification: "registered_dietitian",
+      jurisdictionCountry: "US",
+      jurisdictionRegion: "NY",
+      authorizationRevision: 4,
+      status: "verified" as const,
+      expiresOn: "2027-01-01",
+    };
+    expect(isCurrentNutritionCapability(capability, currentCredential, "2026-12-02")).toBe(true);
+    expect(
+      isCurrentNutritionCapability(
+        capability,
+        { ...currentCredential, professionalClassification: "certified_nutrition_coach" },
+        "2026-12-02",
+      ),
+    ).toBe(false);
+    expect(
+      isCurrentNutritionCapability(
+        capability,
+        { ...currentCredential, jurisdictionRegion: "CA" },
+        "2026-12-02",
+      ),
+    ).toBe(false);
+    expect(
+      isCurrentNutritionCapability(
+        capability,
+        { ...currentCredential, authorizationRevision: 5 },
+        "2026-12-02",
+      ),
+    ).toBe(false);
+    expect(
+      isCurrentNutritionCapability(
+        capability,
+        { ...currentCredential, expiresOn: "2026-12-01" },
+        "2026-12-02",
+      ),
     ).toBe(false);
   });
 });

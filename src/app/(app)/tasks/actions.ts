@@ -4,13 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { syncProgress, syncProgressQuietly } from "@/lib/achievements-data";
-import { requireAccount, requireCoach } from "@/lib/auth";
+import { requireAccount, requireTrainer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
 import { idSchema, taskSchema } from "@/lib/validation";
 
 export async function createTask(_: ActionState, formData: FormData): Promise<ActionState> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
 
   const parsed = taskSchema.safeParse({
     video_id: formData.get("video_id"),
@@ -43,7 +43,7 @@ export async function createTask(_: ActionState, formData: FormData): Promise<Ac
 }
 
 export async function deleteTask(_: ActionState, formData: FormData): Promise<ActionState> {
-  await requireCoach();
+  await requireTrainer();
   const taskId = idSchema.safeParse(formData.get("task_id"));
   if (!taskId.success) return { error: "Choose a Task." };
 

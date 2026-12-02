@@ -11,6 +11,52 @@ export const CREDENTIAL_KINDS = [
 ] as const;
 export type CredentialKind = (typeof CREDENTIAL_KINDS)[number]["value"];
 
+export const PROFESSIONAL_CLASSIFICATIONS = [
+  { value: "fitness_trainer", label: "Fitness trainer" },
+  { value: "nutritionist", label: "Nutritionist" },
+  { value: "certified_nutrition_coach", label: "Certified nutrition coach" },
+  { value: "registered_dietitian", label: "Registered dietitian (RD/RDN)" },
+  {
+    value: "licensed_dietitian_nutritionist",
+    label: "Licensed dietitian/nutrition professional",
+  },
+  { value: "sports_nutrition", label: "Sports nutrition professional" },
+] as const;
+export type ProfessionalClassification =
+  (typeof PROFESSIONAL_CLASSIFICATIONS)[number]["value"];
+export const NUTRITION_CLASSIFICATIONS = PROFESSIONAL_CLASSIFICATIONS.filter(
+  (item) => item.value !== "fitness_trainer",
+);
+
+export const US_STATES = [
+  { value: "AL", label: "Alabama" }, { value: "AK", label: "Alaska" },
+  { value: "AZ", label: "Arizona" }, { value: "AR", label: "Arkansas" },
+  { value: "CA", label: "California" }, { value: "CO", label: "Colorado" },
+  { value: "CT", label: "Connecticut" }, { value: "DE", label: "Delaware" },
+  { value: "FL", label: "Florida" }, { value: "GA", label: "Georgia" },
+  { value: "HI", label: "Hawaii" }, { value: "ID", label: "Idaho" },
+  { value: "IL", label: "Illinois" }, { value: "IN", label: "Indiana" },
+  { value: "IA", label: "Iowa" }, { value: "KS", label: "Kansas" },
+  { value: "KY", label: "Kentucky" }, { value: "LA", label: "Louisiana" },
+  { value: "ME", label: "Maine" }, { value: "MD", label: "Maryland" },
+  { value: "MA", label: "Massachusetts" }, { value: "MI", label: "Michigan" },
+  { value: "MN", label: "Minnesota" }, { value: "MS", label: "Mississippi" },
+  { value: "MO", label: "Missouri" }, { value: "MT", label: "Montana" },
+  { value: "NE", label: "Nebraska" }, { value: "NV", label: "Nevada" },
+  { value: "NH", label: "New Hampshire" }, { value: "NJ", label: "New Jersey" },
+  { value: "NM", label: "New Mexico" }, { value: "NY", label: "New York" },
+  { value: "NC", label: "North Carolina" }, { value: "ND", label: "North Dakota" },
+  { value: "OH", label: "Ohio" }, { value: "OK", label: "Oklahoma" },
+  { value: "OR", label: "Oregon" }, { value: "PA", label: "Pennsylvania" },
+  { value: "RI", label: "Rhode Island" }, { value: "SC", label: "South Carolina" },
+  { value: "SD", label: "South Dakota" }, { value: "TN", label: "Tennessee" },
+  { value: "TX", label: "Texas" }, { value: "UT", label: "Utah" },
+  { value: "VT", label: "Vermont" }, { value: "VA", label: "Virginia" },
+  { value: "WA", label: "Washington" }, { value: "WV", label: "West Virginia" },
+  { value: "WI", label: "Wisconsin" }, { value: "WY", label: "Wyoming" },
+  { value: "DC", label: "District of Columbia" },
+] as const;
+
 // Suggestions only: coaches can type any legitimate organization.
 export const KNOWN_ORGANIZATIONS = [
   "NASM",
@@ -56,12 +102,72 @@ export const credentialInputSchema = z
     credentialNumber: z.string().trim().max(80).default(""),
     issuedOn: optionalDate.default(null),
     expiresOn: optionalDate.default(null),
+    professionalClassification: z.enum(
+      PROFESSIONAL_CLASSIFICATIONS.map((item) => item.value) as [
+        ProfessionalClassification,
+        ...ProfessionalClassification[],
+      ],
+    ).default("fitness_trainer"),
+    jurisdictionCountry: z.literal("US").default("US"),
+    jurisdictionRegion: z.string().trim().default(""),
   })
   .refine((c) => !c.issuedOn || !c.expiresOn || c.expiresOn >= c.issuedOn, {
     message: "The expiry date is before the issue date",
     path: ["expiresOn"],
-  });
+  })
+  .refine(
+    (c) =>
+      c.professionalClassification === "fitness_trainer" ||
+      US_STATES.some((state) => state.value === c.jurisdictionRegion),
+    { message: "Choose the US state where this qualification applies", path: ["jurisdictionRegion"] },
+  );
 export type CredentialInput = z.infer<typeof credentialInputSchema>;
+
+export type NutritionCapabilityProof = {
+  coachId: string;
+  classification: string;
+  status: string;
+  jurisdictionCountry: string | null;
+  jurisdictionRegion: string;
+  credentialId: string | null;
+  credentialRevision: number | null;
+};
+
+export type NutritionCredentialProof = {
+  id: string;
+  coachId: string;
+  professionalClassification: string;
+  jurisdictionCountry: string;
+  jurisdictionRegion: string | null;
+  authorizationRevision: number;
+  status: CredentialRowStatus;
+  expiresOn: string | null;
+};
+
+// Match the same credential, qualification and state binding used by the database capability
+// verifier. A generally verified credential is not sufficient nutrition authorization.
+export function isCurrentNutritionCapability(
+  capability: NutritionCapabilityProof,
+  credential: NutritionCredentialProof | undefined,
+  today = new Date().toISOString().slice(0, 10),
+) {
+  return Boolean(
+    capability.status === "approved" &&
+      capability.jurisdictionCountry === "US" &&
+      US_STATES.some((state) => state.value === capability.jurisdictionRegion) &&
+      capability.credentialId &&
+      capability.credentialRevision &&
+      credential &&
+      credential.id === capability.credentialId &&
+      credential.coachId === capability.coachId &&
+      credential.professionalClassification === capability.classification &&
+      credential.jurisdictionCountry === capability.jurisdictionCountry &&
+      credential.jurisdictionRegion === capability.jurisdictionRegion &&
+      credential.authorizationRevision === capability.credentialRevision &&
+      credential.status === "verified" &&
+      (!credential.expiresOn || credential.expiresOn >= today),
+  );
+}
 
 // What a credential shows as today: an expired one is never "verified".
 export function displayStatus(

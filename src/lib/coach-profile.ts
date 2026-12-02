@@ -93,6 +93,7 @@ export type CoachProfileView = {
   photoUrl: string | null;
   headline: string;
   verification: CredentialStatus;
+  nutritionEducation?: string[];
   specialties: string[];
   location: string;
   formats: ("online" | "in_person")[];

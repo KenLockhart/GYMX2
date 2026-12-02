@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SessionForm } from "@/components/calendar-parts";
 import { getT } from "@/i18n/server";
-import { requireCoach } from "@/lib/auth";
+import { requireTrainer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { CalendarSession } from "@/lib/types";
 import { saveSession } from "../../actions";
@@ -18,7 +18,7 @@ export default async function EditSessionPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const { id } = await params;
 
   const supabase = await createClient();

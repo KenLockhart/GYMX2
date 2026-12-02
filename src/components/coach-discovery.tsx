@@ -6,6 +6,7 @@ import { setPassed, setSaved } from "@/app/(app)/coaches/discovery-actions";
 import { unblockCoach } from "@/app/(app)/coaches/safety-actions";
 import { COACH_STYLE, POPULATIONS } from "@/lib/coach-options";
 import { formatPrice } from "@/lib/coach-profile";
+import { PROFESSIONAL_CLASSIFICATIONS } from "@/lib/credentials";
 import {
   activeFilterCount,
   type CoachCard,
@@ -101,6 +102,17 @@ function Facts({ card }: { card: CoachCard }) {
       </p>
       {card.specialties.length > 0 && (
         <p className="text-sm font-semibold">{card.specialties.join(" • ")}</p>
+      )}
+      {!!card.nutritionEducation?.length && (
+        <p className="w-fit rounded-full border border-accent/40 px-2.5 py-1 text-xs font-semibold text-accent">
+          <T>Approved for general nutrition education</T>
+          {": "}
+          {card.nutritionEducation
+            .map((classification) =>
+              PROFESSIONAL_CLASSIFICATIONS.find((item) => item.value === classification)?.label ?? classification,
+            )
+            .join(" · ")}
+        </p>
       )}
       <p className="text-sm text-muted">
         {[

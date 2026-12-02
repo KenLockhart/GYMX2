@@ -10,6 +10,7 @@ import {
   MATCH_CATEGORIES,
   startingMonthlyPrice,
 } from "@/lib/coach-profile";
+import { PROFESSIONAL_CLASSIFICATIONS } from "@/lib/credentials";
 import {
   Card,
   CheckList,
@@ -166,6 +167,17 @@ function Hero({
             status={profile.verification}
             sample={profile.sample}
           />
+          {profile.nutritionEducation && profile.nutritionEducation.length > 0 && (
+            <p className="inline-flex rounded-full border border-accent/40 px-3 py-1 text-xs font-semibold text-accent">
+              <T>Approved for general nutrition education</T>
+              {": "}
+              {profile.nutritionEducation
+                .map((classification) =>
+                  PROFESSIONAL_CLASSIFICATIONS.find((item) => item.value === classification)?.label ?? classification,
+                )
+                .join(" · ")}
+            </p>
+          )}
           <p className="font-semibold sm:text-lg">
             {profile.specialties.join(" • ")}
           </p>

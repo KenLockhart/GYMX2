@@ -12,16 +12,27 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 // Coach discovery, open to everyone signed in. Saving, passing and match scores are for members.
-export default async function CoachesPage() {
+export default async function CoachesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ profession?: string }>;
+}) {
   const tr = await getTr();
   const { profile } = await requireAccount();
+  const params = await searchParams;
+  const nutritionOnly = params.profession === "nutrition";
   const isMember = profile.role === "member";
-  const [cards, answers] = await Promise.all([
+  const [loadedCards, answers] = await Promise.all([
     loadDiscoveryCards({ id: profile.id, role: profile.role }).catch(
       () => null,
     ),
     isMember ? loadMyAnswers(profile.id) : Promise.resolve(null),
   ]);
+  const cards = loadedCards === null
+    ? null
+    : nutritionOnly
+      ? loadedCards.filter((card) => (card.nutritionEducation?.length ?? 0) > 0)
+      : loadedCards;
 
   return (
     <div className="space-y-6">
@@ -29,6 +40,22 @@ export default async function CoachesPage() {
         <h1 className="text-5xl">
           <T>Find your coach</T>
         </h1>
+        <nav aria-label={tr("Professional type")} className="mt-3 flex flex-wrap gap-2">
+          <Link
+            href="/coaches"
+            aria-current={!nutritionOnly ? "page" : undefined}
+            className={`rounded-full border px-3 py-1.5 text-sm ${!nutritionOnly ? "border-accent bg-accent/10 text-accent" : "border-border text-muted"}`}
+          >
+            <T>All coaches</T>
+          </Link>
+          <Link
+            href="/coaches?profession=nutrition"
+            aria-current={nutritionOnly ? "page" : undefined}
+            className={`rounded-full border px-3 py-1.5 text-sm ${nutritionOnly ? "border-accent bg-accent/10 text-accent" : "border-border text-muted"}`}
+          >
+            <T>Nutrition education</T>
+          </Link>
+        </nav>
         <p className="mt-2 max-w-xl text-muted">
           {isMember
             ? tr(

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getLocale, getT } from "@/i18n/server";
 import { syncProgress } from "@/lib/achievements-data";
-import { requireAccount } from "@/lib/auth";
+import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import { CoachDashboard } from "@/components/coach-dashboard";
 import { MemberDashboard } from "@/components/member-dashboard";
 import { PendingMemberIntakeBanner } from "@/components/pending-member-intake-banner";
@@ -14,6 +14,7 @@ import { loadMemberIntakeBanner } from "@/lib/member-intake-server";
 import { weekStart } from "@/lib/checkins";
 import { todayKey } from "@/lib/reminders";
 import { createClient } from "@/lib/supabase/server";
+import { T } from "@/i18n/t";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).dashboard.title };
@@ -25,10 +26,30 @@ export default async function DashboardPage() {
   const d = t.dashboard;
   // New members answer a few questions first (they can skip).
   if (profile.role === "member" && !profile.onboarded_at) redirect("/welcome");
-  // Visiting the dashboard also catches up on any badges earned elsewhere (messages, sales).
-  const progress = await syncProgress(profile).catch(() => null);
-
   if (profile.role === "coach") {
+    if (!(await hasTrainerCapability(profile.id))) {
+      return (
+        <div className="mx-auto max-w-3xl space-y-6">
+          <header className="space-y-2">
+            <p className="text-sm font-semibold uppercase tracking-widest text-accent">
+              {t.common.roles.coach}
+            </p>
+            <h1 className="text-5xl"><T>Professional dashboard</T></h1>
+            <p className="max-w-2xl text-muted">
+              <T>Review your nutrition education application and approved profile status. This area does not provide individual nutrition services or member health-record access.</T>
+            </p>
+          </header>
+          <div className="flex flex-wrap gap-3">
+            <Link href="/nutrition" className="btn-primary"><T>Nutrition education profile</T></Link>
+            <Link href="/profile/coach" className="btn-secondary"><T>Professional profile</T></Link>
+            <Link href="/programs" className="btn-secondary"><T>Programs</T></Link>
+            <Link href="/armory" className="btn-secondary"><T>Armory</T></Link>
+          </div>
+        </div>
+      );
+    }
+    // Visiting the dashboard also catches up on any badges earned elsewhere (messages, sales).
+    await syncProgress(profile).catch(() => null);
     const data = await loadCoachDashboardData(profile.id);
     return (
       <CoachDashboard
@@ -44,6 +65,9 @@ export default async function DashboardPage() {
       />
     );
   }
+
+  // Visiting the dashboard also catches up on any badges earned elsewhere (messages, sales).
+  const progress = await syncProgress(profile).catch(() => null);
 
   if (profile.role === "member") {
     const asOf = new Date();

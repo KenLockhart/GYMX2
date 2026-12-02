@@ -15,13 +15,15 @@ export async function setUserRole(
   const parsed = setRoleSchema.safeParse({
     user_id: formData.get("user_id"),
     role: formData.get("role"),
+    professional_classification: formData.get("professional_classification"),
   });
   if (!parsed.success) return { error: "Choose a valid role." };
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("admin_set_user_role", {
+  const { error } = await supabase.rpc("admin_set_user_role_with_classification", {
     target_user_id: parsed.data.user_id,
     new_role: parsed.data.role,
+    requested_classification: parsed.data.professional_classification,
   });
   if (error) {
     return {

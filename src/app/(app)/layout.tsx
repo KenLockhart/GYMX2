@@ -52,6 +52,22 @@ export default async function AppLayout({
   }
 
   const role = profile.role as Role;
+  const { data: nutritionCapabilityRows } = role === "coach"
+    ? await supabase
+        .from("coach_professional_capabilities")
+        .select("id")
+        .eq("coach_id", profile.id)
+        .eq("capability", "nutrition_education")
+        .limit(1)
+    : { data: [] };
+  const nutritionProfile = Boolean(nutritionCapabilityRows?.length);
+  const { data: trainerCapabilityRows } = role === "coach"
+    ? await supabase.rpc("list_trainer_profiles")
+    : { data: [] };
+  const trainerProfiles = trainerCapabilityRows as Array<{ coach_id: string }> | null;
+  const trainerProfile = Boolean(
+    trainerProfiles?.some((row) => row.coach_id === profile.id),
+  );
   const locale = await getLocale();
   const t = await getT();
   // Menu names in the person's language. Admins' menus point into the Admin Console, which stays
@@ -80,9 +96,9 @@ export default async function AppLayout({
           name={profile.display_name}
           initials={initials(profile.display_name)}
           roleLabel={t.common.roles[role] ?? t.common.roles.member}
-          primary={primaryNav(role).map(name)}
-          groups={menuGroups(role).map(group)}
-          destinations={allDestinations(role).map(name)}
+          primary={primaryNav(role, trainerProfile).map(name)}
+          groups={menuGroups(role, nutritionProfile, trainerProfile).map(group)}
+          destinations={allDestinations(role, nutritionProfile, trainerProfile).map(name)}
           messagesHref={messagesHref(role)}
           messagesLabel={
             role === "admin" ? "Review conversations" : t.nav.links["/messages"]

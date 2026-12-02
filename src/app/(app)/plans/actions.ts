@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAccount, requireAuthenticatedAccount, requireCoach } from "@/lib/auth";
+import { requireAccount, requireAuthenticatedAccount, requireTrainer } from "@/lib/auth";
 import {
   startMembershipCheckout,
   syncPlanWithStripe,
@@ -25,7 +25,7 @@ export async function saveJoinMode(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const mode = formData.get("join_mode");
   if (!isJoinMode(mode)) return { error: "Choose how members join you." };
   const supabase = await createClient();
@@ -42,7 +42,7 @@ export async function savePlan(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireTrainer();
   const parsed = planSchema.safeParse({
     id: formData.get("id") ?? "",
     name: formData.get("name") ?? "",
