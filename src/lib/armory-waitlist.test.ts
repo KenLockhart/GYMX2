@@ -52,4 +52,3 @@ describe("Armory waitlist validation", () => {
     );
   });
 });
-

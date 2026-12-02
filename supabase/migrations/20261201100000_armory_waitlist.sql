@@ -158,4 +158,3 @@ end;
 $$;
 revoke all on function public.list_armory_waitlist_requests() from public, anon, service_role;
 grant execute on function public.list_armory_waitlist_requests() to authenticated;
-

@@ -32,4 +32,3 @@ export function parseArmoryWaitlistSubmission(value: {
 }) {
   return waitlistSubmissionSchema.safeParse(value);
 }
-

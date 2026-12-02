@@ -107,4 +107,3 @@ describe("submitArmoryWaitlist", () => {
     expect(result.message).toBeUndefined();
   });
 });
-

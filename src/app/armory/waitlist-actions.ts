@@ -78,4 +78,3 @@ export async function submitArmoryWaitlist(
     return { error: "Waitlist sign-up is temporarily unavailable. Please try again later." };
   }
 }
-

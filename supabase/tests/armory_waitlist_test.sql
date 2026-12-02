@@ -37,15 +37,15 @@ select ok(
 
 set local role anon;
 select throws_ok(
-  $$select * from private.armory_waitlist_requests$$,
-  '42501', null, 'anonymous visitors cannot read waitlist contacts'
+  $$select * from private.armory_waitlist_requests$$::text,
+  '42501'::character(5), null::text, 'anonymous visitors cannot read waitlist contacts'::text
 );
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e1000000-0000-4000-8000-000000000002","role":"authenticated"}';
 select throws_ok(
-  $$select * from private.armory_waitlist_requests$$,
-  '42501', null, 'signed-in members cannot read waitlist contacts'
+  $$select * from private.armory_waitlist_requests$$::text,
+  '42501'::character(5), null::text, 'signed-in members cannot read waitlist contacts'::text
 );
 reset role;
 
@@ -167,8 +167,8 @@ where id = 'c40fc99b-48b9-4cce-8541-4cc253195a7b';
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e1000000-0000-4000-8000-000000000002","role":"authenticated"}';
 select throws_ok(
-  $$select count(*) from public.list_armory_waitlist_requests()$$,
-  '42501', null, 'a member cannot impersonate an admin to read the roster'
+  $$select count(*) from public.list_armory_waitlist_requests()$$::text,
+  '42501'::character(5), null::text, 'a member cannot impersonate an admin to read the roster'::text
 );
 set local request.jwt.claims = '{"sub":"e1000000-0000-4000-8000-000000000001","role":"authenticated"}';
 select is(
@@ -180,4 +180,3 @@ reset role;
 
 select * from finish();
 rollback;
-

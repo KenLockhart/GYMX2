@@ -29,4 +29,3 @@ describe("ArmoryWaitlistForm", () => {
     expect(html).not.toContain('name="phone"');
   });
 });
-
