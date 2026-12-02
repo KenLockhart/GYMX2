@@ -14,6 +14,7 @@ export const nav = {
     "/coaches": "Coaches",
     "/profile": "Profile and settings",
     "/notifications": "Notifications",
+    "/nutrition-studio": "Food library and recipes",
     "/membership": "Platform membership",
     "/armory/purchases": "Purchases",
     "/affiliate": "Affiliate program",

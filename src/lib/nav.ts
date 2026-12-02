@@ -96,6 +96,7 @@ export function menuGroups(
     items: [
       item("/profile", "Profile and settings", "profile"),
       item("/notifications", "Notifications", "notifications"),
+      item("/nutrition-studio", "Food library and recipes", "library"),
       item("/membership", "Platform membership", "memberships"),
       ...(role === "admin"
         ? []

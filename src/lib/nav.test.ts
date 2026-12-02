@@ -55,6 +55,11 @@ describe("menus", () => {
     expect(has("member", "/library/daily-content")).toBe(false);
     expect(has("moderator", "/library/daily-content")).toBe(false);
   });
+  it("provides the private food and recipe workspace to every signed-in role", () => {
+    for (const role of roles) {
+      expect(allDestinations(role).some((entry) => entry.href === "/nutrition-studio"), role).toBe(true);
+    }
+  });
   it("adds Nutrition profile only for a coach with an application", () => {
     for (const role of roles) {
       const hasNutrition = allDestinations(role, true).some(
