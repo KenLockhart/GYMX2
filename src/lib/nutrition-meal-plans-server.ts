@@ -2,6 +2,7 @@ import "server-only";
 import { notFound } from "next/navigation";
 import {
   collectCompleteNutritionPages,
+  collectCompleteNutritionPagesForIdChunks,
   MEAL_PLAN_MAX_MEALS,
   readStableNutritionSnapshot,
   requireStablePlanRevision,
@@ -149,13 +150,15 @@ export async function loadOwnNutritionMealPlan(planId: string, ownerId: string) 
     const mealIds = meals.map((meal) => meal.id);
     let ingredients: NutritionPlanMealIngredient[] = [];
     if (mealIds.length) {
-      // A plan is capped at 1,000 meals, while each saved recipe is capped at 100 facts.
-      ingredients = await allRows<NutritionPlanMealIngredient>((from, to) =>
-        supabase.from("nutrition_plan_meal_ingredients")
+      ingredients = await collectCompleteNutritionPagesForIdChunks(
+        mealIds,
+        (mealIdChunk, from, to) => supabase.from("nutrition_plan_meal_ingredients")
           .select("id, meal_id, owner_id, source_ingredient_id, source_food_id, amount, amount_unit, food_name_snapshot, food_brand_snapshot, food_facts_snapshot", { count: "exact" })
-          .eq("owner_id", ownerId).in("meal_id", mealIds)
+          .eq("owner_id", ownerId).in("meal_id", [...mealIdChunk])
           .order("meal_id").order("food_name_snapshot").order("id").range(from, to),
-      MEAL_PLAN_MAX_MEALS * 100);
+        (row) => row.id,
+        MEAL_PLAN_MAX_MEALS * 100,
+      );
     }
     return { days, meals, recipes, ingredients };
   }, async () => {

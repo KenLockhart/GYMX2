@@ -100,6 +100,53 @@ export async function collectCompleteNutritionPages<T>(
   throw new Error("This private nutrition view exceeds its complete pagination limit.");
 }
 
+export async function collectCompleteNutritionPagesForIdChunks<T>(
+  parentIds: readonly string[],
+  fetchPage: (parentIds: readonly string[], from: number, to: number) => PromiseLike<NutritionPageResponse<T>>,
+  identity: (row: T) => string,
+  maximumRows = 100_000,
+  chunkSize = 100,
+  pageSize = 1000,
+): Promise<T[]> {
+  if (!Number.isInteger(chunkSize) || chunkSize < 1 ||
+      !Number.isInteger(maximumRows) || maximumRows < 0 ||
+      !Number.isInteger(pageSize) || pageSize < 1) {
+    throw new Error("Invalid private nutrition pagination limits.");
+  }
+  const parentIdsSeen = new Set<string>();
+  for (const parentId of parentIds) {
+    if (!parentId || parentIdsSeen.has(parentId)) {
+      throw new Error("Private nutrition data changed while it was loading. Reload and try again.");
+    }
+    parentIdsSeen.add(parentId);
+  }
+  const chunks: string[][] = [];
+  for (let index = 0; index < parentIds.length; index += chunkSize) {
+    chunks.push(parentIds.slice(index, index + chunkSize));
+  }
+  const rowsByChunk = await Promise.all(chunks.map((chunk) =>
+    collectCompleteNutritionPages(
+      (from, to) => fetchPage(chunk, from, to),
+      identity,
+      maximumRows,
+      pageSize,
+    ),
+  ));
+  const rows = rowsByChunk.flat();
+  const identities = new Set<string>();
+  for (const row of rows) {
+    const key = identity(row);
+    if (!key || identities.has(key)) {
+      throw new Error("Private nutrition data changed while it was loading. Reload and try again.");
+    }
+    identities.add(key);
+  }
+  if (rows.length > maximumRows) {
+    throw new Error("This private nutrition view exceeds its complete pagination limit.");
+  }
+  return rows;
+}
+
 export function requireStablePlanRevision(before: number, after: number): void {
   if (!Number.isInteger(before) || !Number.isInteger(after) || before !== after) {
     throw new Error("Private nutrition plan changed while it was loading. Reload and try again.");

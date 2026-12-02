@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   consolidateGroceryIngredients,
   collectCompleteNutritionPages,
+  collectCompleteNutritionPagesForIdChunks,
   formatPlanQuantity,
   mealPlanPresetDays,
   readStableNutritionSnapshot,
@@ -104,6 +105,59 @@ describe("private nutrition meal plan grocery math", () => {
     expect(new Set(loaded.map((row) => row.id)).size).toBe(1001);
     expect(loaded[0].name).toBe("Same saved recipe title");
     expect(loaded[1000].id).toBe("row-1000");
+  });
+
+  it("loads more than 1,000 ingredients through bounded parent-ID filters and the revision fence", async () => {
+    const mealIds = Array.from({ length: 1200 }, (_, index) => `meal-${String(index).padStart(4, "0")}`);
+    const filters = new Map<string, number>();
+    let pageCalls = 0;
+    const loaded = await readStableNutritionSnapshot(
+      7,
+      () => collectCompleteNutritionPagesForIdChunks(
+        mealIds,
+        async (chunk, from, to) => {
+          pageCalls += 1;
+          filters.set(chunk.join(","), chunk.length);
+          const rows = chunk.flatMap((mealId) => [
+            { id: `${mealId}-ingredient-1`, mealId, name: "Same food" },
+            { id: `${mealId}-ingredient-2`, mealId, name: "Same food" },
+          ]);
+          return { data: rows.slice(from, to + 1), count: rows.length, error: null };
+        },
+        (row) => row.id,
+        3000,
+        100,
+        100,
+      ),
+      async () => 7,
+    );
+
+    expect(loaded).toHaveLength(2400);
+    expect(new Set(loaded.map((row) => row.id)).size).toBe(2400);
+    expect([...filters.values()]).toHaveLength(12);
+    expect([...filters.values()].every((size) => size <= 100)).toBe(true);
+    expect(pageCalls).toBe(24);
+  });
+
+  it("propagates an ingredient chunk failure and rejects duplicate identities across chunks", async () => {
+    const mealIds = Array.from({ length: 201 }, (_, index) => `meal-${index}`);
+    await expect(collectCompleteNutritionPagesForIdChunks(
+      mealIds,
+      async (chunk) => chunk[0] === "meal-200"
+        ? { data: null, count: null, error: new Error("synthetic transport failure") }
+        : { data: chunk.map((mealId) => ({ id: mealId, mealId })), count: chunk.length, error: null },
+      (row) => row.id,
+      300,
+      100,
+    )).rejects.toThrow(/Unable to load the complete private nutrition view/);
+
+    await expect(collectCompleteNutritionPagesForIdChunks(
+      ["meal-a", "meal-b"],
+      async () => ({ data: [{ id: "duplicate-ingredient" }], count: 1, error: null }),
+      (row) => row.id,
+      10,
+      1,
+    )).rejects.toThrow(/changed while it was loading/);
   });
 
   it("rejects duplicate, partial, or changing-count pages instead of presenting partial results", async () => {
