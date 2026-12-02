@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import { requireTrainer } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { readLinkedMemberTrackingPreferences } from "@/lib/profile-read-server";
 import type { Memo } from "@/lib/types";
 import { BadgeRow } from "@/components/game-parts";
 import { loadBadges } from "@/lib/achievements-data";
@@ -66,43 +67,55 @@ export default async function MemberPage({
   if (!member) notFound();
   const badges = (await loadBadges([id])).get(id) ?? [];
 
-  // Tracking shows only if the member chose to share it; row security enforces the same.
+  // The scoped RPC is the only source for private tracking preferences on this page.
+  // If it fails, hide all tracking data and distinguish the error from a legitimate opt-out.
   const week = lastDays(7);
-  const [
-    { data: sharing },
-    { data: habitData },
-    { data: habitLogData },
-    { data: bodyData },
-    { data: foodData },
-  ] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("share_tracking, protein_target_g, calorie_target")
-      .eq("id", id)
-      .maybeSingle(),
-    supabase
-      .from("habits")
-      .select("id, pillar")
-      .eq("user_id", id)
-      .eq("active", true),
-    supabase
-      .from("habit_logs")
-      .select("habit_id, day")
-      .eq("user_id", id)
-      .gte("day", week[0]),
-    supabase
-      .from("body_logs")
-      .select("day, weight_lb")
-      .eq("user_id", id)
-      .gte("day", lastDays(90)[0])
-      .order("day"),
-    supabase
-      .from("nutrition_logs")
-      .select("day, protein_g, calories, water_glasses")
-      .eq("user_id", id)
-      .gte("day", week[0]),
-  ]);
-  const shares = Boolean(sharing?.share_tracking);
+  let sharing: Awaited<ReturnType<typeof readLinkedMemberTrackingPreferences>> = null;
+  let trackingPreferenceError = false;
+  try {
+    sharing = await readLinkedMemberTrackingPreferences(supabase, id);
+  } catch {
+    trackingPreferenceError = true;
+  }
+  const shares = sharing?.share_tracking === true;
+  let habitData: { id: string; pillar: Pillar }[] = [];
+  let habitLogData: { habit_id: string; day: string }[] = [];
+  let bodyData: { day: string; weight_lb: string | null }[] = [];
+  let foodData: {
+    day: string;
+    protein_g: number | null;
+    calories: number | null;
+    water_glasses: number | null;
+  }[] = [];
+  if (shares && !trackingPreferenceError) {
+    const [habits, habitLogs, bodyLogs, nutritionLogs] = await Promise.all([
+      supabase
+        .from("habits")
+        .select("id, pillar")
+        .eq("user_id", id)
+        .eq("active", true),
+      supabase
+        .from("habit_logs")
+        .select("habit_id, day")
+        .eq("user_id", id)
+        .gte("day", week[0]),
+      supabase
+        .from("body_logs")
+        .select("day, weight_lb")
+        .eq("user_id", id)
+        .gte("day", lastDays(90)[0])
+        .order("day"),
+      supabase
+        .from("nutrition_logs")
+        .select("day, protein_g, calories, water_glasses")
+        .eq("user_id", id)
+        .gte("day", week[0]),
+    ]);
+    habitData = (habits.data ?? []) as typeof habitData;
+    habitLogData = (habitLogs.data ?? []) as typeof habitLogData;
+    bodyData = (bodyLogs.data ?? []) as typeof bodyData;
+    foodData = (nutritionLogs.data ?? []) as typeof foodData;
+  }
   const photos = shares ? await loadProgressPhotos(id, 24) : [];
   const pillarWeek = pillarSummary(
     (habitData ?? []) as { id: string; pillar: Pillar }[],
@@ -258,7 +271,11 @@ export default async function MemberPage({
         <h2 className="text-2xl">
           <T>Tracking</T>
         </h2>
-        {!shares ? (
+        {trackingPreferenceError ? (
+          <p role="alert" className="rounded-lg border border-border bg-surface p-4 text-danger">
+            We couldn&apos;t check tracking access, so tracking details are hidden. Please refresh.
+          </p>
+        ) : !shares ? (
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">
             <T vars={{ name: member.display_name }}>
               {

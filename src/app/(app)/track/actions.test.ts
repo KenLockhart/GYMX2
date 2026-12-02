@@ -6,6 +6,7 @@ const PHOTO_ID = "e0000000-0000-4000-8000-000000000003";
 
 const mocks = vi.hoisted(() => ({
   role: "member",
+  accountError: null as Error | null,
   from: vi.fn(),
   createSignedUploadUrl: vi.fn(),
   removeStorage: vi.fn(),
@@ -26,9 +27,12 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({
-  requireAccount: async () => ({
-    profile: { id: "e0000000-0000-4000-8000-000000000001", role: mocks.role },
-  }),
+  requireAccount: async () => {
+    if (mocks.accountError) throw mocks.accountError;
+    return {
+      profile: { id: "e0000000-0000-4000-8000-000000000001", role: mocks.role },
+    };
+  },
 }));
 vi.mock("@/lib/achievements-data", () => ({
   syncProgressQuietly: mocks.syncProgressQuietly,
@@ -52,6 +56,7 @@ import {
   prepareProgressPhoto,
   saveBodyLog,
   saveNutritionLog,
+  saveTrackingSettings,
   saveProgressPhoto,
   setHabitDone,
 } from "./actions";
@@ -71,6 +76,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-11T20:00:00.000Z"));
   mocks.role = "member";
+  mocks.accountError = null;
 
   const query = {
     select: vi.fn(),
@@ -159,6 +165,17 @@ describe("member tracking write actions", () => {
     expect(mocks.removeStorage).not.toHaveBeenCalled();
   });
 
+  it("does not save default tracking settings when the owner preference read fails", async () => {
+    mocks.accountError = new Error("Tracking preferences were not available.");
+
+    await expect(
+      saveTrackingSettings(
+        {},
+        form({ protein_target_g: "", calorie_target: "", share_tracking: "" }),
+      ),
+    ).rejects.toThrow("Tracking preferences were not available.");
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
   it("allows member writes dated today", async () => {
     await expect(setHabitDone(HABIT_ID, today, true)).resolves.toEqual({});
     await expect(

@@ -1,5 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import type { Profile } from "@/lib/types";
+import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
 
 // Everything GYMX2 keeps about one person, read with their own permissions and always filtered
 // to their own rows (admins can read more, so nothing relies on row security alone).
@@ -17,12 +19,7 @@ const SECTIONS: {
     columns: "coach:profiles!coach_id(display_name), created_at",
     owner: "member_id",
   },
-  {
-    name: "members",
-    table: "coach_members",
-    columns: "member:profiles!member_id(display_name), created_at",
-    owner: "coach_id",
-  },
+
   {
     name: "memos",
     table: "memos",
@@ -362,15 +359,48 @@ const SECTIONS: {
   },
 ];
 
-export async function buildDataExport(user: { id: string; email: string }) {
+export function accountExportRecord(email: string, profile: Profile) {
+  return {
+    email,
+    display_name: profile.display_name,
+    role: profile.role,
+    bio: profile.bio,
+    instagram_url: profile.instagram_url,
+    tiktok_url: profile.tiktok_url,
+    youtube_url: profile.youtube_url,
+    x_url: profile.x_url,
+    website_url: profile.website_url,
+    email_updates: profile.email_updates,
+    share_tracking: profile.share_tracking,
+    protein_target_g: profile.protein_target_g,
+    calorie_target: profile.calorie_target,
+    created_at: profile.created_at,
+  };
+}
+
+export function mapOwnedCoachLinks(
+  rows: {
+    member_id: string;
+    created_at: string;
+    member: { display_name: string } | null;
+  }[],
+  linkedNames: ReadonlyMap<string, string>,
+) {
+  return rows.map((row) => ({
+    member_id: row.member_id,
+    display_name:
+      (typeof row.member?.display_name === "string" && row.member.display_name) ||
+      linkedNames.get(row.member_id) ||
+      null,
+    created_at: row.created_at,
+  }));
+}
+
+export async function buildDataExport(
+  user: { id: string; email: string },
+  profile: Profile,
+) {
   const supabase = await createClient();
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select(
-      "display_name, role, bio, instagram_url, tiktok_url, youtube_url, x_url, website_url, email_updates, share_tracking, protein_target_g, calorie_target, created_at",
-    )
-    .eq("id", user.id)
-    .maybeSingle();
 
   const results = await Promise.all(
     SECTIONS.map(async (section) => {
@@ -394,11 +424,33 @@ export async function buildDataExport(user: { id: string; email: string }) {
     results.filter(([, rows]) => Array.isArray(rows) && rows.length > 0),
   );
 
+  const [{ data: links, error: linksError }, identities] = await Promise.all([
+    supabase
+      .from("coach_members")
+      .select("member_id, created_at, member:profiles!member_id(display_name)")
+      .eq("coach_id", user.id)
+      .limit(20000),
+    profile.role === "coach"
+      ? listLinkedMemberIdentities(supabase).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  if (linksError) throw new Error("Could not export coach connections.");
+  const names = new Map(identities.map((person) => [person.id, person.display_name]));
+  const memberLinks = mapOwnedCoachLinks(
+    (links ?? []) as unknown as {
+      member_id: string;
+      created_at: string;
+      member: { display_name: string } | null;
+    }[],
+    names,
+  );
+  if (memberLinks.length > 0) sections.members = memberLinks;
+
   return {
     exported_at: new Date().toISOString(),
     about:
       "Your GYMX2 data. Amounts are in cents. Your conversations are shared with the other person, so they keep their copy if you delete your account. Photos and uploaded files are listed but not included.",
-    account: { email: user.email, ...profile },
+    account: accountExportRecord(user.email, profile),
     ...sections,
   };
 }
