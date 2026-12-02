@@ -169,7 +169,10 @@ export default async function NutritionStudioPage({
         <h1 className="text-4xl sm:text-5xl"><T>My food and recipes</T></h1>
         <p className="max-w-3xl text-muted"><T>A private workspace for your own label-based foods and recipes. Nothing here is shared with linked professionals or members.</T></p>
         <p className="max-w-3xl rounded-xl border border-border p-3 text-sm text-muted"><T>Nutrition values are estimates from user-entered labels. Unknown values remain unknown. Dietary labels and allergen statements are user-entered information, not verified facts or health advice.</T></p>
-        <Link href="/nutrition-studio/calculator" className="btn-secondary inline-flex px-4 py-2"><T>Open the optional energy calculator</T></Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/nutrition-studio/calculator" className="btn-secondary inline-flex px-4 py-2"><T>Open the optional energy calculator</T></Link>
+          <Link href="/nutrition-meal-plans" className="btn-primary inline-flex px-4 py-2">Build a private meal plan</Link>
+        </div>
       </header>
 
       {(foodError || recipeError) && <p role="alert" className="rounded-xl border border-danger p-4 text-sm text-danger"><T>Unable to load your private nutrition workspace.</T></p>}
