@@ -130,7 +130,6 @@ export function menuGroups(role: Role): NavGroup[] {
         title: "More",
         items: [
           item("/memos", "Memos", "memos"),
-          item("/track", "Track", "track"),
           item("/progress", "Progress", "progress"),
         ],
       },

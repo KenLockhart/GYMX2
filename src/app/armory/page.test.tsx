@@ -143,4 +143,24 @@ describe("Armory Printful sale-link cards", () => {
     expect(html).toContain("Coming soon · Not for sale");
     expect(html).not.toContain("Join the Waitlist");
   });
+
+  it("labels coach authoring as adding an e-book while preserving the admin label", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({
+      profile: { id: "coach-id", role: "coach" },
+    });
+    const coachHtml = renderToStaticMarkup(
+      await PublicArmoryPage({ searchParams: Promise.resolve({}) }),
+    );
+    expect(coachHtml).toContain("Add an E-Book");
+    expect(coachHtml).not.toContain("Add an item");
+
+    mocks.getCurrentAccount.mockResolvedValue({
+      profile: { id: "admin-id", role: "admin" },
+    });
+    const adminHtml = renderToStaticMarkup(
+      await PublicArmoryPage({ searchParams: Promise.resolve({}) }),
+    );
+    expect(adminHtml).toContain("Add an item");
+    expect(adminHtml).not.toContain("Add an E-Book");
+  });
 });

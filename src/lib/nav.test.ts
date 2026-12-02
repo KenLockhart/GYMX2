@@ -55,6 +55,14 @@ describe("menus", () => {
     expect(has("member", "/library/daily-content")).toBe(false);
     expect(has("moderator", "/library/daily-content")).toBe(false);
   });
+  it("keeps Track for members but removes the coach's personal Track link", () => {
+    const has = (role: Role, href: string) =>
+      allDestinations(role).some((i) => i.href === href);
+    expect(has("coach", "/track")).toBe(false);
+    expect(has("coach", "/progress")).toBe(true);
+    expect(has("member", "/track")).toBe(true);
+    expect(has("member", "/progress")).toBe(true);
+  });
   it("puts every admin page in the sidebar once", () => {
     const hrefs = [
       ADMIN_NAV.overview,

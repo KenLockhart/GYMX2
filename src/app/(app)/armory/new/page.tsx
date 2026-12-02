@@ -22,7 +22,7 @@ export default async function NewArmoryItemPage() {
         <T>Back to the Armory</T>
       </Link>
       <h1 className="text-5xl">
-        <T>Add to the Armory</T>
+        {profile.role === "coach" ? <T>Add an E-Book</T> : <T>Add to the Armory</T>}
       </h1>
       {profile.role === "admin" && (
         <p className="max-w-xl text-sm text-muted">
@@ -30,11 +30,12 @@ export default async function NewArmoryItemPage() {
         </p>
       )}
       <ArmoryForm
-        submitLabel={tr("Add item")}
+        submitLabel={profile.role === "coach" ? tr("Add an E-Book") : tr("Add item")}
         payouts={payouts}
+        coachMode={profile.role === "coach"}
         initial={{
           id: "",
-          kind: profile.role === "admin" ? "preview" : "link",
+          kind: profile.role === "admin" ? "preview" : "paid",
           category: profile.role === "admin" ? "gear" : "ebook",
           required_membership_tier: "everyone",
           title: "",

@@ -11,10 +11,10 @@ export default function RefundsPage() {
       <p className="updated">Last updated {LEGAL_UPDATED}</p>
 
       <p>
-        Items in the Armory are sold by the coach who listed them, or by GYMX2
-        for its own items. This policy applies to everything bought on
-        gymx2.com. Items that link to another shop follow that shop&rsquo;s
-        policy.
+        E-books in the Armory may be sold by a coach or by GYMX2. Physical
+        goods and other Armory products are sold by GYMX2. This policy applies
+        to everything bought on gymx2.com. Items that link to another shop
+        follow that shop&rsquo;s policy.
       </p>
 
       <h2>Digital files (ebooks, programs and other downloads)</h2>

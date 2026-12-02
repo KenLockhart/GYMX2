@@ -200,13 +200,13 @@ export default function TermsPage() {
           and that shop, under its terms.
         </li>
         <li>
-          Items you buy on GYMX2 (digital files and gear) are sold by the coach
-          who listed them, or by GYMX2 for its own items. Payments are processed
-          by Stripe. GYMX2 never sees or stores your full card number.
+          Coach e-books and GYMX2&rsquo;s own Armory items are sold on GYMX2.
+          Payments are processed by Stripe. GYMX2 never sees or stores your
+          full card number.
         </li>
         <li>
-          Prices are in US dollars. Gear ships to US addresses only for now, for
-          the shipping fee shown.
+          Prices are in US dollars. Physical goods ship to US addresses only
+          for now, for the shipping fee shown.
         </li>
         <li>
           Digital files are for your personal use. You may download them as
@@ -220,6 +220,10 @@ export default function TermsPage() {
 
       <h2>8. Selling in the Armory (coaches)</h2>
       <ul>
+        <li>
+          Coaches may sell e-books in the Armory. GYMX2 lists its own physical
+          gear, accessories and other products.
+        </li>
         <li>
           To sell, you set up a payout account with Stripe. Payment processing
           services for coaches on GYMX2 are provided by Stripe and are subject
@@ -241,13 +245,13 @@ export default function TermsPage() {
         <li>
           GYMX2 keeps a platform fee of {PLATFORM_FEE_PERCENT}% of each
           item&rsquo;s price. Stripe&rsquo;s card processing fees also come out
-          of your share. Shipping fees you charge go to you.
+          of your share.
         </li>
         <li>
-          You are the seller. You are responsible for your listings being
-          accurate and lawful, for shipping gear promptly to the address given,
-          for handling returns under our Refund and Return Policy, and for any
-          taxes on your sales.
+          You are the seller. You are responsible for your e-book listings
+          being accurate and lawful, having the rights to the files you sell,
+          handling refunds under our Refund and Return Policy, and any taxes on
+          your sales.
         </li>
         <li>
           If a buyer is refunded or disputes a charge with their bank, the
