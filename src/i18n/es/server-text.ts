@@ -3,6 +3,10 @@ import { options } from "./options";
 // Spanish for messages the server sends back in English (form errors and confirmations). Exact
 // matches first, then patterns for messages with names or numbers in them.
 export const esServerText: Record<string, string> = {
+  "That code didn't work or may have expired. Check the latest email, or request a new code.":
+    "Ese código no funcionó o pudo haber vencido. Revisa el correo más reciente o pide otro código.",
+  "If an account is waiting for email verification at that address, a new code is on its way.":
+    "Si hay una cuenta pendiente de verificar con ese correo, enviaremos un código nuevo.",
   // Coach tools
   "Admins run the program, so they can't join it.":
     "Los administradores dirigen el programa, así que no pueden unirse.",

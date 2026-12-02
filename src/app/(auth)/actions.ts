@@ -22,6 +22,12 @@ function text(formData: FormData, name: string) {
   return typeof value === "string" ? value : "";
 }
 
+export type SignupActionState = ActionState & {
+  verification?: { email: string; next: string; resendAfter: number };
+};
+
+type SignupResendActionState = ActionState & { cooldownUntil?: number };
+
 export async function signIn(
   _: ActionState,
   formData: FormData,
@@ -58,7 +64,7 @@ export async function signIn(
 export async function signUp(
   _: ActionState,
   formData: FormData,
-): Promise<ActionState> {
+): Promise<SignupActionState> {
   const parsed = signUpSchema.safeParse({
     display_name: text(formData, "display_name"),
     email: text(formData, "email"),
@@ -99,8 +105,60 @@ export async function signUp(
     }
   }
 
-  if (data.session) redirect("/dashboard");
-  return { message: "Check your email for a link to confirm your account." };
+  const next = safeRedirectPath(text(formData, "next"));
+  if (data.session && data.user?.email_confirmed_at) redirect(next);
+  return { verification: { email, next, resendAfter: Date.now() + 60_000 } };
+}
+
+const signupVerificationError =
+  "That code didn't work or may have expired. Check the latest email, or request a new code.";
+
+export async function verifySignupEmail(
+  _: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const emailResult = emailSchema.safeParse({ email: text(formData, "email") });
+  const token = text(formData, "token").replace(/ /g, "");
+  if (!emailResult.success || !/^\d{6,10}$/.test(token)) {
+    return { error: signupVerificationError };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: emailResult.data.email,
+    token,
+    type: "email",
+  });
+  if (error || !data.session) return { error: signupVerificationError };
+
+  redirect(safeRedirectPath(text(formData, "next")));
+}
+
+const resendSignupMessage =
+  "If an account is waiting for email verification at that address, a new code is on its way.";
+
+export async function resendSignupCode(
+  _: ActionState,
+  formData: FormData,
+): Promise<SignupResendActionState> {
+  const emailResult = emailSchema.safeParse({ email: text(formData, "email") });
+  if (!emailResult.success)
+    return { message: resendSignupMessage, cooldownUntil: Date.now() + 60_000 };
+
+  const next = safeRedirectPath(text(formData, "next"));
+  try {
+    const supabase = await createClient();
+    await supabase.auth.resend({
+      type: "signup",
+      email: emailResult.data.email,
+      options: {
+        emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(next)}`,
+      },
+    });
+  } catch {
+    // Keep the same neutral response and let Supabase enforce its resend limits.
+  }
+  return { message: resendSignupMessage, cooldownUntil: Date.now() + 60_000 };
 }
 
 export async function signOut() {

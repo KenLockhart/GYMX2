@@ -13,9 +13,9 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; verify?: string }>;
 }) {
-  const { next } = await searchParams;
+  const { next, verify } = await searchParams;
   // Came from a coach's public page? Go back to that coach after signing up.
   const destination = next ? safeRedirectPath(next) : undefined;
   if (await getCurrentAccount()) redirect(destination ?? "/dashboard");
@@ -24,7 +24,11 @@ export default async function SignupPage({
   return (
     <>
       <h1 className="mb-6 text-4xl">{t.auth.signup.title}</h1>
-      <SignupForm next={destination} />
+      <SignupForm
+        key={verify === "1" ? "verify" : "details"}
+        next={destination}
+        startWithVerification={verify === "1"}
+      />
       <p className="mt-6 text-sm text-muted">
         {t.auth.signup.haveAccount}{" "}
         <Link href="/login" className="text-link">
