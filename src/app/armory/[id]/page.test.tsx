@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   getCurrentAccount: vi.fn(),
   rpc: vi.fn(),
-  maybeSingle: vi.fn(),
+  publicMaybeSingle: vi.fn(),
+  privateMaybeSingle: vi.fn(),
 }));
 
 vi.mock("next/link", () => ({
@@ -17,6 +18,10 @@ vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("notFound"
 vi.mock("@/components/armory-public-header", () => ({ ArmoryPublicHeader: () => createElement("header", null, "Armory") }));
 vi.mock("@/components/buy-panel", () => ({ BuyPanel: () => createElement("form") }));
 vi.mock("@/components/guest-buy-panel", () => ({ GuestBuyPanel: () => createElement("form") }));
+vi.mock("@/components/armory-waitlist-form", () => ({
+  ArmoryWaitlistForm: ({ itemId, initiallyOpen }: { itemId: string; initiallyOpen: boolean }) =>
+    createElement("div", { "data-item-id": itemId, "data-open": String(initiallyOpen) }, "Join the Waitlist form"),
+}));
 vi.mock("@/components/form-parts", () => ({ ActionForm: () => createElement("form"), FormStatus: () => null, SubmitButton: () => null }));
 vi.mock("@/app/(app)/armory/actions", () => ({ removeArmoryItem: vi.fn() }));
 vi.mock("@/lib/purchases", () => ({ confirmCheckoutSession: vi.fn() }));
@@ -32,6 +37,7 @@ import ArmoryItemPage from "./page";
 
 const ITEM_ID = "11111111-1111-4111-8111-111111111111";
 const PRODUCT_ID = "22222222-2222-4222-8222-222222222222";
+const SHORTS_ID = "c40fc99b-48b9-4cce-8541-4cc253195a7b";
 
 const item = {
   id: ITEM_ID,
@@ -61,10 +67,15 @@ describe("Armory Printful sale-link detail", () => {
     vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "true");
     vi.stubEnv("PRINTFUL_APPAREL_FULFILLMENT_ENABLED", "true");
     mocks.getCurrentAccount.mockResolvedValue(null);
-    mocks.maybeSingle.mockResolvedValue({ data: item, error: null });
+    mocks.publicMaybeSingle.mockResolvedValue({ data: item, error: null });
+    mocks.privateMaybeSingle.mockResolvedValue({ data: item, error: null });
     mocks.rpc.mockResolvedValue({ data: [{ item_id: ITEM_ID, product_id: PRODUCT_ID }], error: null });
     mocks.createClient.mockResolvedValue({
-      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.maybeSingle }) }) }),
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: table === "armory_items" ? mocks.privateMaybeSingle : mocks.publicMaybeSingle }),
+        }),
+      }),
       rpc: mocks.rpc,
     });
   });
@@ -102,5 +113,37 @@ describe("Armory Printful sale-link detail", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(html).toContain("Coming soon · Not for sale");
     expect(html).not.toContain("Choose options");
+  });
+
+  it("opens the waitlist form from the public legacy item card", async () => {
+    const shorts = { ...item, id: SHORTS_ID, title: "Gym Shorts" };
+    mocks.publicMaybeSingle.mockResolvedValue({ data: shorts, error: null });
+    vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "false");
+
+    const html = renderToStaticMarkup(await ArmoryItemPage({
+      params: Promise.resolve({ id: SHORTS_ID }),
+      searchParams: Promise.resolve({ waitlist: "1" }),
+    }));
+
+    expect(html).toContain(`data-item-id="${SHORTS_ID}"`);
+    expect(html).toContain('data-open="true"');
+    expect(html).toContain("Join the Waitlist form");
+    expect(html).not.toContain("Coming soon · Not for sale");
+  });
+
+  it("requires the current public projection before showing waitlist to a signed-in owner", async () => {
+    const shorts = { ...item, id: SHORTS_ID, title: "Gym Shorts", coach: { id: "33333333-3333-4333-8333-333333333333", display_name: "GYMX2", role: "admin" } };
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: shorts.coach_id, role: "admin" } });
+    mocks.privateMaybeSingle.mockResolvedValue({ data: shorts, error: null });
+    mocks.publicMaybeSingle.mockResolvedValue({ data: null, error: null });
+    vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "false");
+
+    const html = renderToStaticMarkup(await ArmoryItemPage({
+      params: Promise.resolve({ id: SHORTS_ID }),
+      searchParams: Promise.resolve({ waitlist: "1" }),
+    }));
+
+    expect(html).not.toContain("Join the Waitlist form");
+    expect(html).toContain("Coming soon · Not for sale");
   });
 });

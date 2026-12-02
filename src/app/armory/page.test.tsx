@@ -7,6 +7,9 @@ const mocks = vi.hoisted(() => ({
   getCurrentAccount: vi.fn(),
   rpc: vi.fn(),
   catalogQuery: vi.fn(),
+  catalogRows: [] as unknown[],
+  publicProjectionRows: [] as unknown[],
+  fromCall: 0,
 }));
 
 vi.mock("next/link", () => ({
@@ -32,6 +35,7 @@ function queryResult(data: unknown) {
     order: vi.fn(() => query),
     limit: vi.fn(() => query),
     eq: vi.fn(() => query),
+    in: vi.fn(() => query),
     then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data, error: null }).then(resolve),
   };
   return query;
@@ -42,10 +46,8 @@ describe("Armory Printful sale-link cards", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "true");
-    vi.stubEnv("PRINTFUL_APPAREL_FULFILLMENT_ENABLED", "true");
-    mocks.getCurrentAccount.mockResolvedValue(null);
-    mocks.catalogQuery.mockReturnValue(queryResult([{
+    mocks.fromCall = 0;
+    mocks.catalogRows = [{
       id: ITEM_ID,
       coach_id: "33333333-3333-4333-8333-333333333333",
       seller_label: "GYMX2",
@@ -63,7 +65,15 @@ describe("Armory Printful sale-link cards", () => {
       delivery_min_weeks: null,
       delivery_max_weeks: null,
       created_at: "2026-11-30T00:00:00.000Z",
-    }]));
+    }];
+    mocks.publicProjectionRows = [];
+    vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "true");
+    vi.stubEnv("PRINTFUL_APPAREL_FULFILLMENT_ENABLED", "true");
+    mocks.getCurrentAccount.mockResolvedValue(null);
+    mocks.catalogQuery.mockImplementation(() => {
+      const rows = mocks.fromCall++ === 0 ? mocks.catalogRows : mocks.publicProjectionRows;
+      return queryResult(rows);
+    });
     mocks.rpc.mockResolvedValue({ data: [{ item_id: ITEM_ID, product_id: PRODUCT_ID }], error: null });
     mocks.createClient.mockResolvedValue({
       from: mocks.catalogQuery,
@@ -95,5 +105,42 @@ describe("Armory Printful sale-link cards", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(html).toContain("Coming soon · Not for sale");
     expect(html).not.toContain("Choose options");
+  });
+
+  it("links the two approved public legacy items directly to an open waitlist form", async () => {
+    const waitlistItemId = "c40fc99b-48b9-4cce-8541-4cc253195a7b";
+    const row = {
+      ...(mocks.catalogRows[0] as Record<string, unknown>),
+      id: waitlistItemId,
+      title: "Gym Shorts",
+    };
+    mocks.catalogRows = [row];
+    mocks.publicProjectionRows = [{
+      id: waitlistItemId,
+      kind: "preview",
+      category: "gear",
+      required_membership_tier: "everyone",
+    }];
+
+    const html = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain(`href="/armory/${waitlistItemId}?waitlist=1"`);
+    expect(html).toContain("Join the Waitlist");
+    expect(html).not.toContain("Coming soon · Not for sale");
+  });
+
+  it("keeps the legacy item label unchanged when public projection is unavailable", async () => {
+    const waitlistItemId = "c40fc99b-48b9-4cce-8541-4cc253195a7b";
+    mocks.catalogRows = [{
+      ...(mocks.catalogRows[0] as Record<string, unknown>),
+      id: waitlistItemId,
+      title: "Gym Shorts",
+    }];
+
+    const html = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain(`href="/armory/${waitlistItemId}"`);
+    expect(html).toContain("Coming soon · Not for sale");
+    expect(html).not.toContain("Join the Waitlist");
   });
 });
