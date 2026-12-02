@@ -3,6 +3,8 @@ import Link from "next/link";
 import { getT } from "@/i18n/server";
 import { requireCoachOrAdmin } from "@/lib/auth";
 import { isStreamConfigured } from "@/lib/stream";
+import { createClient } from "@/lib/supabase/server";
+import { idSchema } from "@/lib/validation";
 import { UploadForm } from "./upload-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -21,11 +23,34 @@ function uploadReturnTo(value: string | string[] | undefined, role: string) {
 export default async function UploadPage({
   searchParams,
 }: {
-  searchParams: Promise<{ returnTo?: string | string[] }>;
+  searchParams: Promise<{ returnTo?: string | string[]; programId?: string | string[] }>;
 }) {
   const { profile } = await requireCoachOrAdmin();
-  const returnTo = uploadReturnTo((await searchParams).returnTo, profile.role);
-  const isDailyContentUpload = returnTo !== "/library";
+  const params = await searchParams;
+  const parsedProgramId = idSchema.safeParse(
+    Array.isArray(params.programId) ? params.programId[0] : params.programId,
+  );
+  let paidProgramId: string | null = null;
+  if (parsedProgramId.success) {
+    const { data: program } = await (await createClient())
+      .from("programs")
+      .select("id, coach_id, platform_owned, pricing_mode")
+      .eq("id", parsedProgramId.data)
+      .maybeSingle();
+    if (
+      program &&
+      program.coach_id === profile.id &&
+      program.pricing_mode !== null &&
+      ((profile.role === "admin" && program.platform_owned) ||
+        (profile.role === "coach" && !program.platform_owned))
+    ) {
+      paidProgramId = program.id;
+    }
+  }
+  const returnTo = paidProgramId
+    ? `/programs/${paidProgramId}`
+    : uploadReturnTo(params.returnTo, profile.role);
+  const isDailyContentUpload = !paidProgramId && returnTo !== "/library";
   const t = (await getT()).library;
 
   return (
@@ -35,8 +60,13 @@ export default async function UploadPage({
       </Link>
       <h1 className="text-5xl">{t.upload}</h1>
       {isDailyContentUpload && <p className="max-w-xl text-sm text-muted">{t.dailyContentUploadPrivacy}</p>}
+      {paidProgramId && <p className="max-w-xl text-sm text-muted">This private upload can only be attached to a lesson in this paid Program.</p>}
       {isStreamConfigured() ? (
-        <UploadForm returnTo={returnTo} dailyContentUpload={isDailyContentUpload} />
+        <UploadForm
+          returnTo={returnTo}
+          dailyContentUpload={isDailyContentUpload}
+          paidProgramId={paidProgramId}
+        />
       ) : (
         <p
           role="status"

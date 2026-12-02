@@ -4,6 +4,7 @@ import {
   canUseProgramDayVideo,
   canUseProgramIntroVideo,
   canWatchProgramDay,
+  isProgramAccessGrantCurrent,
   nextDay,
   progressPercent,
   unlockedThrough,
@@ -35,6 +36,31 @@ describe("labels", () => {
   it("works out progress", () => {
     expect(progressPercent(3, 42)).toBe(7);
     expect(progressPercent(0, 0)).toBe(0);
+  });
+});
+
+describe("paid Program grant access labels", () => {
+  const now = Date.parse("2026-12-01T12:00:00.000Z");
+
+  it("keeps one-time grants active while monthly grants expire at the exact paid-through time", () => {
+    expect(isProgramAccessGrantCurrent({
+      source_type: "one_time", status: "active", paid_through: null,
+    }, now)).toBe(true);
+    expect(isProgramAccessGrantCurrent({
+      source_type: "monthly", status: "active", paid_through: "2026-12-01T12:00:00.001Z",
+    }, now)).toBe(true);
+    expect(isProgramAccessGrantCurrent({
+      source_type: "monthly", status: "active", paid_through: "2026-12-01T12:00:00.000Z",
+    }, now)).toBe(false);
+  });
+
+  it("never treats a held or missing monthly period as current access", () => {
+    expect(isProgramAccessGrantCurrent({
+      source_type: "one_time", status: "held", paid_through: null,
+    }, now)).toBe(false);
+    expect(isProgramAccessGrantCurrent({
+      source_type: "monthly", status: "active", paid_through: null,
+    }, now)).toBe(false);
   });
 });
 
@@ -169,7 +195,7 @@ describe("program day playback access", () => {
     ).toBe(true);
   });
 
-  it("requires a published program, the viewer's enrollment, and an unlocked day", () => {
+  it("requires a visible program, the viewer's enrollment, and an unlocked day", () => {
     expect(
       canWatchProgramDay({
         viewerId: "member-1",
@@ -199,7 +225,7 @@ describe("program day playback access", () => {
         enrollment,
         today: "2026-11-18",
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       canWatchProgramDay({
         viewerId: "member-2",

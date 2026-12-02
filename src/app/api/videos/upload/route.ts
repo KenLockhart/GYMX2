@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentAccount } from "@/lib/auth";
-import { createUpload, deleteVideo, isStreamConfigured } from "@/lib/stream";
+import { createUpload, deleteVideo, hasSignedUrlProtection, isStreamConfigured } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { parseUploadMetadata } from "@/lib/tus";
-import { videoSchema } from "@/lib/validation";
+import { idSchema, videoSchema } from "@/lib/validation";
 
 const MAX_FILE_BYTES = 30 * 1024 * 1024 * 1024;
 
@@ -34,18 +35,43 @@ export async function POST(request: NextRequest) {
   );
   if (!parsed.success) return failure(parsed.error.issues[0].message, 400);
 
+  const rawProgramId = request.nextUrl.searchParams.get("programId");
+  let paidProgramId: string | null = null;
+  if (rawProgramId !== null) {
+    const parsedId = idSchema.safeParse(rawProgramId);
+    if (!parsedId.success) return failure("Choose a paid Program you own.", 400);
+    const supabase = await createClient();
+    const { data: program, error } = await supabase
+      .from("programs")
+      .select("id, coach_id, platform_owned, pricing_mode")
+      .eq("id", parsedId.data)
+      .maybeSingle();
+    if (error || !program || program.coach_id !== account.profile.id || program.pricing_mode === null ||
+      (account.profile.role === "admin" ? !program.platform_owned : program.platform_owned)) {
+      return failure("Choose a paid Program you own.", 403);
+    }
+    paidProgramId = program.id;
+  }
+
   const requestedReturnTo = request.nextUrl.searchParams.get("returnTo");
   const dailyContentUpload =
     (account.profile.role === "coach" && requestedReturnTo === "/library/daily-content") ||
     (account.profile.role === "admin" && requestedReturnTo === "/admin/daily-content");
-  const visibility = dailyContentUpload ? "private" : parsed.data.visibility;
+  const visibility = dailyContentUpload || paidProgramId ? "private" : parsed.data.visibility;
 
+  let createdUid: string | null = null;
   try {
     const { location, uid } = await createUpload({
       length,
       title: parsed.data.title,
       creatorId: account.profile.id,
     });
+    createdUid = uid;
+
+    if (paidProgramId && !(await hasSignedUrlProtection(uid, account.profile.id))) {
+      await deleteVideo(uid, account.profile.id).catch(() => undefined);
+      return failure("We couldn't verify private Program playback. Please try again.", 502);
+    }
 
     const { error } = await createAdminClient().from("videos").insert({
       coach_id: account.profile.id,
@@ -54,10 +80,12 @@ export async function POST(request: NextRequest) {
       description: parsed.data.description,
       category: parsed.data.category,
       visibility,
+      paid_program_exclusive: Boolean(paidProgramId),
     });
     if (error) {
       // Nothing points at this upload now, so don't leave it behind in Cloudflare.
-      await deleteVideo(uid, account.profile.id).catch(console.error);
+      await deleteVideo(uid, account.profile.id).catch(() => undefined);
+      createdUid = null;
       throw new Error(`The video couldn't be saved (${error.code}).`);
     }
 
@@ -65,8 +93,9 @@ export async function POST(request: NextRequest) {
       status: 201,
       headers: { Location: location, "Tus-Resumable": "1.0.0" },
     });
-  } catch (error) {
-    console.error(error);
+  } catch {
+    if (createdUid) await deleteVideo(createdUid, account.profile.id).catch(() => undefined);
+    console.error("Video upload initialization failed.");
     return failure("We couldn't start that upload. Please try again.", 502);
   }
 }

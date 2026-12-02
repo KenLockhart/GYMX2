@@ -193,7 +193,8 @@ export default function TermsPage() {
         them without permission.
       </p>
 
-      <h2>7. Buying in the Armory</h2>
+      <h2>7. Buying on GYMX2</h2>
+      <h3>Armory</h3>
       <ul>
         <li>
           Some Armory items link to other shops. Those purchases are between you
@@ -217,6 +218,18 @@ export default function TermsPage() {
           <Link href="/refunds">Refund and Return Policy</Link>.
         </li>
       </ul>
+
+      <h3>Paid Programs</h3>
+      <p>
+        New Programs cost at least US$10 as a one-time purchase or a monthly
+        subscription. Monthly subscriptions renew until you cancel from Program
+        purchases and billing. A normal cancellation stops future renewals and
+        keeps access through the period already paid. Any refund, including a
+        partial refund, or a card dispute pauses Program access and stops future
+        Program subscription charges. Access is not automatically restored
+        afterward. Refund eligibility is described in our{" "}
+        <Link href="/refunds">Refund and Return Policy</Link>.
+      </p>
 
       <h2>8. Selling in the Armory (coaches)</h2>
       <ul>

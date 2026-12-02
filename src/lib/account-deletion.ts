@@ -14,6 +14,8 @@ import type { UserRole } from "@/lib/types";
 // Who may delete their own account here. Admins hand over first; coaches with sales email support,
 // because buyers' downloads and the coach's payouts need settling by a person.
 export async function deletionBlocker(person: { id: string; role: UserRole }) {
+  const programBillingBlocker = await programBillingHistoryBlocker(person.id);
+  if (programBillingBlocker) return programBillingBlocker;
   if (person.role === "admin") {
     return "Admins can't delete their own account. Ask another admin to change your role to member first.";
   }
@@ -44,6 +46,29 @@ export async function deletionBlocker(person: { id: string; role: UserRole }) {
     .eq("status", "pending");
   if ((owed ?? 0) > 0) {
     return "You have affiliate commissions that haven't been paid yet. Email support@gymx2.com and we'll settle them and close your account.";
+  }
+  return null;
+}
+
+async function programBillingHistoryBlocker(userId: string) {
+  const admin = createAdminClient();
+  const [attempts, ownedPrograms] = await Promise.all([
+    admin.from("program_checkout_attempts")
+      .select("id", { count: "exact", head: true })
+      .or(`member_id.eq.${userId},seller_id.eq.${userId}`),
+    admin.from("programs")
+      .select("id", { count: "exact", head: true })
+      .eq("coach_id", userId)
+      .not("pricing_mode", "is", null),
+  ]);
+  if (attempts.error || ownedPrograms.error) {
+    return "We couldn't verify Program billing history. Email support@gymx2.com before deleting your account.";
+  }
+  if ((attempts.count ?? 0) > 0) {
+    return "This account has Program purchase or seller billing records that must be closed without losing payment history. Email support@gymx2.com and we'll help before account deletion.";
+  }
+  if ((ownedPrograms.count ?? 0) > 0) {
+    return "This account owns paid Program content that needs a clean handover before deletion. Delete the paid Program first or email support@gymx2.com for help.";
   }
   return null;
 }
@@ -160,6 +185,9 @@ export async function deleteAccount(person: {
   name: string;
   locale?: Locale;
 }) {
+  // Recheck before stopping any other billing or removing files. Internal callers must not
+  // bypass the profile UI's blocker and leave Program subscriptions pointing at a deleted user.
+  if (await programBillingHistoryBlocker(person.id)) return false;
   try {
     await cancelAllPlatformMemberships(person.id);
   } catch (error) {

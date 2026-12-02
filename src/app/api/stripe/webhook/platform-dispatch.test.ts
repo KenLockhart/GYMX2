@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   syncPlatformSubscriptionById: vi.fn(),
   handlePrintfulApparelRiskEvent: vi.fn(),
   handlePrintfulApparelStripeEvent: vi.fn(),
+  handleProgramStripeEvent: vi.fn(),
   adminClient: vi.fn(() => ({})),
 }));
 
@@ -37,6 +38,9 @@ vi.mock("@/lib/platform-membership-server", () => ({
 vi.mock("@/lib/printful/apparel-stripe-events", () => ({
   handlePrintfulApparelRiskEvent: mocks.handlePrintfulApparelRiskEvent,
   handlePrintfulApparelStripeEvent: mocks.handlePrintfulApparelStripeEvent,
+}));
+vi.mock("@/lib/program-billing-server", () => ({
+  handleProgramStripeEvent: mocks.handleProgramStripeEvent,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: mocks.adminClient,
@@ -99,6 +103,7 @@ beforeEach(() => {
   mocks.releasePlatformCheckout.mockResolvedValue(undefined);
   mocks.handlePrintfulApparelRiskEvent.mockResolvedValue("not_apparel");
   mocks.handlePrintfulApparelStripeEvent.mockResolvedValue("not_apparel");
+  mocks.handleProgramStripeEvent.mockResolvedValue("not_program");
   mocks.syncPlatformSubscriptionById.mockResolvedValue(undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -138,6 +143,24 @@ describe("Stripe webhook signature gate", () => {
       WEBHOOK_SECRET,
     );
     expectNoBusinessDispatch();
+  });
+});
+
+describe("paid Program webhook dispatch", () => {
+  it("handles program settlements before legacy purchase fallbacks", async () => {
+    const event = prepareEvent("checkout.session.completed", {
+      id: "cs_program_synthetic",
+      mode: "payment",
+      metadata: { kind: "program_purchase", attempt_id: "attempt-synthetic" },
+    });
+    mocks.handleProgramStripeEvent.mockResolvedValue("handled");
+
+    const response = await postSignedWebhook();
+
+    expect(response.status).toBe(200);
+    expect(mocks.handleProgramStripeEvent).toHaveBeenCalledWith(event);
+    expect(mocks.recordPurchase).not.toHaveBeenCalled();
+    expect(mocks.handlePrintfulApparelStripeEvent).not.toHaveBeenCalled();
   });
 });
 

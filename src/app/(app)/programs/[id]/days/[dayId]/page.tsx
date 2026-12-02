@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getT } from "@/i18n/server";
-import { requireAccount } from "@/lib/auth";
+import { requireAuthenticatedAccount } from "@/lib/auth";
 import { canUseProgramDayVideo, canWatchProgramDay } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
-import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
+import { getProgramPlayerUrl, getPlayerUrl, isStreamConfigured } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { idSchema } from "@/lib/validation";
@@ -14,7 +14,7 @@ export default async function ProgramDayVideoPage({
 }: {
   params: Promise<{ id: string; dayId: string }>;
 }) {
-  const { profile } = await requireAccount();
+  const { profile } = await requireAuthenticatedAccount();
   const { id, dayId } = await params;
   if (!idSchema.safeParse(id).success || !idSchema.safeParse(dayId).success)
     notFound();
@@ -23,7 +23,7 @@ export default async function ProgramDayVideoPage({
   const supabase = await createClient();
   const { data: program } = await supabase
     .from("programs")
-    .select("id, coach_id, title, published")
+    .select("id, coach_id, title, published, pricing_mode")
     .eq("id", id)
     .maybeSingle();
   if (!program) notFound();
@@ -84,7 +84,7 @@ export default async function ProgramDayVideoPage({
   // general Library permission to expose another private video.
   const { data: video } = await createAdminClient()
     .from("videos")
-    .select("id, coach_id, title, description, cloudflare_uid, status")
+    .select("id, coach_id, title, description, cloudflare_uid, status, paid_program_exclusive")
     .eq("id", day.video_id)
     .eq("coach_id", program.coach_id)
     .eq("status", "ready")
@@ -100,9 +100,17 @@ export default async function ProgramDayVideoPage({
   }
 
   let playerUrl: string | null = null;
+  if (program.pricing_mode !== null && !video.paid_program_exclusive) notFound();
   if (isStreamConfigured()) {
     try {
-      playerUrl = await getPlayerUrl(video.cloudflare_uid);
+      playerUrl = program.pricing_mode !== null
+        ? await getProgramPlayerUrl(video.cloudflare_uid, {
+            programId: program.id,
+            dayId: day.id,
+            videoId: video.id,
+            viewerId: profile.id,
+          })
+        : await getPlayerUrl(video.cloudflare_uid);
     } catch {
       playerUrl = null;
     }

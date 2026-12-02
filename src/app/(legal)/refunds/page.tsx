@@ -32,6 +32,18 @@ export default function RefundsPage() {
       </ul>
       <p>Ask within 14 days of buying.</p>
 
+      <h2>Paid Programs</h2>
+      <p>
+        New Programs cost at least US$10 as a one-time purchase or a monthly
+        subscription. Monthly subscriptions renew until you cancel from Program
+        purchases and billing. A normal cancellation stops future renewals and
+        keeps access through the period already paid. Any refund, including a
+        partial refund, or a card dispute pauses Program access and stops future
+        Program subscription charges. Access is not automatically restored
+        afterward. Program refund eligibility follows the digital purchase
+        criteria and 14-day request window above.
+      </p>
+
       <h2>Gear (shirts and other physical items)</h2>
       <ul>
         <li>
