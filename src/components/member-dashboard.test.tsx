@@ -69,7 +69,7 @@ describe("member dashboard rendering", () => {
     for (const [href, label] of [
       ["/checkin/daily", "Daily check-in"],
       ["/calendar/request", "Schedule a session"],
-      ["/track#nutrition", "Log nutrition / meals"],
+      ["/nutrition-journal", "Log nutrition / meals"],
       ["/coaches", "Find a coach"],
       ["/armory", "Visit the Armory"],
     ]) {

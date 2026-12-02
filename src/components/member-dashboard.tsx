@@ -182,7 +182,7 @@ export function MemberDashboard({
                 icon={CalendarDays}
               />
               <ActionCard
-                href="/track#nutrition"
+                href="/nutrition-journal"
                 label={copy.logNutrition}
                 icon={Utensils}
               />
