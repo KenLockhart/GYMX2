@@ -54,6 +54,14 @@ type DraftIngredient = {
   foodSnapshot: FoodNutritionSnapshot;
 };
 
+export function resolveSelectedRecipeFoodId(
+  foods: readonly { id: string }[],
+  retainedFoodId: string,
+): string {
+  return foods.some((food) => food.id === retainedFoodId)
+    ? retainedFoodId
+    : foods[0]?.id ?? "";
+}
 function snapshotFromFood(food: NutritionFoodRecord): FoodNutritionSnapshot {
   return {
     foodId: food.id,
@@ -98,6 +106,7 @@ export function RecipeForm({
   const [servings, setServings] = useState(String(initial?.servings ?? 2));
   const [scaleTarget, setScaleTarget] = useState(String(initial?.servings ?? 2));
   const [selectedFoodId, setSelectedFoodId] = useState(foods[0]?.id ?? "");
+  const effectiveSelectedFoodId = resolveSelectedRecipeFoodId(foods, selectedFoodId);
   const [newAmount, setNewAmount] = useState("1");
   const [newUnit, setNewUnit] = useState<NutritionUnit>("serving");
   const [scaleError, setScaleError] = useState("");
@@ -147,7 +156,7 @@ export function RecipeForm({
   }
 
   function addIngredient() {
-    const food = foodsById.get(selectedFoodId);
+    const food = foodsById.get(effectiveSelectedFoodId);
     const amount = parsePositivePortion(newAmount);
     if (!food || amount === null) return;
     setLines((current) => [...current, {
@@ -242,7 +251,7 @@ export function RecipeForm({
           <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_1fr_1fr_auto] sm:items-end">
             <label className="block space-y-1.5">
               <span className="text-sm font-medium"><T>Add food</T></span>
-              <select value={selectedFoodId} onChange={(event) => setSelectedFoodId(event.target.value)} className="field-input">
+              <select value={effectiveSelectedFoodId} onChange={(event) => setSelectedFoodId(event.target.value)} className="field-input">
                 {foods.map((food) => <option key={food.id} value={food.id}>{food.name}{food.brand ? ` · ${food.brand}` : ""}</option>)}
               </select>
             </label>
