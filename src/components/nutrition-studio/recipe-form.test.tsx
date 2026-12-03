@@ -13,7 +13,7 @@ vi.mock("@/components/form-parts", () => ({
     createElement("button", { type: "submit" }, children),
 }));
 
-import { RecipeForm } from "./recipe-form";
+import { RecipeForm, resolveSelectedRecipeFoodId } from "./recipe-form";
 
 const food: NutritionFoodRecord = {
   id: "food-oats",
@@ -76,6 +76,26 @@ function render(initial: SavedRecipe) {
   }));
 }
 
+describe("RecipeForm food selection reconciliation", () => {
+  const oats = { id: "food-oats" };
+  const yogurt = { id: "food-yogurt" };
+
+  it("resolves the first new food when the retained selection is empty", () => {
+    const retainedId = resolveSelectedRecipeFoodId([], "");
+    expect(retainedId).toBe("");
+    expect(resolveSelectedRecipeFoodId([oats], retainedId)).toBe(oats.id);
+  });
+
+  it("retains a valid non-first selection when foods are appended or reordered", () => {
+    expect(resolveSelectedRecipeFoodId([oats, yogurt], yogurt.id)).toBe(yogurt.id);
+    expect(resolveSelectedRecipeFoodId([yogurt, oats], yogurt.id)).toBe(yogurt.id);
+  });
+
+  it("falls back when a selection disappears and returns empty when no foods remain", () => {
+    expect(resolveSelectedRecipeFoodId([oats], yogurt.id)).toBe(oats.id);
+    expect(resolveSelectedRecipeFoodId([], yogurt.id)).toBe("");
+  });
+});
 describe("RecipeForm saved snapshot flow", () => {
   it("keeps the persisted ingredient id and old label facts when the current food was edited", () => {
     const html = render(savedRecipe);
