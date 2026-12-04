@@ -2,6 +2,7 @@ import "./member-dashboard.css";
 import Link from "next/link";
 import {
   ArrowUpRight,
+  BookOpen,
   CalendarDays,
   ClipboardCheck,
   Dumbbell,
@@ -185,6 +186,11 @@ export function MemberDashboard({
                 href="/nutrition-journal"
                 label={copy.logNutrition}
                 icon={Utensils}
+              />
+              <ActionCard
+                href="/assigned-meal-plans"
+                label={copy.assignedMealPlans}
+                icon={BookOpen}
               />
             </div>
             {(data.coachSelection === "missing" || data.armoryPurchase === "missing") && (

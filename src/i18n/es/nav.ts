@@ -16,6 +16,9 @@ export const nav: Messages["nav"] = {
     "/profile": "Perfil y configuración",
     "/notifications": "Notificaciones",
     "/nutrition-studio": "Alimentos y recetas",
+    "/nutrition-templates": "Plantillas de nutrición",
+    "/admin/nutrition-templates": "Revisión de plantillas de nutrición",
+    "/assigned-meal-plans": "Planes de comidas asignados",
     "/membership": "Membresía de GYMX2",
     "/armory/purchases": "Compras",
     "/affiliate": "Programa de afiliados",
@@ -35,6 +38,7 @@ export const nav: Messages["nav"] = {
   coachGroups: "Mi comunidad",
   groups: {
     Account: "Cuenta",
+    "Nutrition tools": "Herramientas de nutrición",
     Coaching: "Coaching",
     More: "Más",
     "Your training": "Tu entrenamiento",

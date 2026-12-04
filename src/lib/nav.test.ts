@@ -50,16 +50,28 @@ describe("menus", () => {
     expect(has("coach", "/moderation")).toBe(true);
     expect(has("admin", "/admin/users")).toBe(true);
     expect(has("admin", "/admin/daily-content")).toBe(true);
+    expect(has("admin", "/admin/nutrition-templates")).toBe(true);
     expect(has("coach", "/admin/users")).toBe(false);
     expect(has("coach", "/library/daily-content")).toBe(true);
     expect(has("member", "/library/daily-content")).toBe(false);
     expect(has("moderator", "/library/daily-content")).toBe(false);
   });
-  it("shows food and recipe authoring navigation only to an approved nutrition coach", () => {
+  it("shows nutrition authoring only to an approved nutrition coach", () => {
     for (const role of roles) {
       expect(allDestinations(role).some((entry) => entry.href === "/nutrition-studio"), role).toBe(false);
-      expect(allDestinations(role, false, true, true).some((entry) => entry.href === "/nutrition-studio"), role).toBe(role === "coach");
+      const destinations = allDestinations(role, false, true, true);
+      expect(destinations.some((entry) => entry.href === "/nutrition-studio"), role).toBe(role === "coach");
+      expect(destinations.some((entry) => entry.href === "/nutrition-templates"), role).toBe(role === "coach");
+      expect(destinations.some((entry) => entry.href === "/admin/nutrition-templates"), role).toBe(role === "admin");
     }
+  });
+  it("makes assigned meal plans searchable only for members", () => {
+    for (const role of roles) {
+      const links = allDestinations(role).filter((entry) => entry.href === "/assigned-meal-plans");
+      expect(links, role).toHaveLength(role === "member" ? 1 : 0);
+    }
+    expect(allDestinations("member").find((entry) => entry.href === "/assigned-meal-plans")?.label)
+      .toBe("Assigned meal plans");
   });
   it("makes the personal journal searchable and visible only to members", () => {
     for (const role of roles) {

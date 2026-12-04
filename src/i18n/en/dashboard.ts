@@ -59,6 +59,7 @@ export const dashboard = {
   dailyCheckin: "Daily check-in",
   requestSession: "Schedule a session",
   logNutrition: "Log nutrition / meals",
+  assignedMealPlans: "Assigned meal plans",
   visitArmory: "Visit the Armory",
   findCoach: "Find a coach",
   giveTask: "Give a Task",

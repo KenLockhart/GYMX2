@@ -3,7 +3,7 @@ import type { Profile } from "@/lib/types";
 
 vi.mock("server-only", () => ({}));
 
-import { accountExportRecord, mapOwnedCoachLinks } from "@/lib/data-export";
+import { accountExportRecord, addNutritionAssignmentExportSections, mapOwnedCoachLinks } from "@/lib/data-export";
 
 const profile: Profile = {
   id: "owner-id",
@@ -89,5 +89,31 @@ describe("account export profile", () => {
         created_at: "2026-12-01T00:00:00Z",
       },
     ]);
+  });
+});
+
+describe("nutrition assignment export sections", () => {
+  it("adds only the owner-scoped metadata returned by the assignment export RPC", () => {
+    const sections: Record<string, unknown[]> = { nutrition: [{ day: "2026-12-02" }] };
+    const body = { title: "Never export the fixed body" };
+    const exported = addNutritionAssignmentExportSections(sections, {
+      country: [{ country: "US" }],
+      received_assignments: [{ title: "Assigned plan", assigned_at: "2026-12-02" }],
+      submitted_templates: [{ title: "Submitted template", review_status: "approved" }],
+    });
+
+    expect(exported).toEqual({
+      nutrition: [{ day: "2026-12-02" }],
+      nutrition_resource_country: [{ country: "US" }],
+      assigned_meal_plan_metadata: [{ title: "Assigned plan", assigned_at: "2026-12-02" }],
+      submitted_nutrition_template_metadata: [{ title: "Submitted template", review_status: "approved" }],
+    });
+    expect(JSON.stringify(exported)).not.toContain(body.title);
+  });
+
+  it("omits empty optional assignment metadata without disturbing existing export sections", () => {
+    const sections: Record<string, unknown[]> = { account_history: [{ id: "owner" }] };
+    addNutritionAssignmentExportSections(sections, { country: [], received_assignments: [], submitted_templates: [] });
+    expect(sections).toEqual({ account_history: [{ id: "owner" }] });
   });
 });

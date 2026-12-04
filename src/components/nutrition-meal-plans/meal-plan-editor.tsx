@@ -28,6 +28,9 @@ import type {
   NutritionPlanMealIngredient,
   OwnNutritionRecipe,
 } from "@/lib/nutrition-meal-plans-server";
+import type { NutritionTemplateVersionStatus } from "@/lib/nutrition-plan-assignments";
+import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
+import { submitNutritionTemplateAction } from "@/app/(app)/nutrition-templates/actions";
 
 export function NutritionMealPlanEditor({
   plan,
@@ -36,6 +39,7 @@ export function NutritionMealPlanEditor({
   ingredients,
   recipes,
   canAuthor,
+  templateVersions,
 }: {
   plan: NutritionMealPlan;
   days: NutritionMealPlanDay[];
@@ -43,6 +47,7 @@ export function NutritionMealPlanEditor({
   ingredients: NutritionPlanMealIngredient[];
   recipes: OwnNutritionRecipe[];
   canAuthor: boolean;
+  templateVersions: NutritionTemplateVersionStatus[];
 }) {
   const router = useRouter();
   const [revision, setRevision] = useState(plan.revision);
@@ -164,6 +169,29 @@ export function NutritionMealPlanEditor({
           <Link className="btn-secondary" href="/nutrition-meal-plans">All plans</Link>
         </div>
       </header>
+
+      {canAuthor && plan.is_template && (
+        <section className="rounded-2xl border border-border bg-surface p-5">
+          <h2 className="text-xl font-semibold">Share a reviewed version</h2>
+          <p className="mt-1 text-sm text-muted">Submitting freezes this exact revision for Admin review. Approved versions can be assigned only to members currently linked to you. The shared copy is fixed and read-only.</p>
+          {(() => {
+            const currentVersion = templateVersions.find((version) => version.source_revision === revision);
+            return currentVersion ? (
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+                <span>Current revision status: <strong>{currentVersion.review_status}</strong>{currentVersion.assignment_stopped ? " · new assignments stopped" : ""}{currentVersion.recalled ? " · recalled" : ""}</span>
+                <Link className="text-link" href={`/nutrition-templates/${currentVersion.version_id}`}>Open frozen version</Link>
+              </div>
+            ) : (
+              <ActionForm action={submitNutritionTemplateAction} className="mt-4 flex flex-wrap items-end gap-3">
+                <input type="hidden" name="plan_id" value={plan.id} />
+                <input type="hidden" name="expected_revision" value={revision} />
+                <SubmitButton pendingText="Submitting…" className="btn-primary">Submit current revision for review</SubmitButton>
+                <FormStatus />
+              </ActionForm>
+            );
+          })()}
+        </section>
+      )}
 
       {(error || notice) && (
         <p role={error ? "alert" : "status"} className={error ? "rounded-xl border border-danger/40 p-3 text-sm text-danger" : "rounded-xl border border-border p-3 text-sm text-success"}>
