@@ -75,6 +75,16 @@ describe("nutrition assignment server contract", () => {
     mocks.rpc.mockResolvedValueOnce({ data: [{
       assignment_id: "7d000000-0000-4000-8000-000000000003",
       title: "General plan", duration_days: 1, author_attribution: "GYMX2 test account",
+      assigned_at: "2026-12-01T00:00:00Z", recalled: false, is_test_resource: true, total_count: 1,
+      country_state: "US", access_state: "available",
+      snapshot: { title: "General plan", duration_days: 1, days: [{ day_index: 1, day_type: "rest", meals: [] }] },
+    }], error: null });
+    await expect(loadMyAssignedNutritionPlan("7d000000-0000-4000-8000-000000000003"))
+      .resolves.toMatchObject({ is_test_resource: true, access_state: "available" });
+
+    mocks.rpc.mockResolvedValueOnce({ data: [{
+      assignment_id: "7d000000-0000-4000-8000-000000000003",
+      title: "General plan", duration_days: 1, author_attribution: "GYMX2 test account",
       assigned_at: "2026-12-01T00:00:00Z", recalled: false, total_count: 1,
       country_state: "US", access_state: "available",
       snapshot: { title: "General plan", duration_days: 1, days: [{ day_index: 1, day_type: "rest", meals: [] }] },

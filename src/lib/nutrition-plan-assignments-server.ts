@@ -294,6 +294,7 @@ export async function loadMyAssignedNutritionPlan(
     author_attribution: summary.author_attribution,
     assigned_at: summary.assigned_at,
     recalled: summary.recalled,
+    is_test_resource: summary.is_test_resource,
     country_state: row.country_state as NutritionAssignedPlanRead["country_state"],
     access_state: state,
     snapshot,

@@ -72,7 +72,6 @@ describe("NutritionMealPlanEditor template permission separation", () => {
     const html = render("none", [{
       version_id: "ba000000-0000-4000-8000-000000000001",
       source_revision: 1,
-      title: "Frozen test version",
       review_status: "approved",
       assignment_stopped: false,
       recalled: false,

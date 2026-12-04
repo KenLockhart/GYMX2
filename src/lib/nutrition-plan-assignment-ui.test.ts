@@ -93,6 +93,7 @@ describe("member assignment body gate", () => {
     author_attribution: "Coach",
     assigned_at: "2026-12-02T00:00:00Z",
     recalled: false,
+    is_test_resource: false,
     country_state: "US" as const,
     access_state: "available" as const,
     snapshot,
