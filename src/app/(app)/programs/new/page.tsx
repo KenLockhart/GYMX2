@@ -3,6 +3,7 @@ import { ProgramStudioForm } from "@/components/program-studio";
 import { requireCoachOrAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
+import { programIntroChoices, type ProgramIntroCandidate } from "@/lib/programs";
 import { createProgram } from "../actions";
 
 export default async function NewProgramPage() {
@@ -20,10 +21,11 @@ export default async function NewProgramPage() {
       : listLinkedMemberIdentities(supabase),
     supabase
       .from("videos")
-      .select("id, title")
+      .select("id, title, coach_id, status, category, paid_program_exclusive")
       .eq("coach_id", profile.id)
       .eq("status", "ready")
       .eq("paid_program_exclusive", false)
+      .eq("category", "Program Videos")
       .order("created_at", { ascending: false }),
   ]);
   const members = profile.role === "admin"
@@ -42,7 +44,10 @@ export default async function NewProgramPage() {
       <ProgramStudioForm
         action={createProgram}
         members={sortedMembers.map((member) => ({ id: member.id, displayName: member.display_name }))}
-        introVideos={(videoRows ?? []) as { id: string; title: string }[]}
+        introVideos={programIntroChoices(
+          (videoRows ?? []) as ProgramIntroCandidate[],
+          profile.id,
+        ).map(({ id, title }) => ({ id, title }))}
       />
     </div>
   );

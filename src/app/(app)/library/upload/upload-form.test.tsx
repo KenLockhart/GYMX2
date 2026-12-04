@@ -24,3 +24,17 @@ describe("UploadForm Daily Content mode", () => {
     expect(html).toContain('value="members" selected=""');
   });
 });
+
+describe("UploadForm Program Videos mode", () => {
+  it("locks the category and visibility to a private Program video upload", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider locale="en">
+        <UploadForm programVideoUpload />
+      </I18nProvider>,
+    );
+    expect(html).toContain('name="category" value="Program Videos"');
+    expect(html).toContain('name="visibility" value="private"');
+    expect(html).not.toContain('<select name="category"');
+    expect(html).not.toContain('<select name="visibility"');
+  });
+});

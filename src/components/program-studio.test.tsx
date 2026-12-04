@@ -71,9 +71,17 @@ describe("ProgramStudioForm", () => {
     expect(html).toContain("separate from GYMX2 platform membership");
     expect(html).toContain("Intro video:");
     expect(html).toContain("Welcome and what to expect");
+    expect(html).toContain('src="/api/videos/video-ready/thumbnail"');
     expect(html).toContain("Save program");
     expect(html).toContain("Existing purchases keep their agreed payment terms.");
     expect(html).not.toContain(">Publish<");
+  });
+
+  it("keeps the gradient artwork when no intro video is selected", () => {
+    const html = renderForm();
+
+    expect(html).toContain("bg-gradient-to-br from-accent/15");
+    expect(html).not.toContain("/api/videos/");
   });
 
   it("submits selected linked member IDs in repeated fields and explains an empty roster", () => {

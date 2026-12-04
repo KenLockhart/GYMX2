@@ -15,10 +15,12 @@ export function UploadForm({
   returnTo = "/library",
   dailyContentUpload = false,
   paidProgramId = null,
+  programVideoUpload = false,
 }: {
   returnTo?: string;
   dailyContentUpload?: boolean;
   paidProgramId?: string | null;
+  programVideoUpload?: boolean;
 }) {
   const t = useT().library;
   const locale = useLocale();
@@ -35,7 +37,7 @@ export function UploadForm({
     const parsed = videoSchema.safeParse({
       title: formData.get("title"),
       description: formData.get("description"),
-      category: formData.get("category"),
+      category: programVideoUpload ? "Program Videos" : formData.get("category"),
       visibility: formData.get("visibility"),
     });
     if (!parsed.success) return setError(parsed.error.issues[0].message);
@@ -93,22 +95,26 @@ export function UploadForm({
         />
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">{t.category}</span>
-          <select
-            name="category"
-            defaultValue="Other"
-            disabled={uploading}
-            className="field-input"
-          >
-            {VIDEO_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {t.categories[category] ?? category}
-              </option>
-            ))}
-          </select>
-        </label>
-        {dailyContentUpload || paidProgramId ? (
+        {programVideoUpload ? (
+          <input type="hidden" name="category" value="Program Videos" />
+        ) : (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">{t.category}</span>
+            <select
+              name="category"
+              defaultValue="Other"
+              disabled={uploading}
+              className="field-input"
+            >
+              {VIDEO_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {t.categories[category] ?? category}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {dailyContentUpload || paidProgramId || programVideoUpload ? (
           <input type="hidden" name="visibility" value="private" />
         ) : (
           <label className="block space-y-1.5">

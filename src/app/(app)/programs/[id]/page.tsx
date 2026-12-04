@@ -8,6 +8,7 @@ import {
   SubmitButton,
 } from "@/components/form-parts";
 import { PillarTag } from "@/components/game-parts";
+import { ProgramArtwork } from "@/components/program-artwork";
 import { ProgramStudioForm } from "@/components/program-studio";
 import { PILLARS } from "@/lib/achievements";
 import { LOCALE_TAG, type Locale } from "@/i18n/config";
@@ -17,6 +18,8 @@ import { requireAuthenticatedAccount } from "@/lib/auth";
 import {
   canPreviewProgramIntro,
   hasOwnedProgramAccess,
+  programIntroChoices,
+  type ProgramIntroCandidate,
   type ProgramAccessGrantRow,
   nextDay,
   progressPercent,
@@ -73,10 +76,11 @@ async function loadProgramIntro(input: {
   // Resolve only its exact, creator-owned intro reference; never widen Library access.
   const { data } = await createAdminClient()
     .from("videos")
-    .select("id, coach_id, title, description, cloudflare_uid, status")
+    .select("id, coach_id, title, description, cloudflare_uid, status, paid_program_exclusive")
     .eq("id", input.videoId)
     .eq("coach_id", input.creatorId)
     .eq("status", "ready")
+    .eq("paid_program_exclusive", false)
     .maybeSingle();
   const canPreview = canPreviewProgramIntro({
     isOwner: input.isOwner,
@@ -87,7 +91,7 @@ async function loadProgramIntro(input: {
       ? { id: data.id, creatorId: data.coach_id, status: data.status }
       : null,
   });
-  if (!data || !canPreview) return null;
+  if (!data || data.paid_program_exclusive !== false || !canPreview) return null;
 
   let playerUrl: string | null = null;
   if (isStreamConfigured()) {
@@ -306,7 +310,7 @@ export default async function ProgramPage({
     ] = await Promise.all([
       supabase
         .from("videos")
-        .select("id, title, paid_program_exclusive")
+        .select("id, title, coach_id, status, category, paid_program_exclusive")
         .eq("coach_id", profile.id)
         .eq("status", "ready")
         .order("created_at", { ascending: false }),
@@ -329,8 +333,12 @@ export default async function ProgramPage({
             .eq("coach_id", profile.id)
         : Promise.resolve({ data: null }),
     ]);
-    const allVideos = (videoData ?? []) as { id: string; title: string; paid_program_exclusive: boolean }[];
-    const introVideos = allVideos.filter((video) => !video.paid_program_exclusive);
+    const allVideos = (videoData ?? []) as ProgramIntroCandidate[];
+    const introVideos = programIntroChoices(
+      allVideos,
+      profile.id,
+      program.intro_video_id,
+    ).map(({ id, title }) => ({ id, title }));
     const videos = isPaidOffer ? allVideos.filter((video) => video.paid_program_exclusive) : allVideos;
     const members = profile.role === "admin"
       ? (((adminMemberRows ?? []) as unknown as {
@@ -368,6 +376,11 @@ export default async function ProgramPage({
         <Link href="/programs" className="text-link text-sm">
           {t.back}
         </Link>
+        <ProgramArtwork
+          key={`${program.id}:${program.intro_video_id ?? "no-intro"}`}
+          src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(program.intro_video_id)}` : null}
+          className="max-w-3xl"
+        />
         {isPaidOffer ? (
           <div className="space-y-4">
             <ProgramStudioForm
