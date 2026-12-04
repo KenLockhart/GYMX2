@@ -3,6 +3,11 @@ import type { MealPlanFoodFacts, PlanDayType } from "@/lib/nutrition-meal-plans"
 
 export type NutritionResourceCountry = "US" | "other" | "unknown";
 export type NutritionTemplateReviewStatus = "submitted" | "approved" | "rejected";
+export type NutritionTemplateAuthoringAccess = "approved" | "test_only" | "none";
+
+export function parseNutritionTemplateAuthoringAccess(value: unknown): NutritionTemplateAuthoringAccess {
+  return value === "approved" || value === "test_only" ? value : "none";
+}
 export type NutritionTemplateAccessState =
   | "available"
   | "country_required"
@@ -55,6 +60,7 @@ export type NutritionTemplateVersionStatus = {
   review_status: NutritionTemplateReviewStatus;
   assignment_stopped: boolean;
   recalled: boolean;
+  is_test_resource: boolean;
   submitted_at: string;
   review_note: string;
   assignment_count: number;
@@ -74,6 +80,7 @@ export type NutritionTemplateAssignmentStatus = {
   review_status: NutritionTemplateReviewStatus;
   assignment_stopped: boolean;
   recalled: boolean;
+  is_test_resource: boolean;
   submitted_at: string;
   review_note: string;
   assignment_count: number;
@@ -89,6 +96,8 @@ export type NutritionTemplateVersionDetail = {
   review_note: string;
   assignment_stopped: boolean;
   recalled: boolean;
+  is_test_resource: boolean;
+  can_assign: boolean;
   snapshot: NutritionPlanTemplateSnapshot;
 };
 
@@ -102,6 +111,7 @@ export type AdminNutritionTemplateReviewItem = {
   review_note: string;
   assignment_stopped: boolean;
   recalled: boolean;
+  is_test_resource: boolean;
   total_count: number;
 };
 
@@ -118,6 +128,7 @@ export type NutritionAssignedPlanSummary = {
   author_attribution: string;
   assigned_at: string;
   recalled: boolean;
+  is_test_resource: boolean;
   total_count: number;
 };
 
@@ -135,6 +146,7 @@ export type NutritionTemplateAssignmentReceipt = {
   recipient_id: string;
   assigned_at: string;
   created: boolean;
+  is_test_resource: boolean;
 };
 
 export type NutritionResourceExport = {

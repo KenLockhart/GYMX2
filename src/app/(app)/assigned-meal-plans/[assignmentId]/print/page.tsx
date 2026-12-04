@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/nutrition-meal-plans/print-button";
 import { NutritionPlanTemplateSnapshotView } from "@/components/nutrition-plan-template-snapshot";
+import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
 import { requireAccount } from "@/lib/auth";
 import { loadMyAssignedNutritionPlan } from "@/lib/nutrition-plan-assignments-server";
 import { visibleAssignedPlanSnapshot } from "@/lib/nutrition-plan-assignment-ui";
@@ -32,6 +33,7 @@ export default async function AssignedMealPlanPrintPage({
         <p className="text-sm uppercase tracking-wider">GYMX2 · assigned nutrition education</p>
         <h1 className="mt-2 text-3xl font-bold">{plan.title}</h1>
         <p className="mt-1 text-sm">Shared by {plan.author_attribution} · {plan.duration_days} days</p>
+        {plan.is_test_resource && <div className="mt-3"><NutritionTestResourceNotice isTestResource /></div>}
       </header>
       <NutritionPlanTemplateSnapshotView snapshot={snapshot} />
     </main>

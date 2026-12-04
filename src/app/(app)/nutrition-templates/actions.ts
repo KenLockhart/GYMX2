@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 import {
   assignNutritionPlanTemplate,
+  loadNutritionTemplateAuthoringAccess,
   submitNutritionPlanTemplateForReview,
 } from "@/lib/nutrition-plan-assignments-server";
 import type { NutritionPlanAssignmentActionResult } from "@/lib/nutrition-plan-assignment-ui";
@@ -19,9 +19,9 @@ function formText(formData: FormData, key: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-async function approvedAuthor() {
-  const account = await requireAuthenticatedAccount();
-  return await canAuthorPrivateNutritionContent(account.profile.role) ? account : null;
+async function currentTemplateMutationAccess() {
+  await requireAuthenticatedAccount();
+  return loadNutritionTemplateAuthoringAccess();
 }
 
 export async function submitNutritionTemplateAction(
@@ -34,8 +34,8 @@ export async function submitNutritionTemplateAction(
     return { error: "This plan version could not be submitted. Refresh the plan and try again." };
   }
 
-  if (!(await approvedAuthor())) {
-    return { error: "Only approved nutrition professionals can submit private template versions." };
+  if ((await currentTemplateMutationAccess()) === "none") {
+    return { error: "This account does not currently have permission to submit template versions." };
   }
 
   let versionId: string;
@@ -63,9 +63,7 @@ export async function assignNutritionTemplateMembers(
     return { ok: false, error: "Choose one or more current linked members and try again." };
   }
 
-  if (!(await approvedAuthor())) {
-    return { ok: false, error: "Only approved nutrition professionals can assign reviewed versions." };
-  }
+  await requireAuthenticatedAccount();
 
   try {
     const receipts = await assignNutritionPlanTemplate({ versionId, recipientIds, requestId });

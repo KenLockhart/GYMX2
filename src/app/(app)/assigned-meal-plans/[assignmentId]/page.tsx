@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NutritionPlanTemplateSnapshotView } from "@/components/nutrition-plan-template-snapshot";
 import { NutritionResourceCountryForm } from "@/components/nutrition-resource-country-form";
+import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
 import { requireAccount } from "@/lib/auth";
 import { loadMyAssignedNutritionPlan } from "@/lib/nutrition-plan-assignments-server";
 import { visibleAssignedPlanSnapshot } from "@/lib/nutrition-plan-assignment-ui";
@@ -33,6 +34,7 @@ export default async function AssignedMealPlanDetailPage({
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Fixed reviewed version · {plan.duration_days} days</p>
         <h1 className="mt-2 text-3xl font-semibold">{plan.title}</h1>
         <p className="mt-1 text-sm text-muted">Shared by {plan.author_attribution}</p>
+        {plan.is_test_resource && <div className="mt-3"><NutritionTestResourceNotice isTestResource /></div>}
       </header>
 
       {snapshot ? (

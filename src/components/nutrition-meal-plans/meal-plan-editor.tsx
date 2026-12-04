@@ -28,9 +28,19 @@ import type {
   NutritionPlanMealIngredient,
   OwnNutritionRecipe,
 } from "@/lib/nutrition-meal-plans-server";
-import type { NutritionTemplateVersionStatus } from "@/lib/nutrition-plan-assignments";
+import type { NutritionTemplateAuthoringAccess, NutritionTemplateReviewStatus } from "@/lib/nutrition-plan-assignments";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import { submitNutritionTemplateAction } from "@/app/(app)/nutrition-templates/actions";
+import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
+
+type NutritionTemplateEditorVersion = {
+  version_id: string;
+  source_revision: number;
+  review_status: NutritionTemplateReviewStatus;
+  assignment_stopped: boolean;
+  recalled: boolean;
+  is_test_resource: boolean;
+};
 
 export function NutritionMealPlanEditor({
   plan,
@@ -39,6 +49,8 @@ export function NutritionMealPlanEditor({
   ingredients,
   recipes,
   canAuthor,
+  canSubmitTemplate,
+  templateAuthoringMode,
   templateVersions,
 }: {
   plan: NutritionMealPlan;
@@ -47,7 +59,9 @@ export function NutritionMealPlanEditor({
   ingredients: NutritionPlanMealIngredient[];
   recipes: OwnNutritionRecipe[];
   canAuthor: boolean;
-  templateVersions: NutritionTemplateVersionStatus[];
+  canSubmitTemplate: boolean;
+  templateAuthoringMode: NutritionTemplateAuthoringAccess;
+  templateVersions: NutritionTemplateEditorVersion[];
 }) {
   const router = useRouter();
   const [revision, setRevision] = useState(plan.revision);
@@ -161,7 +175,7 @@ export function NutritionMealPlanEditor({
         <p className="max-w-3xl text-muted">
           {canAuthor
             ? "Each meal keeps its own recipe and ingredient snapshot. Use “Refresh from recipe” only when you want to replace that saved snapshot with the current recipe."
-            : "This plan is read-only. Plan structure and recipe snapshots are managed by approved nutrition professionals; your owner-scoped grocery checklist remains available."}
+            : "This plan is read-only. Editing its structure and recipe snapshots requires separate private nutrition authoring access; your owner-scoped grocery checklist remains available."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Link className="btn-primary" href={`/nutrition-meal-plans/${plan.id}/groceries`}>Open grocery list</Link>
@@ -170,26 +184,50 @@ export function NutritionMealPlanEditor({
         </div>
       </header>
 
-      {canAuthor && plan.is_template && (
+      {plan.is_template && (canSubmitTemplate || templateVersions.length > 0) && (
         <section className="rounded-2xl border border-border bg-surface p-5">
-          <h2 className="text-xl font-semibold">Share a reviewed version</h2>
-          <p className="mt-1 text-sm text-muted">Submitting freezes this exact revision for Admin review. Approved versions can be assigned only to members currently linked to you. The shared copy is fixed and read-only.</p>
+          <h2 className="text-xl font-semibold">Template submission history</h2>
+          {canSubmitTemplate ? (
+            <p className="mt-1 text-sm text-muted">
+              {templateAuthoringMode === "test_only"
+                ? "This submission will be marked test-only and can be assigned only to recipients authorized for that exact version. Admin review does not verify professional credentials."
+                : "Submitting freezes this exact revision for Admin review. Approved versions can be assigned only to members returned for that exact version. The shared copy is fixed and read-only."}
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-muted">Your source and prior submissions remain available. This account has no current permission to submit or assign a version.</p>
+          )}
           {(() => {
             const currentVersion = templateVersions.find((version) => version.source_revision === revision);
             return currentVersion ? (
-              <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-                <span>Current revision status: <strong>{currentVersion.review_status}</strong>{currentVersion.assignment_stopped ? " · new assignments stopped" : ""}{currentVersion.recalled ? " · recalled" : ""}</span>
-                <Link className="text-link" href={`/nutrition-templates/${currentVersion.version_id}`}>Open frozen version</Link>
+              <div className="mt-3 space-y-3">
+                {currentVersion.is_test_resource && <NutritionTestResourceNotice isTestResource />}
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span>Current revision status: <strong>{currentVersion.review_status}</strong>{currentVersion.assignment_stopped ? " · new assignments stopped" : ""}{currentVersion.recalled ? " · recalled" : ""}</span>
+                  <Link className="text-link" href={`/nutrition-templates/${currentVersion.version_id}`}>Open frozen version</Link>
+                </div>
               </div>
-            ) : (
+            ) : canSubmitTemplate ? (
               <ActionForm action={submitNutritionTemplateAction} className="mt-4 flex flex-wrap items-end gap-3">
                 <input type="hidden" name="plan_id" value={plan.id} />
                 <input type="hidden" name="expected_revision" value={revision} />
                 <SubmitButton pendingText="Submitting…" className="btn-primary">Submit current revision for review</SubmitButton>
                 <FormStatus />
               </ActionForm>
-            );
+            ) : null;
           })()}
+          {templateVersions.length > 0 && (
+            <ul className="mt-4 space-y-3 border-t border-border pt-4">
+              {templateVersions.filter((version) => version.version_id !== templateVersions.find((item) => item.source_revision === revision)?.version_id).map((version) => (
+                <li key={version.version_id} className="space-y-2 text-sm">
+                  {version.is_test_resource && <NutritionTestResourceNotice isTestResource />}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span>Revision {version.source_revision}: <strong>{version.review_status}</strong></span>
+                    <Link className="text-link" href={`/nutrition-templates/${version.version_id}`}>Open frozen version</Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 

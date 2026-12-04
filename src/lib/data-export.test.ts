@@ -98,15 +98,15 @@ describe("nutrition assignment export sections", () => {
     const body = { title: "Never export the fixed body" };
     const exported = addNutritionAssignmentExportSections(sections, {
       country: [{ country: "US" }],
-      received_assignments: [{ title: "Assigned plan", assigned_at: "2026-12-02" }],
-      submitted_templates: [{ title: "Submitted template", review_status: "approved" }],
+      received_assignments: [{ title: "Assigned plan", assigned_at: "2026-12-02", is_test_resource: true }],
+      submitted_templates: [{ title: "Submitted template", review_status: "approved", is_test_resource: true }],
     });
 
     expect(exported).toEqual({
       nutrition: [{ day: "2026-12-02" }],
       nutrition_resource_country: [{ country: "US" }],
-      assigned_meal_plan_metadata: [{ title: "Assigned plan", assigned_at: "2026-12-02" }],
-      submitted_nutrition_template_metadata: [{ title: "Submitted template", review_status: "approved" }],
+      assigned_meal_plan_metadata: [{ title: "Assigned plan", assigned_at: "2026-12-02", is_test_resource: true }],
+      submitted_nutrition_template_metadata: [{ title: "Submitted template", review_status: "approved", is_test_resource: true }],
     });
     expect(JSON.stringify(exported)).not.toContain(body.title);
   });

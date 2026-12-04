@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   collectCompleteNutritionPages,
   parseNutritionPlanTemplateSnapshot,
+  parseNutritionTemplateAuthoringAccess,
   type AdminNutritionTemplateReviewDetail,
   type AdminNutritionTemplateReviewItem,
   type NutritionAssignedPlanRead,
@@ -14,6 +15,7 @@ import {
   type NutritionResourceExport,
   type NutritionTemplateAssignmentReceipt,
   type NutritionTemplateAssignmentStatus,
+  type NutritionTemplateAuthoringAccess,
   type NutritionTemplateReviewStatus,
   type NutritionTemplateVersionDetail,
   type NutritionTemplateVersionStatus,
@@ -61,6 +63,7 @@ function parseVersionStatus(value: unknown): NutritionTemplateVersionStatus | nu
   if (!isRecord(value) || !isString(value.version_id) || !Number.isInteger(value.source_revision) ||
       !isString(value.title) || !reviewStatus(value.review_status) ||
       typeof value.assignment_stopped !== "boolean" || typeof value.recalled !== "boolean" ||
+      typeof value.is_test_resource !== "boolean" ||
       !isString(value.submitted_at) || !isString(value.review_note) ||
       !isCount(value.assignment_count) || !isCount(value.total_count)) return null;
   return {
@@ -70,6 +73,7 @@ function parseVersionStatus(value: unknown): NutritionTemplateVersionStatus | nu
     review_status: value.review_status,
     assignment_stopped: value.assignment_stopped,
     recalled: value.recalled,
+    is_test_resource: value.is_test_resource,
     submitted_at: value.submitted_at,
     review_note: value.review_note,
     assignment_count: value.assignment_count,
@@ -97,6 +101,7 @@ function parseAdminReviewItem(value: unknown): AdminNutritionTemplateReviewItem 
       !reviewStatus(value.review_status) || !isString(value.author_attribution) ||
       !isString(value.submitted_at) || !isString(value.review_note) ||
       typeof value.assignment_stopped !== "boolean" || typeof value.recalled !== "boolean" ||
+      typeof value.is_test_resource !== "boolean" ||
       !isCount(value.total_count)) return null;
   return {
     version_id: value.version_id,
@@ -108,6 +113,7 @@ function parseAdminReviewItem(value: unknown): AdminNutritionTemplateReviewItem 
     review_note: value.review_note,
     assignment_stopped: value.assignment_stopped,
     recalled: value.recalled,
+    is_test_resource: value.is_test_resource,
     total_count: value.total_count,
   };
 }
@@ -116,6 +122,7 @@ function parseAssignedSummary(value: unknown): NutritionAssignedPlanSummary | nu
   if (!isRecord(value) || !isString(value.assignment_id) || !isString(value.title) ||
       !Number.isInteger(value.duration_days) || !isString(value.author_attribution) ||
       !isString(value.assigned_at) || typeof value.recalled !== "boolean" ||
+      typeof value.is_test_resource !== "boolean" ||
       !isCount(value.total_count)) return null;
   return {
     assignment_id: value.assignment_id,
@@ -124,6 +131,7 @@ function parseAssignedSummary(value: unknown): NutritionAssignedPlanSummary | nu
     author_attribution: value.author_attribution,
     assigned_at: value.assigned_at,
     recalled: value.recalled,
+    is_test_resource: value.is_test_resource,
     total_count: value.total_count,
   };
 }
@@ -177,7 +185,8 @@ export async function loadMyNutritionTemplateVersion(
   if (!isRecord(row) || !isString(row.version_id) || !isString(row.title) ||
       !Number.isInteger(row.duration_days) || !reviewStatus(row.review_status) ||
       !isString(row.submitted_at) || !isString(row.review_note) ||
-      typeof row.assignment_stopped !== "boolean" || typeof row.recalled !== "boolean") {
+      typeof row.assignment_stopped !== "boolean" || typeof row.recalled !== "boolean" ||
+      typeof row.is_test_resource !== "boolean" || typeof row.can_assign !== "boolean") {
     throwUnavailable("Template version detail");
   }
   const snapshot = parseNutritionPlanTemplateSnapshot(row.snapshot);
@@ -191,13 +200,26 @@ export async function loadMyNutritionTemplateVersion(
     review_note: row.review_note,
     assignment_stopped: row.assignment_stopped,
     recalled: row.recalled,
+    is_test_resource: row.is_test_resource,
+    can_assign: row.can_assign,
     snapshot,
   };
 }
 
-export async function loadNutritionAssignmentRecipients(): Promise<NutritionLinkedMemberIdentity[]> {
+export async function loadNutritionTemplateAuthoringAccess(): Promise<NutritionTemplateAuthoringAccess> {
+  try {
+    const { data, error } = await (await createClient()).rpc("get_my_nutrition_template_authoring_access");
+    if (error) return "none";
+    return parseNutritionTemplateAuthoringAccess(data);
+  } catch {
+    return "none";
+  }
+}
+
+export async function loadNutritionAssignmentRecipients(versionId: string): Promise<NutritionLinkedMemberIdentity[]> {
   return pagedRpc({
-    client: await createClient(), rpc: "list_linked_member_identities_for_assignment",
+    client: await createClient(), rpc: "list_nutrition_template_assignment_recipients",
+    args: { p_version_id: versionId },
     limit: 100, maximum: 10_000, parse: parseLinkedIdentity,
     identity: (row) => row.id, label: "Linked member list",
   });
@@ -329,17 +351,20 @@ export async function assignNutritionPlanTemplate(input: {
   }
   const rows = data.map((value) => {
     if (!isRecord(value) || !isString(value.assignment_id) || !isString(value.recipient_id) ||
-        !isString(value.assigned_at) || typeof value.created !== "boolean") return null;
+        !isString(value.assigned_at) || typeof value.created !== "boolean" ||
+        typeof value.is_test_resource !== "boolean") return null;
     return {
       assignment_id: value.assignment_id,
       recipient_id: value.recipient_id,
       assigned_at: value.assigned_at,
       created: value.created,
+      is_test_resource: value.is_test_resource,
     };
   });
   if (rows.some((row) => row === null) ||
       new Set((rows as NutritionTemplateAssignmentReceipt[]).map((row) => row.recipient_id)).size !== input.recipientIds.length ||
-      input.recipientIds.some((id) => !(rows as NutritionTemplateAssignmentReceipt[]).some((row) => row.recipient_id === id))) {
+      input.recipientIds.some((id) => !(rows as NutritionTemplateAssignmentReceipt[]).some((row) => row.recipient_id === id)) ||
+      new Set((rows as NutritionTemplateAssignmentReceipt[]).map((row) => row.is_test_resource)).size !== 1) {
     throwUnavailable("Nutrition plan assignment");
   }
   return rows as NutritionTemplateAssignmentReceipt[];

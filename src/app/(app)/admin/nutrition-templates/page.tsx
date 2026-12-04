@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { loadAdminNutritionPlanReviews } from "@/lib/nutrition-plan-assignments-server";
 import type { NutritionTemplateReviewStatus } from "@/lib/nutrition-plan-assignments";
+import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
 
 export const metadata: Metadata = { title: "Nutrition template review" };
 
@@ -27,7 +28,7 @@ export default async function AdminNutritionTemplatesPage({
       <header className="space-y-3">
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Admin review only</p>
         <h1 className="text-4xl sm:text-5xl">Nutrition template review</h1>
-        <p className="max-w-3xl text-muted">Review the exact frozen version submitted by an approved nutrition professional. Admins do not create templates or approve their own content.</p>
+        <p className="max-w-3xl text-muted">Review the exact frozen version submitted through the approved or controlled test lane. Admins do not create templates or approve their own content.</p>
       </header>
       <nav aria-label="Review status" className="flex flex-wrap gap-2">
         {filters.map((filter) => (
@@ -46,6 +47,7 @@ export default async function AdminNutritionTemplatesPage({
                 <p className="text-xs font-bold uppercase tracking-wider text-accent">{item.review_status} · {item.duration_days} days</p>
                 <h2 className="mt-1 text-xl font-semibold">{item.title}</h2>
                 <p className="mt-1 text-sm text-muted">Submitted by {item.author_attribution}</p>
+                {item.is_test_resource && <div className="mt-3"><NutritionTestResourceNotice isTestResource /></div>}
                 {item.assignment_stopped && <p className="mt-1 text-xs text-muted">New assignments stopped</p>}
                 {item.recalled && <p className="mt-1 text-xs font-semibold text-danger">Safety recalled</p>}
               </div>

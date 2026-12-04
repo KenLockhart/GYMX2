@@ -4,7 +4,11 @@ import { NutritionMealPlanEditor } from "@/components/nutrition-meal-plans/meal-
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { loadOwnNutritionMealPlan } from "@/lib/nutrition-meal-plans-server";
 import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
-import { loadOwnNutritionTemplateVersions } from "@/lib/nutrition-plan-assignments-server";
+import type { NutritionTemplateAuthoringAccess, NutritionTemplateVersionStatus } from "@/lib/nutrition-plan-assignments";
+import {
+  loadNutritionTemplateAuthoringAccess,
+  loadOwnNutritionTemplateVersions,
+} from "@/lib/nutrition-plan-assignments-server";
 
 export const metadata: Metadata = { title: "Private meal plan" };
 
@@ -14,16 +18,40 @@ export default async function NutritionMealPlanPage({
   params: Promise<{ id: string }>;
 }) {
   const { profile } = await requireAuthenticatedAccount();
-  const canAuthor = await canAuthorPrivateNutritionContent(profile.role);
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const data = await loadOwnNutritionMealPlan(id, profile.id);
-  const templateVersions = canAuthor && data.plan.is_template
-    ? await loadOwnNutritionTemplateVersions(data.plan.id)
-    : [];
+  const [canAuthor, data] = await Promise.all([
+    canAuthorPrivateNutritionContent(profile.role),
+    loadOwnNutritionMealPlan(id, profile.id),
+  ]);
+  let templateAuthoringAccess: NutritionTemplateAuthoringAccess = "none";
+  let templateVersions: Pick<NutritionTemplateVersionStatus,
+    "version_id" | "source_revision" | "review_status" | "assignment_stopped" | "recalled" | "is_test_resource">[] = [];
+  if (data.plan.is_template) {
+    const [access, versions] = await Promise.all([
+      loadNutritionTemplateAuthoringAccess(),
+      loadOwnNutritionTemplateVersions(data.plan.id),
+    ]);
+    templateAuthoringAccess = access;
+    templateVersions = versions.map(({ version_id, source_revision, review_status, assignment_stopped, recalled, is_test_resource }) => ({
+      version_id,
+      source_revision,
+      review_status,
+      assignment_stopped,
+      recalled,
+      is_test_resource,
+    }));
+  }
   return (
     <main className="mx-auto max-w-7xl">
-      <NutritionMealPlanEditor key={`${data.plan.id}:${data.plan.revision}`} {...data} canAuthor={canAuthor} templateVersions={templateVersions} />
+      <NutritionMealPlanEditor
+        key={`${data.plan.id}:${data.plan.revision}`}
+        {...data}
+        canAuthor={canAuthor}
+        canSubmitTemplate={templateAuthoringAccess !== "none" && data.plan.is_template}
+        templateAuthoringMode={templateAuthoringAccess}
+        templateVersions={templateVersions}
+      />
     </main>
   );
 }

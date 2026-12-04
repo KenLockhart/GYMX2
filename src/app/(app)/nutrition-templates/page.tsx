@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireAuthenticatedAccount } from "@/lib/auth";
-import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 import { loadOwnNutritionMealPlans } from "@/lib/nutrition-meal-plans-server";
 import {
+  loadNutritionTemplateAuthoringAccess,
   loadMyNutritionTemplateAssignmentStatus,
 } from "@/lib/nutrition-plan-assignments-server";
+import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
 
 export const metadata: Metadata = { title: "Nutrition template workspace" };
 
@@ -16,11 +17,11 @@ export default async function NutritionTemplatesPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const account = await requireAuthenticatedAccount();
-  if (!(await canAuthorPrivateNutritionContent(account.profile.role))) redirect("/dashboard");
   const query = await searchParams;
   const requestedPage = Number(query.page ?? 0);
   const page = Number.isSafeInteger(requestedPage) && requestedPage >= 0 && requestedPage <= 10_000 ? requestedPage : 0;
-  const [{ plans, total, pageSize }, versions] = await Promise.all([
+  const [authoringAccess, { plans, total, pageSize }, versions] = await Promise.all([
+    loadNutritionTemplateAuthoringAccess(),
     loadOwnNutritionMealPlans(account.profile.id, page),
     loadMyNutritionTemplateAssignmentStatus(),
   ]);
@@ -31,9 +32,11 @@ export default async function NutritionTemplatesPage({
   return (
     <main className="mx-auto max-w-6xl space-y-8">
       <header className="space-y-3">
-        <p className="text-xs font-bold uppercase tracking-widest text-accent">Approved nutrition professionals</p>
+        <p className="text-xs font-bold uppercase tracking-widest text-accent">Private template versions</p>
         <h1 className="text-4xl sm:text-5xl">Nutrition template workspace</h1>
-        <p className="max-w-3xl text-muted">Submit an exact revision of one of your private templates for review. After approval, you can assign that fixed version to currently linked members. Members cannot edit the reviewed content.</p>
+        <p className="max-w-3xl text-muted">Your private source templates and submission history are owner-scoped. A current template permission is required to submit or assign versions; members cannot edit reviewed content.</p>
+        {authoringAccess === "none" && <p role="status" className="max-w-3xl rounded-xl border border-border bg-surface p-4 text-sm text-muted">This account has no current permission to submit or assign template versions. Your existing source and submission history remain available here.</p>}
+        {authoringAccess === "test_only" && <p role="status" className="max-w-3xl rounded-xl border border-border bg-surface p-4 text-sm text-muted">Template actions are limited to the authorized test scope. Only resources explicitly marked as test-only receive the test label.</p>}
         <Link className="btn-secondary inline-flex" href="/nutrition-meal-plans">Open your private meal plans</Link>
       </header>
 
@@ -81,6 +84,7 @@ export default async function NutritionTemplatesPage({
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wider text-accent">Revision {version.source_revision} · {version.review_status}</p>
                   <h3 className="mt-1 text-lg font-semibold">{version.title}</h3>
+                  {version.is_test_resource && <div className="mt-3"><NutritionTestResourceNotice isTestResource /></div>}
                   <p className="mt-1 text-sm text-muted">{version.assignment_count} member assignment{version.assignment_count === 1 ? "" : "s"}</p>
                   {version.assignment_stopped && <p className="mt-1 text-xs text-muted">New assignments stopped</p>}
                   {version.recalled && <p className="mt-1 text-xs font-semibold text-danger">Safety recalled</p>}

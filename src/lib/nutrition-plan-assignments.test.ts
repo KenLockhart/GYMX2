@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   collectCompleteNutritionPages,
   parseNutritionPlanTemplateSnapshot,
+  parseNutritionTemplateAuthoringAccess,
   templateAccessState,
 } from "@/lib/nutrition-plan-assignments";
 
@@ -53,6 +54,14 @@ function snapshot() {
 }
 
 describe("nutrition plan assignment DTOs", () => {
+  it("accepts only the closed authoring access states and fails closed otherwise", () => {
+    expect(parseNutritionTemplateAuthoringAccess("approved")).toBe("approved");
+    expect(parseNutritionTemplateAuthoringAccess("test_only")).toBe("test_only");
+    expect(parseNutritionTemplateAuthoringAccess("none")).toBe("none");
+    expect(parseNutritionTemplateAuthoringAccess("admin")).toBe("none");
+    expect(parseNutritionTemplateAuthoringAccess(null)).toBe("none");
+  });
+
   it("parses complete snapshots and strips every unexpected source identifier", () => {
     const parsed = parseNutritionPlanTemplateSnapshot(snapshot());
     expect(parsed).not.toBeNull();

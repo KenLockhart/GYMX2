@@ -14,9 +14,11 @@ import { assignNutritionTemplateMembers } from "@/app/(app)/nutrition-templates/
 export function NutritionTemplateAssignmentForm({
   versionId,
   members,
+  isTestResource,
 }: {
   versionId: string;
   members: NutritionLinkedMemberIdentity[];
+  isTestResource: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState("");
@@ -72,14 +74,20 @@ export function NutritionTemplateAssignmentForm({
     <form onSubmit={submit} className="space-y-4 rounded-2xl border border-border bg-surface p-5">
       <div>
         <h3 className="text-xl font-semibold">Assign this approved version</h3>
-        <p className="mt-1 text-sm text-muted">Only your currently linked members can be selected. Members receive a fixed read-only copy of this reviewed version.</p>
+        <p className="mt-1 text-sm text-muted">
+          {isTestResource
+            ? "Only recipients currently eligible for this exact test version are listed. They receive a fixed read-only copy."
+            : "Only members currently linked to you can be selected. They receive a fixed read-only copy of this reviewed version."}
+        </p>
       </div>
       {members.length === 0 ? (
-        <p className="rounded-xl border border-border p-3 text-sm text-muted">No linked members are currently available for assignment.</p>
+        <p className="rounded-xl border border-border p-3 text-sm text-muted">
+          {isTestResource ? "No authorized test recipients are currently available for this version." : "No linked members are currently available for assignment."}
+        </p>
       ) : (
         <>
           <label className="block space-y-1.5">
-            <span className="text-sm font-medium">Find a linked member</span>
+            <span className="text-sm font-medium">{isTestResource ? "Find an authorized test recipient" : "Find a linked member"}</span>
             <input className="field-input" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} maxLength={120} disabled={pending} />
           </label>
           <fieldset className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-border p-3">
