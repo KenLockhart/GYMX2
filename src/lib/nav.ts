@@ -99,10 +99,10 @@ export function menuGroups(
       item("/profile", "Profile and settings", "profile"),
       item("/notifications", "Notifications", "notifications"),
       ...(role === "member"
-        ? [item("/nutrition-journal", "Food and water journal", "track")]
-        : []),
-      ...(showNutritionAuthoring
-        ? [item("/nutrition-studio", "Food library and recipes", "library")]
+        ? [
+            item("/assigned-meal-plans", "Assigned meal plans", "library"),
+            item("/nutrition-journal", "Food and water journal", "track"),
+          ]
         : []),
       item("/nutrition-meal-plans", "Meal plans and groceries", "library"),
       item("/membership", "Platform membership", "memberships"),
@@ -134,6 +134,15 @@ export function menuGroups(
     ];
   if (role === "coach")
     return [
+      ...(showNutritionAuthoring
+        ? [{
+            title: "Nutrition tools",
+            items: [
+              item("/nutrition-studio", "Food library and recipes", "library"),
+              item("/nutrition-templates", "Template workspace", "programs"),
+            ],
+          }]
+        : []),
       {
         title: trainerProfile ? "Coaching" : "Professional",
         items: [
@@ -210,6 +219,7 @@ export const ADMIN_NAV: { overview: NavItem; groups: NavGroup[] } = {
         item("/admin/reviews", "Reviews", "reviews"),
         item("/admin/messages", "Conversations", "conversations"),
         item("/admin/daily-content", "Daily content", "dailyContent"),
+        item("/admin/nutrition-templates", "Nutrition template review", "reviews"),
         item("/admin/emails", "Emails", "emails"),
       ],
     },

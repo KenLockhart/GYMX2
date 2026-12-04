@@ -63,6 +63,7 @@ export const dashboard: Messages["dashboard"] = {
   dailyCheckin: "Check-in diario",
   requestSession: "Agendar una sesión",
   logNutrition: "Registrar nutrición / comidas",
+  assignedMealPlans: "Planes de comidas asignados",
   visitArmory: "Visitar la Armory",
   findCoach: "Encontrar un coach",
   giveTask: "Asignar una Tarea",

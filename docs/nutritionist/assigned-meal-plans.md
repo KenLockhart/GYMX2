@@ -1,0 +1,15 @@
+# Reviewed Nutrition Meal Plans
+
+This local feature uses existing private Nutrition meal plans as the source for immutable reviewed versions. Only a nutrition professional with current approved authoring access can submit an exact template revision. An administrator reviews that frozen version; an admin cannot author or approve their own version. A source edit does not alter a submitted snapshot and requires a separate submission.
+
+For a normal approved version, the author may assign the fixed version to currently linked members. A test-only version uses its own server-authorized recipient scope. Assignment requests are idempotent, limited to 100 selected recipients at a time, and do not create editable member plan copies. A later unlink does not remove a member's existing assignment. Members can read and print their own assigned versions but cannot edit them. Assigned plan records are separate from member food and water journal entries; there is no automatic logging or aggregate tracking update.
+
+The member view checks the current account role, resource-country choice, recall state, and GYMX2 membership on every read. A country choice is a self-declaration and is not a verified-location claim. When access is denied, the server returns assignment metadata without the fixed plan body. A safety recall hides the body and cannot be reversed. Stopping new assignments leaves existing assignments available unless an administrator separately recalls that version.
+
+The content is general nutrition education, not individualized medical advice, diagnosis, treatment, or clinical nutrition service. Saved source facts and allergen statements are copied into the fixed version; unknown nutrient values remain unknown. Food labels and allergens can change, so members should check current product labels.
+
+The account export includes only the owner-scoped country preference, received-assignment metadata, and submitted-template metadata provided by the export RPC. It does not export the shared fixed content body through this integration. The metadata includes the database's test-resource flag so exported records retain their test-only status.
+
+Template submission and assignment have separate approved and test-only access scopes. A test-only version is visibly labeled in the author, Admin, member, and print views. Admin review of a test version does not verify professional credentials. Its member attribution is the generic GYMX2 test account, and its assignment picker receives only recipients authorized for that exact test version by the server. Normal versions are not labeled as test resources. Owner-scoped submission history stays readable after template capability changes, while submit and assignment actions remain disabled and are independently rechecked by the server and database.
+
+The test-only lane depends on the database's explicit operator eligibility and per-version recipient allowlist. It is not a general member-sharing feature. No provider, payment, external notification, or medical/clinical service is part of this feature.

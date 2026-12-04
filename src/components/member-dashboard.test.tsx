@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { en } from "@/i18n/en";
+import type { Messages } from "@/i18n/messages";
+import { es } from "@/i18n/es";
 import type { MemberDashboardData } from "@/lib/member-dashboard-data";
 import type { Profile } from "@/lib/types";
 import { MemberDashboard } from "./member-dashboard";
@@ -44,7 +46,7 @@ const dailyFuel = {
   affirmationError: false,
 };
 
-function renderDashboard(dashboardData: MemberDashboardData) {
+function renderDashboard(dashboardData: MemberDashboardData, copy: Messages["dashboard"] = en.dashboard) {
   return renderToStaticMarkup(
     createElement(MemberDashboard, {
       profile,
@@ -54,7 +56,7 @@ function renderDashboard(dashboardData: MemberDashboardData) {
       tasksCopy: en.tasks,
       libraryCopy: en.library,
       locale: "en",
-      copy: en.dashboard,
+      copy,
       roleLabel: "Member",
       levels: en.options.levels,
       weeklyCheckinDue: false,
@@ -70,6 +72,7 @@ describe("member dashboard rendering", () => {
       ["/checkin/daily", "Daily check-in"],
       ["/calendar/request", "Schedule a session"],
       ["/nutrition-journal", "Log nutrition / meals"],
+      ["/assigned-meal-plans", "Assigned meal plans"],
       ["/coaches", "Find a coach"],
       ["/armory", "Visit the Armory"],
     ]) {
@@ -82,6 +85,14 @@ describe("member dashboard rendering", () => {
     expect(html).toContain("No video has been selected for today yet.");
     expect(html).not.toContain("Member activity");
     expect(html).not.toContain("Edit your profile");
+  });
+
+  it("keeps the assigned-plan dashboard action available in Spanish while retaining the journal action", () => {
+    const html = renderDashboard(data(), es.dashboard);
+    expect(html).toContain('href="/assigned-meal-plans"');
+    expect(html).toContain("Planes de comidas asignados");
+    expect(html).toContain('href="/nutrition-journal"');
+    expect(html).toContain("Registrar nutrición / comidas");
   });
 
   it("hides discovery CTAs after a coach is selected and any purchase is recorded", () => {

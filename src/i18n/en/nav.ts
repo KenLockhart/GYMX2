@@ -15,6 +15,9 @@ export const nav = {
     "/profile": "Profile and settings",
     "/notifications": "Notifications",
     "/nutrition-studio": "Food library and recipes",
+    "/nutrition-templates": "Template workspace",
+    "/admin/nutrition-templates": "Nutrition template review",
+    "/assigned-meal-plans": "Assigned meal plans",
     "/membership": "Platform membership",
     "/armory/purchases": "Purchases",
     "/affiliate": "Affiliate program",
@@ -35,6 +38,7 @@ export const nav = {
   coachGroups: "My community",
   groups: {
     Account: "Account",
+    "Nutrition tools": "Nutrition tools",
     Coaching: "Coaching",
     More: "More",
     "Your training": "Your training",

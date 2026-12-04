@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/types";
 import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
+import { loadNutritionAssignmentExport } from "@/lib/nutrition-plan-assignments-server";
 
 // Everything GYMX2 keeps about one person, read with their own permissions and always filtered
 // to their own rows (admins can read more, so nothing relies on row security alone).
@@ -425,6 +426,9 @@ export async function buildDataExport(
     if (Array.isArray(rows) && rows.length > 0) sections[name] = rows;
   }
 
+  const nutritionAssignments = await loadNutritionAssignmentExport();
+  addNutritionAssignmentExportSections(sections, nutritionAssignments);
+
   const [{ data: links, error: linksError }, identities] = await Promise.all([
     supabase
       .from("coach_members")
@@ -454,4 +458,18 @@ export async function buildDataExport(
     account: accountExportRecord(user.email, profile),
     ...sections,
   };
+}
+
+export function addNutritionAssignmentExportSections(
+  sections: Record<string, unknown[]>,
+  data: {
+    country: Record<string, unknown>[];
+    received_assignments: Record<string, unknown>[];
+    submitted_templates: Record<string, unknown>[];
+  },
+) {
+  if (data.country.length > 0) sections.nutrition_resource_country = data.country;
+  if (data.received_assignments.length > 0) sections.assigned_meal_plan_metadata = data.received_assignments;
+  if (data.submitted_templates.length > 0) sections.submitted_nutrition_template_metadata = data.submitted_templates;
+  return sections;
 }
