@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   getCurrentAccount: vi.fn(),
+  getPlatformEntitlement: vi.fn(),
   rpc: vi.fn(),
   catalogQuery: vi.fn(),
   catalogRows: [] as unknown[],
@@ -16,9 +17,10 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...props }: { href: string; children: React.ReactNode; [key: string]: unknown }) =>
     createElement("a", { href, ...props }, children),
 }));
+vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("notFound"); } }));
 vi.mock("@/components/armory-public-header", () => ({ ArmoryPublicHeader: () => createElement("header", null, "Armory") }));
 vi.mock("@/lib/auth", () => ({ getCurrentAccount: mocks.getCurrentAccount }));
-vi.mock("@/lib/platform-membership-server", () => ({ getPlatformEntitlement: vi.fn() }));
+vi.mock("@/lib/platform-membership-server", () => ({ getPlatformEntitlement: mocks.getPlatformEntitlement }));
 vi.mock("@/lib/supabase/env", () => ({ getSupabaseEnv: () => ({ url: "https://supabase.example" }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/i18n/server", () => ({ getTr: async () => (value: string) => value }));
@@ -70,6 +72,7 @@ describe("Armory Printful sale-link cards", () => {
     vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "true");
     vi.stubEnv("PRINTFUL_APPAREL_FULFILLMENT_ENABLED", "true");
     mocks.getCurrentAccount.mockResolvedValue(null);
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: false, entitlement: null });
     mocks.catalogQuery.mockImplementation(() => {
       const rows = mocks.fromCall++ === 0 ? mocks.catalogRows : mocks.publicProjectionRows;
       return queryResult(rows);
@@ -162,5 +165,65 @@ describe("Armory Printful sale-link cards", () => {
     );
     expect(adminHtml).toContain("Add an item");
     expect(adminHtml).not.toContain("Add an E-Book");
+  });
+
+  it("hides the three restricted category tabs from guests while leaving Supplements unchanged", async () => {
+    const html = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain('href="/armory?category=supplements"');
+    expect(html).not.toContain('href="/armory?category=peptides"');
+    expect(html).not.toContain('href="/armory?category=doctor_network"');
+    expect(html).not.toContain('href="/armory?category=partners"');
+  });
+
+  it("hides restricted rows from Basic members even if the query returns them", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "basic-id", role: "member" } });
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: true, entitlement: { tier: "regular" } });
+    mocks.catalogRows = [
+      { ...(mocks.catalogRows[0] as Record<string, unknown>), category: "partners", title: "Restricted partner", image_path: "restricted/restricted-partner.png" },
+      { ...(mocks.catalogRows[0] as Record<string, unknown>), category: "supplements", title: "Existing Supplements" },
+    ];
+
+    const html = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+
+    expect(html).toContain("Existing Supplements");
+    expect(html).not.toContain("Restricted partner");
+    expect(html).not.toContain("restricted/restricted-partner.png");
+    expect(html).not.toContain('href="/armory?category=partners"');
+  });
+
+  it("does not render a restricted category for Basic direct category URLs", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "basic-id", role: "member" } });
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: true, entitlement: { tier: "regular" } });
+
+    await expect(PublicArmoryPage({
+      searchParams: Promise.resolve({ category: "peptides" }),
+    })).rejects.toThrow("notFound");
+  });
+
+  it("shows restricted category tabs to Premium members, coaches, and admins", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "premium-id", role: "member" } });
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: true, entitlement: { tier: "premium" } });
+    const premiumHtml = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+    expect(premiumHtml).toContain('href="/armory?category=peptides"');
+    expect(premiumHtml).toContain('href="/armory?category=doctor_network"');
+    expect(premiumHtml).toContain('href="/armory?category=partners"');
+
+    mocks.getCurrentAccount.mockResolvedValue({
+      profile: { id: "coach-id", role: "coach", requested_professional_classification: "fitness_trainer" },
+    });
+    const coachHtml = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+    expect(coachHtml).toContain('href="/armory?category=doctor_network"');
+
+    mocks.getCurrentAccount.mockResolvedValue({
+      profile: { id: "nutritionist-id", role: "coach", requested_professional_classification: "nutritionist" },
+    });
+    const nutritionistHtml = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+    expect(nutritionistHtml).toContain('href="/armory?category=peptides"');
+
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "admin-id", role: "admin" } });
+    const adminHtml = renderToStaticMarkup(await PublicArmoryPage({ searchParams: Promise.resolve({}) }));
+    expect(adminHtml).toContain('href="/armory?category=partners"');
+    expect(adminHtml).toContain('href="/armory?category=other"');
   });
 });

@@ -36,6 +36,15 @@ export const ARMORY_CATEGORY_VALUES = [
 export const ARMORY_AUDIENCE_VALUES = ["everyone", "premium"] as const;
 export type ArmoryAudience = (typeof ARMORY_AUDIENCE_VALUES)[number];
 
+// These categories are available only to Premium members and professional/admin accounts.
+// Nutritionists use the existing `coach` role; do not add a separate role for them.
+export const RESTRICTED_ARMORY_CATEGORIES = [
+  "peptides",
+  "doctor_network",
+  "partners",
+] as const;
+export type RestrictedArmoryCategory = (typeof RESTRICTED_ARMORY_CATEGORIES)[number];
+
 export type ArmoryCategory = (typeof ARMORY_CATEGORIES)[number]["value"];
 export type ArmoryKind = "link" | "download" | "paid" | "product" | "preview";
 
@@ -49,6 +58,33 @@ export function canAccessArmoryAudience(
 ) {
   return requiredMembershipTier === "everyone" ||
     (requiredMembershipTier === "premium" && tier === "premium");
+}
+
+export function canAccessArmoryCategory(
+  category: unknown,
+  role: unknown,
+  tier: unknown,
+) {
+  if (!isCategory(category)) return false;
+  if (!RESTRICTED_ARMORY_CATEGORIES.includes(category as RestrictedArmoryCategory)) return true;
+  if (role === "admin" || role === "coach") return true;
+  return role === "member" && tier === "premium";
+}
+
+export function canAccessArmoryItemAudience(
+  requiredMembershipTier: unknown,
+  category: unknown,
+  role: unknown,
+  tier: unknown,
+) {
+  if (!canAccessArmoryCategory(category, role, tier)) return false;
+  if (requiredMembershipTier === "everyone") return true;
+  if (requiredMembershipTier !== "premium") return false;
+  if (
+    role === "coach" &&
+    RESTRICTED_ARMORY_CATEGORIES.includes(category as RestrictedArmoryCategory)
+  ) return true;
+  return tier === "premium";
 }
 
 // Gear is shipped, never downloaded, so digital items can't use the Gear category.
