@@ -136,15 +136,18 @@ export default async function ProgramDayVideoPage({
             viewerId: profile.id,
           })
         : await getPlayerUrl(video.cloudflare_uid);
-      if (playerUrl) {
+    } catch {
+      playerUrl = null;
+    }
+    if (playerUrl) {
+      try {
         thumbnailUrl = await getActiveVideoThumbnailUrl({
           scope: { kind: "library", ownerId: video.coach_id, videoId: video.id },
           path: video.thumbnail_path,
         });
+      } catch {
+        // Keep the authorized player when a custom poster is temporarily unavailable.
       }
-    } catch {
-      playerUrl = null;
-      thumbnailUrl = null;
     }
   }
 

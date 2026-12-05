@@ -32,6 +32,7 @@ import { VideoPlayer } from "@/components/video-player";
 import {
   getActiveLibraryThumbnailRevisions,
   getActiveVideoThumbnailRevision,
+  programArtworkRevision,
 } from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -102,7 +103,6 @@ async function loadProgramIntro(input: {
   if (!data || data.paid_program_exclusive !== false || !canPreview) return null;
 
   let playerUrl: string | null = null;
-  let thumbnailRevision = "automatic";
   if (isStreamConfigured()) {
     try {
       playerUrl = await getPlayerUrl(data.cloudflare_uid);
@@ -110,10 +110,11 @@ async function loadProgramIntro(input: {
       playerUrl = null;
     }
   }
-  thumbnailRevision = await getActiveVideoThumbnailRevision({
+  const customThumbnailRevision = await getActiveVideoThumbnailRevision({
     scope: { kind: "library", ownerId: data.coach_id, videoId: data.id },
     path: data.thumbnail_path,
-  }) ?? "automatic";
+  });
+  const thumbnailRevision = programArtworkRevision(data.id, customThumbnailRevision);
   return {
     title: data.title,
     description: data.description,
@@ -396,7 +397,7 @@ export default async function ProgramPage({
           {t.back}
         </Link>
         <ProgramArtwork
-          key={`${program.id}:${intro?.thumbnailRevision ?? "no-intro"}`}
+          key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${intro?.thumbnailRevision ?? "no-intro"}`}
           src={intro?.thumbnailUrl ?? null}
           className="max-w-3xl"
         />

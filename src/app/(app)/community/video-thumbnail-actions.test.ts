@@ -36,7 +36,7 @@ const OTHER_UPLOAD = "44444444-4444-4444-8444-444444444444";
 const UID = "aabbccddeeff00112233445566778899";
 const PATH = `${OWNER}/community/${POST}/${UID}/${UPLOAD}.webp`;
 
-let uploadState: "verified" | "active" = "verified";
+let uploadStates: ("verified" | "active")[] = [];
 let mediaResult: { data: unknown; error: unknown } = { data: null, error: null };
 let activationResult: { data: unknown; error: unknown } = { data: true, error: null };
 let compensationResult: { data: unknown; error: unknown } = { data: true, error: null };
@@ -116,7 +116,7 @@ function input(uploadId = UPLOAD) {
 describe("Community thumbnail attachment commit proof", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    uploadState = "verified";
+    uploadStates = ["verified", "active"];
     mediaResult = { data: null, error: null };
     activationResult = { data: true, error: null };
     compensationResult = { data: true, error: null };
@@ -134,7 +134,7 @@ describe("Community thumbnail attachment commit proof", () => {
       community_post_id: POST,
       community_video_uid: UID,
       path: PATH,
-      state: uploadState,
+      state: uploadStates.shift() ?? "verified",
       content_type: "image/webp",
       expected_size: 1500,
     }));
@@ -145,7 +145,7 @@ describe("Community thumbnail attachment commit proof", () => {
   });
 
   it("uses one atomic server mutation and verifies the exact media reference", async () => {
-    uploadState = "active";
+    uploadStates = ["verified", "active"];
     mediaResult = { data: { post_id: POST, kind: "video", video_uid: UID, thumbnail_path: PATH }, error: null };
 
     await expect(createPost(input())).resolves.toEqual({ id: POST });
@@ -163,7 +163,7 @@ describe("Community thumbnail attachment commit proof", () => {
   });
 
   it("rejects a replay after the exact upload is already active", async () => {
-    uploadState = "active";
+    uploadStates = ["active"];
 
     await expect(createPost(input())).resolves.toHaveProperty("error");
 
@@ -192,7 +192,7 @@ describe("Community thumbnail attachment commit proof", () => {
   });
 
   it("treats a lost RPC response as committed only when the exact active registry path is attached", async () => {
-    uploadState = "active";
+    uploadStates = ["verified", "active"];
     activationResult = { data: null, error: { message: "connection lost" } };
     mediaResult = { data: { post_id: POST, kind: "video", video_uid: UID, thumbnail_path: PATH }, error: null };
 
@@ -205,6 +205,7 @@ describe("Community thumbnail attachment commit proof", () => {
   });
 
   it("does not compensate or remove an object after an ambiguous write and unreadable reference", async () => {
+    uploadStates = ["verified", "verified"];
     activationResult = { data: null, error: { message: "connection lost" } };
     mediaResult = { data: null, error: { message: "read failed" } };
 
@@ -214,7 +215,7 @@ describe("Community thumbnail attachment commit proof", () => {
   });
 
   it("preserves a concurrent exact active attachment and retires only its losing verified candidate", async () => {
-    uploadState = "verified";
+    uploadStates = ["verified", "verified"];
     activationResult = { data: null, error: { code: "23505", message: "already attached" } };
     mediaResult = {
       data: {
@@ -231,6 +232,7 @@ describe("Community thumbnail attachment commit proof", () => {
   });
 
   it("does not retire an upload when compensating deletion cannot be confirmed", async () => {
+    uploadStates = ["verified", "verified"];
     activationResult = { data: null, error: { code: "23514", message: "rejected" } };
     compensationResult = { data: false, error: null };
 

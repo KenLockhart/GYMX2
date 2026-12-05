@@ -75,6 +75,25 @@ reset role;
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c1000000-0000-4000-8000-000000000001","role":"authenticated"}';
+select ok(
+  has_column_privilege('authenticated', 'public.posts', 'id', 'INSERT'),
+  'authenticated has only the additional parent-ID column privilege needed for thumbnail posts'
+);
+select lives_ok(
+  $$insert into public.posts (id, author_id, kind, body, audience, coach_id)
+    values ('e1000000-0000-4000-8000-000000000009', 'c1000000-0000-4000-8000-000000000001', 'workout', 'Custom thumbnail parent', 'everyone', null)$$,
+  'an authenticated author can insert its preallocated parent post for custom video media'
+);
+select throws_ok(
+  $$insert into public.posts (id, author_id, kind, body, audience, coach_id)
+    values ('e1000000-0000-4000-8000-000000000010', 'c1000000-0000-4000-8000-000000000002', 'workout', 'Foreign author', 'everyone', null)$$,
+  '42501', null, 'RLS still rejects a preallocated post ID with another author'
+);
+select throws_ok(
+  $$insert into public.posts (id, author_id, kind, body, audience, coach_id)
+    values ('e1000000-0000-4000-8000-000000000011', 'c1000000-0000-4000-8000-000000000001', 'announcement', 'Forbidden audience', 'only_me', null)$$,
+  '42501', null, 'RLS still rejects a post kind forbidden for its requested audience'
+);
 select lives_ok(
   $$update public.videos set title = 'Edited title' where id = 'd1000000-0000-4000-8000-000000000001'$$,
   'an unrelated video metadata edit keeps its exact current thumbnail reference'

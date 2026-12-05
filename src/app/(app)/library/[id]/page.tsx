@@ -33,12 +33,17 @@ async function loadPlayer(videoId: string) {
       .single();
     if (!data) return null;
     const playerUrl = await getPlayerUrl(data.cloudflare_uid);
-    const posterUrl = data.paid_program_exclusive
-      ? null
-      : await getActiveVideoThumbnailUrl({
+    let posterUrl: string | null = null;
+    if (!data.paid_program_exclusive) {
+      try {
+        posterUrl = await getActiveVideoThumbnailUrl({
           scope: { kind: "library", ownerId: data.coach_id, videoId: data.id },
           path: data.thumbnail_path,
         });
+      } catch {
+        // A poster failure must not discard the already-authorized player URL.
+      }
+    }
     return { playerUrl, posterUrl };
   } catch (error) {
     console.error(error);

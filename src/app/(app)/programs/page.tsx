@@ -6,7 +6,10 @@ import { requireAuthenticatedAccount } from "@/lib/auth";
 import { progressPercent, unlockedThrough } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
 import { createClient } from "@/lib/supabase/server";
-import { getActiveLibraryThumbnailRevisions } from "@/lib/video-thumbnail-read";
+import {
+  getActiveLibraryThumbnailRevisions,
+  programArtworkRevision,
+} from "@/lib/video-thumbnail-read";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).programs.title };
@@ -102,16 +105,17 @@ export default async function ProgramsPage() {
             <ul className="grid gap-3 md:grid-cols-2">
               {accessibleMine.map((row) => {
                 const program = row.program!;
-                const thumbnailRevision = program.intro_video_id
-                  ? thumbnailRevisions.get(program.intro_video_id) ?? "automatic"
-                  : "no-intro";
+                const thumbnailRevision = programArtworkRevision(
+                  program.intro_video_id,
+                  program.intro_video_id ? thumbnailRevisions.get(program.intro_video_id) ?? null : null,
+                );
                 const total = program.program_days[0]?.count ?? 0;
                 const done = row.program_day_completions[0]?.count ?? 0;
                 const percent = progressPercent(done, total);
                 return (
                   <li key={row.id} className="rounded-lg border border-border bg-surface p-4">
                     <ProgramArtwork
-                      key={`${program.id}:${thumbnailRevision}`}
+                      key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
                       src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                       className="mb-3"
                     />
@@ -131,13 +135,14 @@ export default async function ProgramsPage() {
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
             {programs.map((program) => {
-              const thumbnailRevision = program.intro_video_id
-                ? thumbnailRevisions.get(program.intro_video_id) ?? "automatic"
-                : "no-intro";
+              const thumbnailRevision = programArtworkRevision(
+                program.intro_video_id,
+                program.intro_video_id ? thumbnailRevisions.get(program.intro_video_id) ?? null : null,
+              );
               return (
               <li key={program.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <ProgramArtwork
-                  key={`${program.id}:${thumbnailRevision}`}
+                  key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
                   src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                   className="w-32"
                 />
@@ -213,15 +218,18 @@ export default async function ProgramsPage() {
               const total = row.program ? dayCounts.get(row.program.id) ?? 0 : 0;
               const done = row.program_day_completions[0]?.count ?? 0;
               const percent = progressPercent(done, total);
-              const thumbnailRevision = row.program?.intro_video_id
-                ? thumbnailRevisions.get(row.program.intro_video_id) ?? "automatic"
-                : "no-intro";
+              const thumbnailRevision = programArtworkRevision(
+                row.program?.intro_video_id ?? null,
+                row.program?.intro_video_id
+                  ? thumbnailRevisions.get(row.program.intro_video_id) ?? null
+                  : null,
+              );
               return (
                 <li key={row.id} className="rounded-lg border border-border bg-surface p-4">
                   {row.program ? (
                       <>
                         <ProgramArtwork
-                          key={`${row.program.id}:${thumbnailRevision}`}
+                          key={`${row.program.id}:${row.program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
                           src={row.program.intro_video_id ? `/api/programs/${row.program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                           className="mb-3"
                         />
@@ -246,13 +254,14 @@ export default async function ProgramsPage() {
         ) : (
           <ul className="grid gap-3 md:grid-cols-2">
             {open.map((program) => {
-              const thumbnailRevision = program.intro_video_id
-                ? thumbnailRevisions.get(program.intro_video_id) ?? "automatic"
-                : "no-intro";
+              const thumbnailRevision = programArtworkRevision(
+                program.intro_video_id,
+                program.intro_video_id ? thumbnailRevisions.get(program.intro_video_id) ?? null : null,
+              );
               return (
               <li key={program.id} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
                 <ProgramArtwork
-                  key={`${program.id}:${thumbnailRevision}`}
+                  key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
                   src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                 />
                 <div>

@@ -111,8 +111,10 @@ export async function toPostDTOs(
           const url = state.status === "ready"
             ? await getPlayerUrl(row.video_uid!)
             : null;
-          const thumbnailUrl = state.status === "ready" && post
-            ? await getActiveVideoThumbnailUrl({
+          let thumbnailUrl: string | null = null;
+          if (state.status === "ready" && post && url) {
+            try {
+              thumbnailUrl = await getActiveVideoThumbnailUrl({
                 scope: {
                   kind: "community",
                   ownerId: post.author_id,
@@ -120,8 +122,11 @@ export async function toPostDTOs(
                   videoUid: row.video_uid!,
                 },
                 path: row.thumbnail_path,
-              })
-            : null;
+              });
+            } catch {
+              // Keep the successfully authorized video playable without its custom poster.
+            }
+          }
           videos.set(row.post_id, {
             status:
               state.status === "ready"

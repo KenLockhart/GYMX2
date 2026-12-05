@@ -54,6 +54,10 @@ alter table public.post_media
 create unique index post_media_thumbnail_path_unique
   on public.post_media (thumbnail_path) where thumbnail_path is not null;
 
+-- Community createPost preallocates the parent ID for atomic thumbnail attachment.
+-- The existing author/audience column grants and RLS policy still govern every insert.
+grant insert (id) on public.posts to authenticated;
+
 -- The existing Community table allows authenticated media inserts. A thumbnail path is accepted
 -- only from a trusted server mutation and only when its registry row names this exact owner and
 -- media entity; ordinary Community inserts remain available with thumbnail_path = null.

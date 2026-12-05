@@ -17,7 +17,7 @@ function notFound() {
 // Resolve the thumbnail through the program's one canonical intro reference.
 // Program RLS is the audience gate; never accept a video ID from the request.
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const account = await getCurrentAccount();
@@ -59,22 +59,24 @@ export async function GET(
   });
   if (!allowed) return notFound();
 
-  try {
-    const customUrl = await getActiveVideoThumbnailUrl({
-      scope: { kind: "library", ownerId: video.coach_id, videoId: video.id },
-      path: video.thumbnail_path,
-    });
-    if (customUrl) {
-      return NextResponse.redirect(customUrl, {
-        status: 302,
-        headers: {
-          "Cache-Control": "private, no-store",
-          Vary: "Cookie",
-        },
+  if (request.nextUrl.searchParams.get("automatic") !== "1") {
+    try {
+      const customUrl = await getActiveVideoThumbnailUrl({
+        scope: { kind: "library", ownerId: video.coach_id, videoId: video.id },
+        path: video.thumbnail_path,
       });
+      if (customUrl) {
+        return NextResponse.redirect(customUrl, {
+          status: 302,
+          headers: {
+            "Cache-Control": "private, no-store",
+            Vary: "Cookie",
+          },
+        });
+      }
+    } catch {
+      // A missing or unreadable private poster falls through to the provider image.
     }
-  } catch {
-    // A missing or unreadable private poster falls through to the provider image.
   }
 
   if (!isStreamConfigured()) return notFound();

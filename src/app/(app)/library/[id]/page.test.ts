@@ -20,6 +20,9 @@ const mocks = vi.hoisted(() => ({
   loadDailyFuelAssignmentOptions: vi.fn(),
   isStreamConfigured: vi.fn(),
   createClient: vi.fn(),
+  createAdminClient: vi.fn(),
+  getPlayerUrl: vi.fn(),
+  getActiveVideoThumbnailUrl: vi.fn(),
   role: "admin" as "admin" | "coach" | "member",
   locale: "en" as "en" | "es",
   videoStatus: "ready" as "ready" | "processing",
@@ -33,10 +36,11 @@ vi.mock("@/lib/member-daily-fuel-data", () => ({
   loadDailyFuelAssignmentOptions: mocks.loadDailyFuelAssignmentOptions,
 }));
 vi.mock("@/lib/stream", () => ({
-  getPlayerUrl: vi.fn(),
+  getPlayerUrl: mocks.getPlayerUrl,
   isStreamConfigured: mocks.isStreamConfigured,
 }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+vi.mock("@/lib/video-thumbnail-read", () => ({ getActiveVideoThumbnailUrl: mocks.getActiveVideoThumbnailUrl }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 
 const mockGetT = vi.mocked(mocks.getT);
@@ -61,6 +65,7 @@ beforeEach(() => {
   mocks.role = "admin";
   mocks.locale = "en";
   mocks.videoStatus = "ready";
+  mocks.getActiveVideoThumbnailUrl.mockReset();
   mockGetT.mockImplementation(async () => messages[mocks.locale]);
   mockRequireAccount.mockImplementation(async () => ({
     profile: { id: "viewer-id", role: mocks.role },
@@ -89,6 +94,44 @@ beforeEach(() => {
 });
 
 describe("library video page client props", () => {
+  it("keeps the authorized player when custom thumbnail signing fails", async () => {
+    mocks.isStreamConfigured.mockReturnValue(true);
+    mocks.getPlayerUrl.mockResolvedValue("https://stream.example.test/signed-player");
+    mocks.getActiveVideoThumbnailUrl.mockRejectedValue(new Error("private storage unavailable"));
+    const adminQuery = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: {
+          id: "video-id",
+          coach_id: "coach-id",
+          cloudflare_uid: "opaque-stream-uid",
+          thumbnail_path: "coach-id/library/video-id/upload.webp",
+          paid_program_exclusive: false,
+        },
+        error: null,
+      }),
+    };
+    mocks.createAdminClient.mockReturnValue({ from: vi.fn(() => adminQuery) } as never);
+
+    const page = await VideoPage({ params: Promise.resolve({ id: "video-id" }) });
+    const player = Children.toArray(page.props.children).find(
+      (child) => isValidElement(child) && child.type === VideoPlayer,
+    );
+
+    expect(mocks.getPlayerUrl).toHaveBeenCalledWith("opaque-stream-uid");
+    expect(mocks.getActiveVideoThumbnailUrl).toHaveBeenCalledWith({
+      scope: { kind: "library", ownerId: "coach-id", videoId: "video-id" },
+      path: "coach-id/library/video-id/upload.webp",
+    });
+    expect(player).toMatchObject({
+      props: {
+        playerUrl: "https://stream.example.test/signed-player",
+        posterUrl: null,
+      },
+    });
+  });
+
   it.each([
     ["admin", "en"],
     ["admin", "es"],

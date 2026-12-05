@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Children, isValidElement } from "react";
+import { VideoPlayer } from "@/components/video-player";
 
 const mocks = vi.hoisted(() => ({
   requireAuthenticatedAccount: vi.fn(),
@@ -176,6 +178,27 @@ describe("program day playback route", () => {
         ["coach_id", CREATOR_ID],
         ["status", "ready"],
       ],
+    });
+  });
+
+  it("keeps authorized Program playback when custom thumbnail signing fails", async () => {
+    mocks.getActiveVideoThumbnailUrl.mockRejectedValue(new Error("private storage unavailable"));
+
+    const page = await callPage();
+    const player = Children.toArray(page.props.children).find(
+      (child) => isValidElement(child) && child.type === VideoPlayer,
+    );
+
+    expect(mocks.getPlayerUrl).toHaveBeenCalledWith("cloudflare-uid");
+    expect(mocks.getActiveVideoThumbnailUrl).toHaveBeenCalledWith({
+      scope: { kind: "library", ownerId: CREATOR_ID, videoId: VIDEO_ID },
+      path: undefined,
+    });
+    expect(player).toMatchObject({
+      props: {
+        playerUrl: "https://customer.example.test/signed-token/iframe",
+        posterUrl: null,
+      },
     });
   });
 

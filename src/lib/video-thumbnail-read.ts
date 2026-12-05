@@ -113,6 +113,17 @@ export async function getActiveVideoThumbnailRevision(input: {
     : null;
 }
 
+export function programArtworkRevision(
+  introVideoId: string | null,
+  customThumbnailRevision: string | null,
+) {
+  if (!introVideoId) return "no-intro";
+  return createHash("sha256")
+    .update(`${introVideoId}\0${customThumbnailRevision ?? "automatic"}`)
+    .digest("hex")
+    .slice(0, 16);
+}
+
 export async function getActiveVideoThumbnailUrl(input: {
   scope: VideoThumbnailScope;
   path: unknown;

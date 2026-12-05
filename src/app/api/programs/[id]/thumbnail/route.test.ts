@@ -142,6 +142,42 @@ describe("Program thumbnail authorization", () => {
     expect(mocks.getThumbnailUrl).toHaveBeenCalledWith("stream-video-uid");
   });
 
+  it("serves the automatic poster for the same canonical intro when the display flag is set", async () => {
+    setup({});
+
+    const response = await GET(
+      request(`?v=opaque-revision&automatic=1`),
+      { params: Promise.resolve({ id: PROGRAM_ID }) },
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://stream.example.test/signed-thumbnail");
+    expect(mocks.getActiveVideoThumbnailUrl).not.toHaveBeenCalled();
+    expect(mocks.videoEq).toHaveBeenCalledWith("id", VIDEO_ID);
+    expect(mocks.videoEq).not.toHaveBeenCalledWith("id", FOREIGN_VIDEO_ID);
+    expect(mocks.getThumbnailUrl).toHaveBeenCalledWith("stream-video-uid");
+  });
+
+  it("does not let automatic mode bypass Program visibility authorization", async () => {
+    setup({
+      program: {
+        id: PROGRAM_ID,
+        coach_id: CREATOR_ID,
+        published: false,
+        intro_video_id: VIDEO_ID,
+      },
+    });
+
+    const response = await GET(
+      request("?automatic=1"),
+      { params: Promise.resolve({ id: PROGRAM_ID }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(mocks.getActiveVideoThumbnailUrl).not.toHaveBeenCalled();
+    expect(mocks.getThumbnailUrl).not.toHaveBeenCalled();
+  });
+
   it("uses the same published-program visibility gate and hides unavailable references", async () => {
     setup({
       program: {
