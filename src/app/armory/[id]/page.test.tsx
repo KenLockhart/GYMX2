@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
   getCurrentAccount: vi.fn(),
+  getPlatformEntitlement: vi.fn(),
   rpc: vi.fn(),
   publicMaybeSingle: vi.fn(),
   privateMaybeSingle: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock("@/app/(app)/armory/actions", () => ({ removeArmoryItem: vi.fn() }));
 vi.mock("@/lib/purchases", () => ({ confirmCheckoutSession: vi.fn() }));
 vi.mock("@/lib/stripe", () => ({ stripePublishableKey: () => "", isStripeTestMode: () => false }));
 vi.mock("@/lib/auth", () => ({ getCurrentAccount: mocks.getCurrentAccount }));
-vi.mock("@/lib/platform-membership-server", () => ({ getPlatformEntitlement: vi.fn() }));
+vi.mock("@/lib/platform-membership-server", () => ({ getPlatformEntitlement: mocks.getPlatformEntitlement }));
 vi.mock("@/lib/supabase/env", () => ({ getSupabaseEnv: () => ({ url: "https://supabase.example" }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/i18n/server", () => ({ getLocale: async () => "en", getTr: async () => (value: string) => value }));
@@ -67,6 +68,7 @@ describe("Armory Printful sale-link detail", () => {
     vi.stubEnv("PRINTFUL_APPAREL_CHECKOUT_ENABLED", "true");
     vi.stubEnv("PRINTFUL_APPAREL_FULFILLMENT_ENABLED", "true");
     mocks.getCurrentAccount.mockResolvedValue(null);
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: false, entitlement: null });
     mocks.publicMaybeSingle.mockResolvedValue({ data: item, error: null });
     mocks.privateMaybeSingle.mockResolvedValue({ data: item, error: null });
     mocks.rpc.mockResolvedValue({ data: [{ item_id: ITEM_ID, product_id: PRODUCT_ID }], error: null });
@@ -145,5 +147,53 @@ describe("Armory Printful sale-link detail", () => {
 
     expect(html).not.toContain("Join the Waitlist form");
     expect(html).toContain("Coming soon · Not for sale");
+  });
+
+  it("hides a restricted item URL from a Basic member even if a query returns the row", async () => {
+    const restricted = { ...item, category: "partners", title: "Private partner listing" };
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "basic-id", role: "member" } });
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: true, entitlement: { tier: "regular" } });
+    mocks.privateMaybeSingle.mockResolvedValue({ data: null, error: null });
+    mocks.publicMaybeSingle.mockResolvedValue({ data: restricted, error: null });
+
+    await expect(ArmoryItemPage({
+      params: Promise.resolve({ id: ITEM_ID }),
+      searchParams: Promise.resolve({}),
+    })).rejects.toThrow("notFound");
+  });
+
+  it("allows Premium members to open restricted item URLs", async () => {
+    const restricted = { ...item, category: "peptides", title: "Premium peptide listing" };
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "premium-id", role: "member" } });
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: true, entitlement: { tier: "premium" } });
+    mocks.privateMaybeSingle.mockResolvedValue({ data: restricted, error: null });
+
+    const html = renderToStaticMarkup(await ArmoryItemPage({
+      params: Promise.resolve({ id: ITEM_ID }),
+      searchParams: Promise.resolve({}),
+    }));
+
+    expect(html).toContain("Premium peptide listing");
+  });
+
+  it("allows a non-Premium coach to open a Premium-audience item in a restricted category", async () => {
+    const restricted = {
+      ...item,
+      category: "doctor_network",
+      required_membership_tier: "premium",
+      title: "Coach-visible Doctor listing",
+    };
+    mocks.getCurrentAccount.mockResolvedValue({
+      profile: { id: "coach-id", role: "coach", requested_professional_classification: "nutritionist" },
+    });
+    mocks.getPlatformEntitlement.mockResolvedValue({ ok: true, entitlement: null });
+    mocks.privateMaybeSingle.mockResolvedValue({ data: restricted, error: null });
+
+    const html = renderToStaticMarkup(await ArmoryItemPage({
+      params: Promise.resolve({ id: ITEM_ID }),
+      searchParams: Promise.resolve({}),
+    }));
+
+    expect(html).toContain("Coach-visible Doctor listing");
   });
 });

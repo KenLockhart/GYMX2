@@ -208,6 +208,87 @@ describe("Armory Checkout quote reservation", () => {
     expect(mocks.adminRpc).toHaveBeenCalledWith("create_armory_checkout_intent", expect.objectContaining({ target_item_category: "supplements" }));
   });
 
+  it.each(["peptides", "doctor_network", "partners"])(
+    "blocks Basic members from checking out %s even if a row is returned",
+    async (category) => {
+      mocks.itemRead.mockResolvedValueOnce({
+        data: { ...item, category, required_membership_tier: "everyone" },
+        error: null,
+      });
+
+      await expect(createArmoryCheckout({
+        itemId,
+        size: "",
+        email: "buyer@example.test",
+        profile: { id: buyerId, role: "member" },
+      })).resolves.toEqual({ error: "This item can't be bought right now." });
+
+      expect(mocks.adminRpc).not.toHaveBeenCalledWith("create_armory_checkout_intent", expect.anything());
+      expect(mocks.stripeCreate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("resolves category access for Premium members on Everyone-audience Doctor Network items", async () => {
+    mocks.platformHasTier.mockResolvedValueOnce(true);
+    mocks.itemRead.mockResolvedValueOnce({
+      data: { ...item, category: "doctor_network", required_membership_tier: "everyone" },
+      error: null,
+    });
+
+    await createArmoryCheckout({
+      itemId,
+      size: "",
+      email: "premium@example.test",
+      profile: { id: buyerId, role: "member" },
+    });
+
+    expect(mocks.platformHasTier).toHaveBeenCalledWith(buyerId, "premium");
+    expect(mocks.adminRpc).toHaveBeenCalledWith("create_armory_checkout_intent", expect.objectContaining({
+      target_member_id: buyerId,
+      target_item_category: "doctor_network",
+    }));
+  });
+
+  it("passes a Premium restricted item to the server checkout gate for a non-Premium coach", async () => {
+    mocks.itemRead.mockResolvedValueOnce({
+      data: { ...item, category: "doctor_network", required_membership_tier: "premium" },
+      error: null,
+    });
+
+    await expect(createArmoryCheckout({
+      itemId,
+      size: "",
+      email: "coach@example.test",
+      profile: { id: buyerId, role: "coach" },
+    })).resolves.toEqual({
+      error: "This item changed while checkout was opening. Refresh and try again.",
+    });
+
+    expect(mocks.platformHasTier).toHaveBeenCalledWith(buyerId, "premium");
+    expect(mocks.adminRpc).toHaveBeenCalledWith("create_armory_checkout_intent", expect.objectContaining({
+      target_member_id: buyerId,
+      target_item_category: "doctor_network",
+    }));
+    expect(mocks.stripeCreate).not.toHaveBeenCalled();
+  });
+
+  it("keeps Premium item gates in other categories unchanged for coaches", async () => {
+    mocks.itemRead.mockResolvedValueOnce({
+      data: { ...item, category: "supplements", required_membership_tier: "premium" },
+      error: null,
+    });
+
+    await expect(createArmoryCheckout({
+      itemId,
+      size: "",
+      email: "coach@example.test",
+      profile: { id: buyerId, role: "coach" },
+    })).resolves.toEqual({ error: "Premium membership required to buy this item." });
+
+    expect(mocks.adminRpc).not.toHaveBeenCalledWith("create_armory_checkout_intent", expect.anything());
+    expect(mocks.stripeCreate).not.toHaveBeenCalled();
+  });
+
   it.each([
     { label: "managed preview", result: { data: true, error: null } },
     { label: "membership lookup failure", result: { data: null, error: { message: "unavailable" } } },

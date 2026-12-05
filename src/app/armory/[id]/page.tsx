@@ -12,7 +12,8 @@ import { getLocale, getTr } from "@/i18n/server";
 import { getCurrentAccount } from "@/lib/auth";
 import {
   categoryLabel,
-  canAccessArmoryAudience,
+  canAccessArmoryCategory,
+  canAccessArmoryItemAudience,
   deliveryEstimate,
   formatMoney,
   formatPrice,
@@ -149,9 +150,15 @@ export default async function ArmoryItemPage({
   const publicProjection = "seller_label" in item;
   const publicSale = isPublicArmorySale(item);
   const hasPurchasedPaidAccess = item.kind === "paid" && hasBought;
+  if (
+    !canAccessArmoryCategory(item.category, account?.profile.role, hasPremium ? "premium" : null) &&
+    !hasPurchasedPaidAccess
+  ) notFound();
   const canReadItemAudience = owner || admin || hasPurchasedPaidAccess ||
-    canAccessArmoryAudience(
+    canAccessArmoryItemAudience(
       requiredMembershipTier,
+      item.category,
+      account?.profile.role,
       hasPremium ? "premium" : account ? "regular" : null,
     );
   if (!canReadItemAudience) notFound();

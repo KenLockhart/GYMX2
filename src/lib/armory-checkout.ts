@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type Stripe from "stripe";
 import type { Locale } from "@/i18n/config";
-import { canAccessArmoryAudience, MIN_PAID_PRICE_CENTS, platformFeeCents } from "@/lib/armory";
+import { canAccessArmoryCategory, canAccessArmoryItemAudience, MIN_PAID_PRICE_CENTS, platformFeeCents, RESTRICTED_ARMORY_CATEGORIES } from "@/lib/armory";
 import { isPublicArmorySale } from "@/lib/armory-commerce-core";
 import { findPrintfulVariantMapping, validatePrintfulMappingInput } from "@/lib/printful-mapping";
 import { bindArmoryCheckoutSession } from "@/lib/armory-checkout-binding";
@@ -126,11 +126,18 @@ export async function createArmoryCheckout(input: {
   if (memberId && !authorizedMemberRead && !isPublicArmorySale(item)) {
     return { error: "This item can't be bought right now." };
   }
-  const hasPremium = item.required_membership_tier === "premium" && memberId
+  const shouldCheckPremium = Boolean(memberId && (
+    item.required_membership_tier === "premium" ||
+    input.profile?.role === "member" && RESTRICTED_ARMORY_CATEGORIES.some((category) => category === item.category)
+  ));
+  const hasPremium = shouldCheckPremium && memberId
     ? await platformHasTier(memberId, "premium")
     : false;
   const buyerTier = hasPremium ? "premium" : memberId ? "regular" : null;
-  if (!canAccessArmoryAudience(item.required_membership_tier, buyerTier)) {
+  if (!canAccessArmoryCategory(item.category, input.profile?.role ?? null, buyerTier)) {
+    return { error: "This item can't be bought right now." };
+  }
+  if (!canAccessArmoryItemAudience(item.required_membership_tier, item.category, input.profile?.role ?? null, buyerTier)) {
     if (item.required_membership_tier !== "premium") {
       return { error: "This item can't be bought right now." };
     }
