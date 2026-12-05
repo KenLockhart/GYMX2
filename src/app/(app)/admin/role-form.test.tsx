@@ -49,13 +49,13 @@ function selectedOption(markup: string) {
 }
 
 describe("admin professional role form", () => {
-  it("shows the single FL capability after refresh even when signup intent says GA", () => {
+  it("shows the single needs-info FL capability after refresh even when signup intent says GA", () => {
     const refreshedUser = {
       ...baseUser,
       requested_professional_region: "GA",
       professionalCapabilities: [
         {
-          ...capability("nutrition_education", "nutritionist", "requested"),
+          ...capability("nutrition_education", "nutritionist", "needs_info"),
           jurisdiction_region: "FL",
         },
       ],

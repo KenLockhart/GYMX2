@@ -45,7 +45,7 @@ export async function setUserRole(
         .eq("coach_id", parsed.data.user_id)
         .eq("capability", capability)
         .eq("classification", requestedClassification)
-        .in("status", ["requested", "approved"])
+        .in("status", ["requested", "approved", "needs_info"])
         .limit(1);
       if (capabilityError) {
         return {

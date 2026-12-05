@@ -56,7 +56,7 @@ describe("admin role action professional selection", () => {
     });
   });
 
-  it("keeps an unchanged active nutrition classification saved in FL without adding a GA request", async () => {
+  it("keeps an unchanged needs-info nutrition classification saved in FL without adding a GA request", async () => {
     profileResult = {
       data: { role: "coach", requested_professional_region: "GA" },
       error: null,
@@ -75,7 +75,7 @@ describe("admin role action professional selection", () => {
     expect(profileQuery.select).toHaveBeenCalledWith("role");
     expect(capabilityQuery.eq).toHaveBeenCalledWith("classification", "nutritionist");
     expect(capabilityQuery.eq).not.toHaveBeenCalledWith("jurisdiction_region", "GA");
-    expect(capabilityQuery.in).toHaveBeenCalledWith("status", ["requested", "approved"]);
+    expect(capabilityQuery.in).toHaveBeenCalledWith("status", ["requested", "approved", "needs_info"]);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/", "layout");
   });
 

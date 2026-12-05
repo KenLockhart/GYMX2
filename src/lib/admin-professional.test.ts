@@ -3,6 +3,7 @@ import type { AdminUser } from "@/lib/types";
 import { PROFESSIONAL_CLASSIFICATIONS } from "@/lib/credentials";
 import {
   getCapabilityChipLabel,
+  getKeepCapabilitiesLabel,
   getProfessionalFilterCounts,
   getProfessionalRoleLabel,
   getRoleFormSelection,
@@ -108,7 +109,7 @@ describe("professional roster classifications", () => {
     const nutritionClassifications = PROFESSIONAL_CLASSIFICATIONS.filter(
       (item) => item.value !== "fitness_trainer",
     );
-    const statuses = ["requested", "approved", "rejected", "revoked"] as const;
+    const statuses = ["requested", "approved", "needs_info", "rejected", "revoked"] as const;
     const users = nutritionClassifications.map((item, index) => {
       const assignment = capability(item.value, statuses[index % statuses.length]);
       const entry = user({ id: `synthetic-${index}`, professionalCapabilities: [assignment] });
@@ -119,13 +120,49 @@ describe("professional roster classifications", () => {
     expect(users.map((entry) => entry.professionalCapabilities[0]?.status)).toEqual([
       "requested",
       "approved",
+      "needs_info",
       "rejected",
       "revoked",
-      "requested",
     ]);
     expect(getCapabilityChipLabel(capability("nutritionist", "requested"))).toBe(
       "Nutritionist · Requested · NY",
     );
+  });
+
+  it("keeps needs-info capabilities visible and selects their saved class for an unchanged admin edit", async () => {
+    const read = await readCompleteProfessionalCapabilities(async () => ({
+      data: [
+        {
+          coach_id: USER_ID,
+          capability: "nutrition_education",
+          classification: "nutritionist",
+          status: "needs_info",
+          jurisdiction_country: "US",
+          jurisdiction_region: "FL",
+        },
+      ],
+      error: null,
+      count: 1,
+    }));
+    expect(read.status).toBe("available");
+    const saved = read.byUser.get(USER_ID)?.[0];
+    expect(saved).toEqual({
+      ...capability("nutritionist", "needs_info"),
+      jurisdiction_region: "FL",
+    });
+    if (!saved) throw new Error("Expected the validated saved capability");
+
+    const coach = user({
+      requested_professional_region: "GA",
+      professionalCapabilities: [saved],
+    });
+
+    expect(getCapabilityChipLabel(saved)).toBe("Nutritionist · Needs info · FL");
+    expect(getProfessionalRoleLabel(coach)).toBe("Nutritionist");
+    expect(matchesProfessionalFilter(coach, "nutritionist")).toBe(true);
+    expect(getRoleFormSelection(coach)).toBe("nutritionist");
+    expect(getKeepCapabilitiesLabel(coach)).toBe("Keep current capabilities");
+    expect(saved.jurisdiction_region).toBe("FL");
   });
 
   it("shows dual capability accounts in both tabs, legacy coaches only in Coaches, and keeps revoked members as Members", () => {

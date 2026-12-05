@@ -2,7 +2,12 @@ import { PROFESSIONAL_CLASSIFICATIONS, US_STATES } from "@/lib/credentials";
 import type { AdminUser } from "@/lib/types";
 
 export type ProfessionalCapabilityName = "fitness_training" | "nutrition_education";
-export type ProfessionalCapabilityStatus = "requested" | "approved" | "rejected" | "revoked";
+export type ProfessionalCapabilityStatus =
+  | "requested"
+  | "approved"
+  | "needs_info"
+  | "rejected"
+  | "revoked";
 
 export type AdminProfessionalCapability = {
   coach_id: string;
@@ -55,6 +60,7 @@ function parseCapability(value: unknown): AdminProfessionalCapability | null {
   const validStatus =
     row.status === "requested" ||
     row.status === "approved" ||
+    row.status === "needs_info" ||
     row.status === "rejected" ||
     row.status === "revoked";
   const validClassification =
@@ -193,7 +199,9 @@ export function getCapabilityChipLabel(capability: AdminProfessionalCapability) 
     capability.capability === "nutrition_education" && capability.jurisdiction_region
       ? ` · ${capability.jurisdiction_region}`
       : "";
-  const status = capability.status[0].toUpperCase() + capability.status.slice(1);
+  const status = capability.status === "needs_info"
+    ? "Needs info"
+    : capability.status[0].toUpperCase() + capability.status.slice(1);
   return `${classification} · ${status}${region}`;
 }
 
@@ -209,7 +217,9 @@ export function getRoleFormSelection(user: AdminProfessionalUser) {
     user.professionalCapabilities
       .filter(
         (capability) =>
-          capability.status === "requested" || capability.status === "approved",
+          capability.status === "requested" ||
+          capability.status === "approved" ||
+          capability.status === "needs_info",
       )
       .map((capability) => capability.classification),
   );
