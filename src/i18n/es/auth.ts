@@ -25,6 +25,14 @@ export const auth: Messages["auth"] = {
     accountTypeLabel: "¿Cómo quieres usar GYMX2?",
     memberChoice: "Miembro",
     memberChoiceHint: "Aprende, descubre coaches y organiza tu entrenamiento.",
+    monthlyPriceLabels: {
+      basic: "Básico",
+      premium: "Premium",
+    },
+    monthlyPriceTotal: "Total",
+    month: "mes",
+    professionalPriceNotice:
+      "Crear una cuenta no inicia una suscripción de pago.",
     coachChoice: "Coach",
     coachChoiceHint: "Solicita herramientas para compartir tu entrenamiento y trabajar con alumnos.",
     nutritionistChoice: "Nutricionista",

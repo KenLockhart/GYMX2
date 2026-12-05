@@ -8,8 +8,13 @@ import { setLocale } from "@/i18n/actions";
 import { useLocale, useT } from "@/i18n/client";
 import { translateServerText } from "@/i18n/server-text";
 import { LOCALE_NAME, LOCALES } from "@/i18n/config";
+import { formatMoney } from "@/lib/armory";
 import { US_STATES } from "@/lib/credentials";
-import { isNutritionSignupType, type SignupAccountType } from "@/lib/signup";
+import {
+  isNutritionSignupType,
+  SIGNUP_MONTHLY_PRICES,
+  type SignupAccountType,
+} from "@/lib/signup";
 import {
   resendSignupCode,
   signUp,
@@ -277,11 +282,31 @@ export function SignupForm({
                 <span>
                   <span className="font-medium">{label}</span>
                   <span className="mt-1 block text-muted">{hint}</span>
+                  <span className="mt-2 block space-y-1">
+                    {SIGNUP_MONTHLY_PRICES[value].map((price) => (
+                      <span
+                        key={price.key}
+                        className="block text-base font-semibold text-foreground"
+                      >
+                        {(price.key === "basic" || price.key === "premium") && (
+                          <>{t.auth.signup.monthlyPriceLabels[price.key]}{" "}</>
+                        )}
+                        {price.total && <>{t.auth.signup.monthlyPriceTotal}{" "}</>}
+                        {formatMoney(price.amountCents)}{" "}
+                        <span className="text-sm font-normal text-muted">
+                          / {t.auth.signup.month}
+                        </span>
+                      </span>
+                    ))}
+                  </span>
                 </span>
               </label>
             ))}
           </div>
         </fieldset>
+        <p className="text-xs text-muted">
+          {t.auth.signup.professionalPriceNotice}
+        </p>
         {nutritionRequest && (
           <label className="block space-y-1.5">
             <span className="text-sm font-medium">{t.auth.signup.professionalRegion}</span>

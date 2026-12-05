@@ -36,6 +36,14 @@ function radioInput(html: string, value: string) {
   ) ?? "";
 }
 
+function visibleText(html: string) {
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 describe("signup verification entry", () => {
   it("explains that account email verification is required before signup", () => {
     const html = markup("en", { next: "/membership" });
@@ -97,6 +105,31 @@ describe("signup verification entry", () => {
     expect(memberRadio).toContain('value="member"');
     expect(memberRadio).toContain('checked=""');
     expect(html).not.toContain('name="requested_professional_region"');
+  });
+
+  it("shows all four monthly prices before account creation in English", () => {
+    const text = visibleText(markup("en"));
+
+    expect(text).toContain("Basic $8.00 / month");
+    expect(text).toContain("Premium $24.95 / month");
+    expect(text).toContain("$40.00 / month");
+    expect(text).toContain("$50.00 / month");
+    expect(text).toContain("Total $75.00 / month");
+    expect(text).toContain("Creating an account does not start a paid subscription.");
+    expect(text.indexOf("Total $75.00 / month")).toBeLessThan(
+      text.indexOf("Create account"),
+    );
+  });
+
+  it("localizes the monthly prices and notice in Spanish", () => {
+    const text = visibleText(markup("es"));
+
+    expect(text).toContain("Básico $8.00 / mes");
+    expect(text).toContain("Premium $24.95 / mes");
+    expect(text).toContain("$40.00 / mes");
+    expect(text).toContain("$50.00 / mes");
+    expect(text).toContain("Total $75.00 / mes");
+    expect(text).toContain("Crear una cuenta no inicia una suscripción de pago.");
   });
 
   it("explains the Nutritionist request in Spanish", () => {

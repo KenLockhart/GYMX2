@@ -23,6 +23,14 @@ export const auth = {
     accountTypeLabel: "How would you like to use GYMX2?",
     memberChoice: "Member",
     memberChoiceHint: "Learn, discover coaches and manage your training.",
+    monthlyPriceLabels: {
+      basic: "Basic",
+      premium: "Premium",
+    },
+    monthlyPriceTotal: "Total",
+    month: "month",
+    professionalPriceNotice:
+      "Creating an account does not start a paid subscription.",
     coachChoice: "Coach",
     coachChoiceHint: "Request coach tools for sharing training and working with learners.",
     nutritionistChoice: "Nutritionist",
