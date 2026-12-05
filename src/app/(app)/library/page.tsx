@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Video } from "@/lib/types";
 import { type LibraryCard, readCategory } from "@/lib/video-library";
+import { getActiveLibraryThumbnailRevisions } from "@/lib/video-thumbnail-read";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).library.title };
@@ -61,7 +62,15 @@ async function loadVideos() {
       "id, coach_id, title, description, status, duration_seconds, created_at, category, visibility, coach:profiles!coach_id(display_name)",
     )
     .order("created_at", { ascending: false });
-  return { videos: (data ?? []) as unknown as LibraryVideo[], error };
+  const videos = (data ?? []) as unknown as LibraryVideo[];
+  const thumbnailByVideo = await getActiveLibraryThumbnailRevisions(
+    videos.map((video) => ({ ownerId: video.coach_id, videoId: video.id })),
+  );
+  return {
+    videos,
+    thumbnailByVideo,
+    error,
+  };
 }
 
 export default async function LibraryPage() {
@@ -70,9 +79,9 @@ export default async function LibraryPage() {
   const canUpload = isCoach || profile.role === "admin";
   const t = (await getT()).library;
 
-  let { videos, error } = await loadVideos();
+  let { videos, thumbnailByVideo, error } = await loadVideos();
   if (canUpload && (await refreshUnfinishedVideos(videos, profile.id))) {
-    ({ videos, error } = await loadVideos());
+    ({ videos, thumbnailByVideo, error } = await loadVideos());
   }
   const cards: LibraryCard[] = videos.map((video) => ({
     id: video.id,
@@ -85,6 +94,8 @@ export default async function LibraryPage() {
     createdAt: video.created_at,
     coachId: video.coach_id,
     coachName: video.coach?.display_name ?? "",
+    hasCustomThumbnail: thumbnailByVideo.has(video.id),
+    thumbnailRevision: thumbnailByVideo.get(video.id) ?? null,
   }));
 
   return (

@@ -67,10 +67,39 @@ export function loadStreamPlayerSdk(): Promise<void> {
   return pending;
 }
 
+function DailyFuelPoster({
+  thumbnailUrl,
+  fallbackThumbnailUrl,
+}: {
+  thumbnailUrl: string;
+  fallbackThumbnailUrl: string | null;
+}) {
+  const [useFallbackPoster, setUseFallbackPoster] = useState(false);
+  const [posterUnavailable, setPosterUnavailable] = useState(false);
+  if (posterUnavailable) return null;
+
+  return (
+    // The image is decorative; the video title supplies its accessible name.
+    <Image
+      className="daily-fuel-poster"
+      src={useFallbackPoster && fallbackThumbnailUrl ? fallbackThumbnailUrl : thumbnailUrl}
+      alt=""
+      width={960}
+      height={540}
+      unoptimized
+      onError={() => {
+        if (fallbackThumbnailUrl && !useFallbackPoster) setUseFallbackPoster(true);
+        else setPosterUnavailable(true);
+      }}
+    />
+  );
+}
+
 export function MemberDailyFuelPlayer({
   title,
   playerUrl,
   thumbnailUrl,
+  fallbackThumbnailUrl = null,
   totalDuration,
   todayLabel,
   playLabel,
@@ -82,6 +111,7 @@ export function MemberDailyFuelPlayer({
   title: string;
   playerUrl: string;
   thumbnailUrl: string | null;
+  fallbackThumbnailUrl?: string | null;
   totalDuration: number | null;
   todayLabel: string;
   playLabel: string;
@@ -205,14 +235,10 @@ export function MemberDailyFuelPlayer({
         allowFullScreen
       />
       {thumbnailUrl && !hasStarted && (
-        // The image is decorative; the video title supplies its accessible name.
-        <Image
-          className="daily-fuel-poster"
-          src={thumbnailUrl}
-          alt=""
-          width={960}
-          height={540}
-          unoptimized
+        <DailyFuelPoster
+          key={JSON.stringify([thumbnailUrl, fallbackThumbnailUrl])}
+          thumbnailUrl={thumbnailUrl}
+          fallbackThumbnailUrl={fallbackThumbnailUrl}
         />
       )}
       <span className="daily-fuel-today" aria-label={todayLabel}>

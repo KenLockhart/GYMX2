@@ -28,6 +28,12 @@ import {
 import { todayKey } from "@/lib/reminders";
 import { isProgramAudience, isProgramPricingMode } from "@/lib/program-policy";
 import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
+import { VideoPlayer } from "@/components/video-player";
+import {
+  getActiveLibraryThumbnailRevisions,
+  getActiveVideoThumbnailRevision,
+  programArtworkRevision,
+} from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
@@ -62,9 +68,12 @@ type ProgramIntro = {
   title: string;
   description: string;
   playerUrl: string | null;
+  thumbnailUrl: string | null;
+  thumbnailRevision: string;
 };
 
 async function loadProgramIntro(input: {
+  programId: string;
   videoId: string | null;
   creatorId: string;
   isOwner: boolean;
@@ -76,7 +85,7 @@ async function loadProgramIntro(input: {
   // Resolve only its exact, creator-owned intro reference; never widen Library access.
   const { data } = await createAdminClient()
     .from("videos")
-    .select("id, coach_id, title, description, cloudflare_uid, status, paid_program_exclusive")
+    .select("id, coach_id, title, description, cloudflare_uid, status, thumbnail_path, paid_program_exclusive")
     .eq("id", input.videoId)
     .eq("coach_id", input.creatorId)
     .eq("status", "ready")
@@ -101,7 +110,18 @@ async function loadProgramIntro(input: {
       playerUrl = null;
     }
   }
-  return { title: data.title, description: data.description, playerUrl };
+  const customThumbnailRevision = await getActiveVideoThumbnailRevision({
+    scope: { kind: "library", ownerId: data.coach_id, videoId: data.id },
+    path: data.thumbnail_path,
+  });
+  const thumbnailRevision = programArtworkRevision(data.id, customThumbnailRevision);
+  return {
+    title: data.title,
+    description: data.description,
+    playerUrl,
+    thumbnailUrl: `/api/programs/${input.programId}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}`,
+    thumbnailRevision,
+  };
 }
 
 function ProgramIntroPreview({
@@ -115,15 +135,7 @@ function ProgramIntroPreview({
     <section className="max-w-3xl space-y-3">
       <h2 className="text-2xl">{t.programIntro}</h2>
       {intro.playerUrl ? (
-        <div className="relative aspect-video overflow-hidden rounded-lg bg-surface">
-          <iframe
-            src={intro.playerUrl}
-            title={intro.title}
-            className="absolute inset-0 size-full border-0"
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
+        <VideoPlayer playerUrl={intro.playerUrl} posterUrl={intro.thumbnailUrl} title={intro.title} />
       ) : (
         <p
           role="status"
@@ -294,6 +306,7 @@ export default async function ProgramPage({
     .order("day_number");
   const days = (dayData ?? []) as unknown as Day[];
   const intro = await loadProgramIntro({
+    programId: program.id,
     videoId: program.intro_video_id,
     creatorId: program.coach_id,
     isOwner,
@@ -334,11 +347,18 @@ export default async function ProgramPage({
         : Promise.resolve({ data: null }),
     ]);
     const allVideos = (videoData ?? []) as ProgramIntroCandidate[];
+    const candidateThumbnailRevisions = await getActiveLibraryThumbnailRevisions(
+      allVideos.map((video) => ({ ownerId: video.coach_id, videoId: video.id })),
+    );
     const introVideos = programIntroChoices(
       allVideos,
       profile.id,
       program.intro_video_id,
-    ).map(({ id, title }) => ({ id, title }));
+    ).map(({ id, title }) => ({
+      id,
+      title,
+      thumbnailRevision: candidateThumbnailRevisions.get(id) ?? "automatic",
+    }));
     const videos = isPaidOffer ? allVideos.filter((video) => video.paid_program_exclusive) : allVideos;
     const members = profile.role === "admin"
       ? (((adminMemberRows ?? []) as unknown as {
@@ -377,8 +397,8 @@ export default async function ProgramPage({
           {t.back}
         </Link>
         <ProgramArtwork
-          key={`${program.id}:${program.intro_video_id ?? "no-intro"}`}
-          src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(program.intro_video_id)}` : null}
+          key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${intro?.thumbnailRevision ?? "no-intro"}`}
+          src={intro?.thumbnailUrl ?? null}
           className="max-w-3xl"
         />
         {isPaidOffer ? (

@@ -5,6 +5,8 @@ import { requireAuthenticatedAccount } from "@/lib/auth";
 import { canUseProgramDayVideo, canWatchProgramDay, hasOwnedProgramAccess, type ProgramAccessGrantRow } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
 import { getProgramPlayerUrl, getPlayerUrl, isStreamConfigured } from "@/lib/stream";
+import { VideoPlayer } from "@/components/video-player";
+import { getActiveVideoThumbnailUrl } from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { idSchema } from "@/lib/validation";
@@ -106,7 +108,7 @@ export default async function ProgramDayVideoPage({
   // general Library permission to expose another private video.
   const { data: video } = await createAdminClient()
     .from("videos")
-    .select("id, coach_id, title, description, cloudflare_uid, status, paid_program_exclusive")
+    .select("id, coach_id, title, description, cloudflare_uid, status, paid_program_exclusive, thumbnail_path")
     .eq("id", day.video_id)
     .eq("coach_id", program.coach_id)
     .eq("status", "ready")
@@ -122,6 +124,7 @@ export default async function ProgramDayVideoPage({
   }
 
   let playerUrl: string | null = null;
+  let thumbnailUrl: string | null = null;
   if (program.pricing_mode !== null && !video.paid_program_exclusive) notFound();
   if (isStreamConfigured()) {
     try {
@@ -135,6 +138,16 @@ export default async function ProgramDayVideoPage({
         : await getPlayerUrl(video.cloudflare_uid);
     } catch {
       playerUrl = null;
+    }
+    if (playerUrl) {
+      try {
+        thumbnailUrl = await getActiveVideoThumbnailUrl({
+          scope: { kind: "library", ownerId: video.coach_id, videoId: video.id },
+          path: video.thumbnail_path,
+        });
+      } catch {
+        // Keep the authorized player when a custom poster is temporarily unavailable.
+      }
     }
   }
 
@@ -151,15 +164,7 @@ export default async function ProgramDayVideoPage({
         <h1 className="mt-1 text-4xl">{video.title}</h1>
       </div>
       {playerUrl ? (
-        <div className="relative aspect-video overflow-hidden rounded-lg bg-surface">
-          <iframe
-            src={playerUrl}
-            title={video.title}
-            className="absolute inset-0 size-full border-0"
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
+        <VideoPlayer playerUrl={playerUrl} posterUrl={thumbnailUrl} title={video.title} />
       ) : (
         <p
           role="status"

@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { readCategory } from "@/lib/video-library";
 import { idSchema } from "@/lib/validation";
+import { getActiveVideoThumbnailUrl } from "@/lib/video-thumbnail-read";
 
 const MAX_SAVED_VIDEOS = 500;
 const ASSIGNMENT_QUERY_BATCH_SIZE = 100;
@@ -20,6 +21,9 @@ type VideoRow = {
   duration_seconds: number | string | null;
   category: string | null;
   cloudflare_uid: string;
+  coach_id: string;
+  thumbnail_path: string | null;
+  paid_program_exclusive: boolean;
   coach: { display_name: string } | { display_name: string }[] | null;
 };
 
@@ -35,6 +39,7 @@ export type SavedDailyFuelCard = {
 
 export type SavedDailyFuelPlayback = SavedDailyFuelCard & {
   playerUrl: string | null;
+  thumbnailUrl: string | null;
 };
 
 function relationOne<T>(value: T | T[] | null): T | null {
@@ -127,7 +132,7 @@ async function readEligibleVideo(videoId: string): Promise<{
   const { data: rawVideo, error } = await createAdminClient()
     .from("videos")
     .select(
-      "id, title, description, status, visibility, duration_seconds, category, cloudflare_uid, coach:profiles!coach_id(display_name)",
+      "id, coach_id, title, description, status, visibility, duration_seconds, category, cloudflare_uid, thumbnail_path, paid_program_exclusive, coach:profiles!coach_id(display_name)",
     )
     .eq("id", videoId)
     .maybeSingle();
@@ -138,7 +143,7 @@ async function readEligibleVideo(videoId: string): Promise<{
     video.id !== videoId ||
     video.status !== "ready" ||
     (video.visibility !== "members" && video.visibility !== "private") ||
-    !video.cloudflare_uid
+    !video.cloudflare_uid || video.paid_program_exclusive
   )
     return { video: null, error: false };
   return { video, error: false };
@@ -243,7 +248,7 @@ export async function loadSavedMemberDailyFuelVideos(): Promise<{
   const { data: rawVideos, error: videoError } = await admin
     .from("videos")
     .select(
-      "id, title, description, status, visibility, duration_seconds, category, cloudflare_uid, coach:profiles!coach_id(display_name)",
+      "id, coach_id, title, description, status, visibility, duration_seconds, category, cloudflare_uid, thumbnail_path, paid_program_exclusive, coach:profiles!coach_id(display_name)",
     )
     .in("id", videoIds)
     .eq("status", "ready")
@@ -259,7 +264,7 @@ export async function loadSavedMemberDailyFuelVideos(): Promise<{
           eligible.has(video.id) &&
           video.status === "ready" &&
           (video.visibility === "members" || video.visibility === "private") &&
-          Boolean(video.cloudflare_uid),
+          Boolean(video.cloudflare_uid) && !video.paid_program_exclusive,
       )
       .map((video) => toCard(video, savedAtByVideo.get(video.id) ?? ""))
       .sort((left, right) => right.savedAt.localeCompare(left.savedAt)),
@@ -294,7 +299,7 @@ export async function loadSavedMemberDailyFuelPlayback(
 
   if (!isStreamConfigured())
     return {
-      video: { ...toCard(initialVideo.video, authorization.savedAt), playerUrl: null },
+      video: { ...toCard(initialVideo.video, authorization.savedAt), playerUrl: null, thumbnailUrl: null },
       error: true,
     };
 
@@ -303,9 +308,23 @@ export async function loadSavedMemberDailyFuelPlayback(
     playerUrl = await getPlayerUrl(initialVideo.video.cloudflare_uid);
   } catch {
     return {
-      video: { ...toCard(initialVideo.video, authorization.savedAt), playerUrl: null },
+      video: { ...toCard(initialVideo.video, authorization.savedAt), playerUrl: null, thumbnailUrl: null },
       error: true,
     };
+  }
+
+  let thumbnailUrl: string | null = null;
+  try {
+    thumbnailUrl = await getActiveVideoThumbnailUrl({
+      scope: {
+        kind: "library",
+        ownerId: initialVideo.video.coach_id,
+        videoId: initialVideo.video.id,
+      },
+      path: initialVideo.video.thumbnail_path,
+    });
+  } catch {
+    // A private poster failure should leave the authorized automatic player thumbnail available.
   }
 
   // The signed URL is short-lived, but signing may take long enough for a
@@ -329,6 +348,14 @@ export async function loadSavedMemberDailyFuelPlayback(
     video: {
       ...toCard(latestVideo.video, latestAuthorization.savedAt),
       playerUrl,
+      // A concurrent replace/remove may retire and delete the object while its
+      // signed URL is being created. Let the player use its automatic fallback
+      // until the refreshed page resolves the current poster.
+      thumbnailUrl:
+        latestVideo.video.coach_id === initialVideo.video.coach_id &&
+        latestVideo.video.thumbnail_path === initialVideo.video.thumbnail_path
+          ? thumbnailUrl
+          : null,
     },
     error: false,
   };

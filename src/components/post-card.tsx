@@ -26,6 +26,7 @@ import {
 } from "@/lib/community";
 import { T, useTr } from "@/i18n/t";
 import { useLocale } from "@/i18n/client";
+import { VideoPlayer } from "@/components/video-player";
 
 function PhotoGrid({ photos }: { photos: PostDTO["photos"] }) {
   const tr = useTr();
@@ -73,16 +74,11 @@ function Video({ video }: { video: NonNullable<PostDTO["video"]> }) {
     );
   }
   return (
-    <div className="relative aspect-video overflow-hidden rounded-lg bg-black">
-      <iframe
-        src={video.url}
-        title={tr("Post video")}
-        loading="lazy"
-        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-        allowFullScreen
-        className="absolute inset-0 size-full border-0"
-      />
-    </div>
+    <VideoPlayer
+      playerUrl={video.url}
+      posterUrl={video.thumbnailUrl}
+      title={tr("Post video")}
+    />
   );
 }
 

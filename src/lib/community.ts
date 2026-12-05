@@ -66,6 +66,7 @@ export type PostDTO = {
   photos: { url: string; width: number | null; height: number | null }[];
   video: {
     url: string | null;
+    thumbnailUrl: string | null;
     status: "ready" | "processing" | "failed";
   } | null;
   mine: boolean;

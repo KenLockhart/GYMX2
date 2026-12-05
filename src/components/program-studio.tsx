@@ -19,7 +19,7 @@ import {
 import type { ActionState } from "@/lib/types";
 
 type StudioMember = { id: string; displayName: string };
-type StudioVideo = { id: string; title: string };
+type StudioVideo = { id: string; title: string; thumbnailRevision?: string };
 
 export type ProgramStudioFormProps = {
   action: (
@@ -564,8 +564,8 @@ export function ProgramStudioForm({
 
         <article className="mt-4 overflow-hidden rounded-xl border border-border bg-surface-raised">
           <ProgramArtwork
-            key={selectedVideo?.id ?? "no-intro-video"}
-            src={selectedVideo ? `/api/videos/${selectedVideo.id}/thumbnail` : null}
+            key={`${selectedVideo?.id ?? "no-intro-video"}:${selectedVideo?.thumbnailRevision ?? "automatic"}`}
+            src={selectedVideo ? `/api/videos/${selectedVideo.id}/thumbnail?revision=${encodeURIComponent(selectedVideo.thumbnailRevision ?? "automatic")}` : null}
             className="rounded-none"
           />
           <div className="space-y-3 p-4 sm:p-5">

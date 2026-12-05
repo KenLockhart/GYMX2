@@ -5,13 +5,18 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import {
   deleteVideo,
+  prepareLibraryVideoThumbnail,
+  setLibraryVideoThumbnail,
   setVideoVisibility,
   updateVideoDetails,
 } from "@/app/(app)/library/actions";
+import { cancelVideoThumbnailUpload, finishVideoThumbnailUpload } from "@/app/(app)/video-thumbnails/actions";
 import { useLocale, useT } from "@/i18n/client";
 import type { Messages } from "@/i18n/messages";
 import type { Locale } from "@/i18n/config";
 import { translateServerText } from "@/i18n/server-text";
+import { createBrowserSupabase } from "@/lib/supabase/client";
+import { validateVideoThumbnailDescriptor } from "@/lib/video-thumbnail-shared";
 import {
   DAILY_CONTENT_VIDEO_DELETE_BLOCKED,
   DAILY_FUEL_VIDEO_DELETE_BLOCKED,
@@ -187,21 +192,28 @@ function Row({
 function Thumbnail({ video }: { video: LibraryCard }) {
   const t = useT().library;
   const [failed, setFailed] = useState(false);
+  const [automaticFallback, setAutomaticFallback] = useState(false);
   const duration = formatDuration(video.durationSeconds);
   const ready = video.status === "ready";
+  const revision = video.thumbnailRevision ?? "automatic";
+  const thumbnailQuery = new URLSearchParams({ revision });
+  if (automaticFallback) thumbnailQuery.set("automatic", "1");
   return (
     <div className="relative aspect-video overflow-hidden bg-surface-raised">
       {ready && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element -- short-lived, access-checked link
         <img
-          src={`/api/videos/${video.id}/thumbnail`}
+          src={`/api/videos/${video.id}/thumbnail?${thumbnailQuery.toString()}`}
           alt=""
           loading="lazy"
           // An image that fails before the page is interactive never fires onError, so check on mount.
           ref={(img) => {
             if (img?.complete && img.naturalWidth === 0) setFailed(true);
           }}
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (!automaticFallback) setAutomaticFallback(true);
+            else setFailed(true);
+          }}
           className="size-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none"
         />
       ) : (
@@ -280,10 +292,10 @@ function VideoCard({
     <article className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-surface transition-colors hover:border-accent/60">
       {ready ? (
         <Link href={`/library/${video.id}`} aria-label={t.watch(video.title)}>
-          <Thumbnail video={video} />
+          <Thumbnail key={`${video.id}:${video.thumbnailRevision ?? "automatic"}`} video={video} />
         </Link>
       ) : (
-        <Thumbnail video={video} />
+        <Thumbnail key={`${video.id}:${video.thumbnailRevision ?? "automatic"}`} video={video} />
       )}
       <div className="flex items-start gap-2 p-3">
         <div className="min-w-0 flex-1">
@@ -304,7 +316,7 @@ function VideoCard({
           )}
         </div>
         {canManage && (
-          <CardMenu video={video} isOwner={isOwner} onEdit={onEdit} />
+          <CardMenu video={video} isOwner={isOwner} canEdit={canManage} onEdit={onEdit} />
         )}
       </div>
     </article>
@@ -314,10 +326,12 @@ function VideoCard({
 function CardMenu({
   video,
   isOwner,
+  canEdit,
   onEdit,
 }: {
   video: LibraryCard;
   isOwner: boolean;
+  canEdit: boolean;
   onEdit: (video: LibraryCard) => void;
 }) {
   const t = useT().library;
@@ -388,19 +402,21 @@ function CardMenu({
           role="menu"
           className="absolute bottom-full right-0 z-20 mb-1 w-52 overflow-hidden rounded-xl border border-border bg-surface py-1 shadow-xl"
         >
+          {canEdit && (
+            <button
+              type="button"
+              role="menuitem"
+              className={item}
+              onClick={() => {
+                setOpen(false);
+                onEdit(video);
+              }}
+            >
+              {t.editDetails}
+            </button>
+          )}
           {isOwner && (
             <>
-              <button
-                type="button"
-                role="menuitem"
-                className={item}
-                onClick={() => {
-                  setOpen(false);
-                  onEdit(video);
-                }}
-              >
-                {t.editDetails}
-              </button>
               <button
                 type="button"
                 role="menuitem"
@@ -459,11 +475,87 @@ function EditDialog({
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [thumbnailMessage, setThumbnailMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const thumbnailInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+
+  function saveThumbnail() {
+    const thumbnail = thumbnailInput.current?.files?.[0];
+    if (!thumbnail || thumbnail.size === 0) {
+      setError("Choose a thumbnail file first.");
+      return;
+    }
+    const descriptor = validateVideoThumbnailDescriptor({
+      name: thumbnail.name,
+      contentType: thumbnail.type,
+      size: thumbnail.size,
+    });
+    if ("error" in descriptor) {
+      setError(
+        descriptor.error === "invalid-type"
+          ? "Use a PNG, JPG or WebP thumbnail."
+          : "Choose a thumbnail under 5 MB.",
+      );
+      return;
+    }
+
+    setError(null);
+    setThumbnailMessage(null);
+    start(async () => {
+      let uploadId: string | null = null;
+      try {
+        const prepared = await prepareLibraryVideoThumbnail(video.id, "edit", {
+          name: thumbnail.name,
+          contentType: thumbnail.type,
+          size: thumbnail.size,
+        });
+        if (!prepared.id || !prepared.path || !prepared.token)
+          return setError(prepared.error ?? "We couldn't start that thumbnail upload.");
+        uploadId = prepared.id;
+        const { error: uploadError } = await createBrowserSupabase()
+          .storage.from("video-thumbnails")
+          .uploadToSignedUrl(prepared.path, prepared.token, thumbnail, {
+            contentType: descriptor.contentType,
+          });
+        if (uploadError) {
+          await cancelVideoThumbnailUpload(uploadId);
+          return setError("We couldn't save that thumbnail. Please try again.");
+        }
+        const verified = await finishVideoThumbnailUpload(uploadId);
+        if (verified.error) {
+          await cancelVideoThumbnailUpload(uploadId);
+          return setError(verified.error);
+        }
+        const saved = await setLibraryVideoThumbnail(video.id, uploadId);
+        if (saved.error) {
+          await cancelVideoThumbnailUpload(uploadId);
+          return setError(saved.error);
+        }
+        setThumbnailMessage(t.thumbnailSaved);
+        router.refresh();
+        dialog.current?.close();
+      } catch {
+        if (uploadId) await cancelVideoThumbnailUpload(uploadId);
+        setError("We couldn't save that thumbnail. Please try again.");
+      }
+    });
+  }
+
+  function removeThumbnail() {
+    setError(null);
+    setThumbnailMessage(null);
+    start(async () => {
+      const result = await setLibraryVideoThumbnail(video.id, null);
+      if (result.error) return setError(result.error);
+      setThumbnailMessage(t.thumbnailRemoved);
+      router.refresh();
+      dialog.current?.close();
+    });
+  }
 
   return (
     <dialog
@@ -545,6 +637,33 @@ function EditDialog({
           </label>
         </div>
         <p className="text-xs text-muted">{t.privateHint}</p>
+        <div className="space-y-2 rounded-xl border border-border p-3">
+          <div>
+            <p className="text-sm font-medium">{t.thumbnailLabel}</p>
+            <p className="text-xs text-muted">{t.thumbnailHint}</p>
+          </div>
+          {video.hasCustomThumbnail && (
+            <p className="text-xs text-muted">{t.thumbnailCurrent}</p>
+          )}
+          <input
+            ref={thumbnailInput}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={pending}
+            className="field-input"
+          />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={saveThumbnail} disabled={pending} className="btn-secondary">
+              {pending ? t.thumbnailWorking : t.thumbnailSave}
+            </button>
+            {video.hasCustomThumbnail && (
+              <button type="button" onClick={removeThumbnail} disabled={pending} className="btn-secondary">
+                {t.thumbnailRemove}
+              </button>
+            )}
+          </div>
+          {thumbnailMessage && <p role="status" className="text-sm text-success">{thumbnailMessage}</p>}
+        </div>
         {error && (
           <p role="alert" className="text-sm text-danger">
             {translateServerText(error, locale)}

@@ -5,9 +5,11 @@ import { getT } from "@/i18n/server";
 import { requireAccount } from "@/lib/auth";
 import { loadDailyFuelAssignmentOptions } from "@/lib/member-daily-fuel-data";
 import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
+import { getActiveVideoThumbnailUrl } from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Video } from "@/lib/types";
+import { VideoPlayer } from "@/components/video-player";
 import {
   DailyFuelAssignmentForm,
   type DailyFuelAssignmentCopy,
@@ -21,15 +23,28 @@ type WatchVideo = Pick<Video, "id" | "title" | "description" | "status"> & {
   coach: { display_name: string } | null;
 };
 
-async function loadPlayerUrl(videoId: string) {
+async function loadPlayer(videoId: string) {
   if (!isStreamConfigured()) return null;
   try {
     const { data } = await createAdminClient()
       .from("videos")
-      .select("cloudflare_uid")
+      .select("id, coach_id, cloudflare_uid, thumbnail_path, paid_program_exclusive")
       .eq("id", videoId)
       .single();
-    return data ? await getPlayerUrl(data.cloudflare_uid) : null;
+    if (!data) return null;
+    const playerUrl = await getPlayerUrl(data.cloudflare_uid);
+    let posterUrl: string | null = null;
+    if (!data.paid_program_exclusive) {
+      try {
+        posterUrl = await getActiveVideoThumbnailUrl({
+          scope: { kind: "library", ownerId: data.coach_id, videoId: data.id },
+          path: data.thumbnail_path,
+        });
+      } catch {
+        // A poster failure must not discard the already-authorized player URL.
+      }
+    }
+    return { playerUrl, posterUrl };
   } catch (error) {
     console.error(error);
     return null;
@@ -57,8 +72,8 @@ export default async function VideoPage({
   const video = data as unknown as WatchVideo | null;
   if (!video) notFound();
 
-  const playerUrl =
-    video.status === "ready" ? await loadPlayerUrl(video.id) : null;
+  const player =
+    video.status === "ready" ? await loadPlayer(video.id) : null;
   const assignmentOptions =
     video.status === "ready" && (profile.role === "coach" || profile.role === "admin")
       ? await loadDailyFuelAssignmentOptions(video.id)
@@ -82,16 +97,8 @@ export default async function VideoPage({
         {t.back}
       </Link>
 
-      {playerUrl ? (
-        <div className="relative aspect-video overflow-hidden rounded-lg bg-surface">
-          <iframe
-            src={playerUrl}
-            title={video.title}
-            className="absolute inset-0 size-full border-0"
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
+      {player ? (
+        <VideoPlayer playerUrl={player.playerUrl} posterUrl={player.posterUrl} title={video.title} />
       ) : (
         <p
           role="status"

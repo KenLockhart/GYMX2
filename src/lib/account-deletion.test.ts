@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   sendEmail: vi.fn(),
   accountDeletedEmail: vi.fn(() => ({ subject: "Deleted" })),
   deleteUser: vi.fn(async () => ({ error: null })),
+  storageRemove: vi.fn(async (_bucket: string, _paths: string[]) => ({ data: [], error: null })),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -49,6 +50,7 @@ const userId = "11111111-1111-4111-8111-111111111111";
 const fetchMock = vi.fn<typeof fetch>();
 let videoRows: { cloudflare_uid: string }[] = [];
 let postVideoRows: { video_uid: string }[] = [];
+let thumbnailRows: Record<string, unknown>[] = [];
 let programBillingCount = 0;
 let programBillingError: { message: string } | null = null;
 let ownedPaidProgramCount = 0;
@@ -56,9 +58,12 @@ let ownedPaidProgramCount = 0;
 function adminClient() {
   return {
     storage: {
-      from: () => ({
+      from: (bucket: string) => ({
         list: async () => ({ data: [], error: null }),
-        remove: async () => ({ data: [], error: null }),
+        remove: async (paths: string[]) => {
+          mocks.storageRemove(bucket, paths);
+          return { data: [], error: null };
+        },
       }),
     },
     from(table: string) {
@@ -74,6 +79,12 @@ function adminClient() {
             in() {
               return query;
             },
+            order() {
+              return query;
+            },
+            range() {
+              return query;
+            },
             or() {
               return query;
             },
@@ -85,6 +96,7 @@ function adminClient() {
               let data: unknown[] = [];
               let count: number | null = null;
               if (table === "videos") data = videoRows;
+              if (table === "video_thumbnail_uploads") data = thumbnailRows;
               if (table === "post_media" && selection.startsWith("video_uid"))
                 data = postVideoRows;
               if (table === "program_checkout_attempts") count = programBillingCount;
@@ -110,6 +122,7 @@ describe("account cleanup VOD ownership", () => {
     fetchMock.mockReset();
     videoRows = [];
     postVideoRows = [];
+    thumbnailRows = [];
     programBillingCount = 0;
     programBillingError = null;
     ownedPaidProgramCount = 0;
@@ -182,6 +195,46 @@ describe("account cleanup VOD ownership", () => {
     expect(fetchMock.mock.calls[1][1]?.method).toBe("DELETE");
   });
 
+  it("removes only exact registry-backed thumbnail objects owned by the account after retention checks", async () => {
+    const videoId = "22222222-2222-4222-8222-222222222222";
+    const uploadId = "33333333-3333-4333-8333-333333333333";
+    thumbnailRows = [
+      {
+        id: uploadId,
+        owner_id: userId,
+        scope: "library",
+        library_video_id: videoId,
+        community_post_id: null,
+        community_video_uid: null,
+        path: `${userId}/library/${videoId}/${uploadId}.jpg`,
+        state: "active",
+        content_type: "image/jpeg",
+        expected_size: 100,
+      },
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        owner_id: userId,
+        scope: "library",
+        library_video_id: videoId,
+        community_post_id: null,
+        community_video_uid: null,
+        path: `22222222-2222-4222-8222-222222222222/library/${videoId}/${uploadId}.jpg`,
+        state: "active",
+        content_type: "image/jpeg",
+        expected_size: 100,
+      },
+    ];
+
+    await expect(
+      deleteAccount({ id: userId, email: "test@example.test", name: "Test" }),
+    ).resolves.toBe(true);
+
+    expect(mocks.storageRemove).toHaveBeenCalledTimes(1);
+    expect(mocks.storageRemove).toHaveBeenCalledWith("video-thumbnails", [
+      `${userId}/library/${videoId}/${uploadId}.jpg`,
+    ]);
+  });
+
   it("stops before any cleanup when the account has Program billing history", async () => {
     programBillingCount = 1;
 
@@ -193,6 +246,7 @@ describe("account cleanup VOD ownership", () => {
     expect(mocks.cancelAllMemberships).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mocks.deleteUser).not.toHaveBeenCalled();
+    expect(mocks.storageRemove).not.toHaveBeenCalled();
     expect(mocks.sendEmail).not.toHaveBeenCalled();
   });
 
@@ -207,6 +261,7 @@ describe("account cleanup VOD ownership", () => {
     expect(mocks.cancelAllMemberships).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mocks.deleteUser).not.toHaveBeenCalled();
+    expect(mocks.storageRemove).not.toHaveBeenCalled();
   });
 
   it("stops account cleanup when an owned paid Program still contains private content", async () => {

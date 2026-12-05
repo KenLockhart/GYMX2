@@ -1,6 +1,7 @@
 import "server-only";
 import { FEED_PAGE_SIZE, type CommentDTO, type PostDTO } from "@/lib/community";
 import { getPlayerUrl, getVideoState } from "@/lib/stream";
+import { getActiveVideoThumbnailUrl } from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -49,7 +50,7 @@ export async function toPostDTOs(
     // Row security: media only for posts this person can see.
     supabase
       .from("post_media")
-      .select("post_id, kind, path, video_uid, position, width, height")
+      .select("post_id, kind, path, video_uid, thumbnail_path, position, width, height")
       .in(
         "post_id",
         rows.map((row) => row.id),
@@ -84,6 +85,7 @@ export async function toPostDTOs(
     kind: "photo" | "video";
     path: string | null;
     video_uid: string | null;
+    thumbnail_path: string | null;
     width: number | null;
     height: number | null;
   }[];
@@ -105,6 +107,26 @@ export async function toPostDTOs(
       .map(async (row) => {
         try {
           const state = await getVideoState(row.video_uid!);
+          const post = rows.find((item) => item.id === row.post_id);
+          const url = state.status === "ready"
+            ? await getPlayerUrl(row.video_uid!)
+            : null;
+          let thumbnailUrl: string | null = null;
+          if (state.status === "ready" && post && url) {
+            try {
+              thumbnailUrl = await getActiveVideoThumbnailUrl({
+                scope: {
+                  kind: "community",
+                  ownerId: post.author_id,
+                  postId: row.post_id,
+                  videoUid: row.video_uid!,
+                },
+                path: row.thumbnail_path,
+              });
+            } catch {
+              // Keep the successfully authorized video playable without its custom poster.
+            }
+          }
           videos.set(row.post_id, {
             status:
               state.status === "ready"
@@ -112,13 +134,11 @@ export async function toPostDTOs(
                 : state.status === "failed"
                   ? "failed"
                   : "processing",
-            url:
-              state.status === "ready"
-                ? await getPlayerUrl(row.video_uid!)
-                : null,
+            url,
+            thumbnailUrl,
           });
         } catch {
-          videos.set(row.post_id, { status: "processing", url: null });
+          videos.set(row.post_id, { status: "processing", url: null, thumbnailUrl: null });
         }
       }),
   );

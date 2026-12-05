@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(),
   getThumbnailUrl: vi.fn(),
   isStreamConfigured: vi.fn(),
+  getActiveVideoThumbnailUrl: vi.fn(),
   program: vi.fn(),
   video: vi.fn(),
   programEq: vi.fn(),
@@ -19,6 +20,9 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminCli
 vi.mock("@/lib/stream", () => ({
   getThumbnailUrl: mocks.getThumbnailUrl,
   isStreamConfigured: mocks.isStreamConfigured,
+}));
+vi.mock("@/lib/video-thumbnail-read", () => ({
+  getActiveVideoThumbnailUrl: mocks.getActiveVideoThumbnailUrl,
 }));
 
 import { GET } from "./route";
@@ -45,6 +49,7 @@ function setup(input: {
   });
   mocks.isStreamConfigured.mockReturnValue(true);
   mocks.getThumbnailUrl.mockResolvedValue("https://stream.example.test/signed-thumbnail");
+  mocks.getActiveVideoThumbnailUrl.mockResolvedValue(null);
   mocks.program.mockResolvedValue({ data: input.program === undefined ? {
     id: PROGRAM_ID,
     coach_id: CREATOR_ID,
@@ -57,6 +62,7 @@ function setup(input: {
     status: "ready",
     paid_program_exclusive: false,
     cloudflare_uid: "stream-video-uid",
+    thumbnail_path: "creator/library/intro/opaque.webp",
   } : input.video, error: null });
   mocks.createClient.mockResolvedValue({
     from: vi.fn(() => ({
@@ -101,6 +107,75 @@ describe("Program thumbnail authorization", () => {
     expect(mocks.videoEq).toHaveBeenCalledWith("id", VIDEO_ID);
     expect(mocks.videoEq).not.toHaveBeenCalledWith("id", FOREIGN_VIDEO_ID);
     expect(mocks.getThumbnailUrl).toHaveBeenCalledWith("stream-video-uid");
+    expect(mocks.getActiveVideoThumbnailUrl).toHaveBeenCalledWith({
+      scope: { kind: "library", ownerId: CREATOR_ID, videoId: VIDEO_ID },
+      path: "creator/library/intro/opaque.webp",
+    });
+  });
+
+  it("uses the exact active Library poster for the canonical approved intro", async () => {
+    setup({});
+    mocks.getActiveVideoThumbnailUrl.mockResolvedValue("https://storage.example.test/custom-poster");
+
+    const response = await GET(request(`?v=${FOREIGN_VIDEO_ID}`), { params: Promise.resolve({ id: PROGRAM_ID }) });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://storage.example.test/custom-poster");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("vary")).toBe("Cookie");
+    expect(mocks.getActiveVideoThumbnailUrl).toHaveBeenCalledWith({
+      scope: { kind: "library", ownerId: CREATOR_ID, videoId: VIDEO_ID },
+      path: "creator/library/intro/opaque.webp",
+    });
+    expect(mocks.getThumbnailUrl).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the signed provider thumbnail when private poster signing fails", async () => {
+    setup({});
+    mocks.getActiveVideoThumbnailUrl.mockRejectedValue(new Error("storage unavailable"));
+
+    const response = await GET(request(), { params: Promise.resolve({ id: PROGRAM_ID }) });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://stream.example.test/signed-thumbnail");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.getThumbnailUrl).toHaveBeenCalledWith("stream-video-uid");
+  });
+
+  it("serves the automatic poster for the same canonical intro when the display flag is set", async () => {
+    setup({});
+
+    const response = await GET(
+      request(`?v=opaque-revision&automatic=1`),
+      { params: Promise.resolve({ id: PROGRAM_ID }) },
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://stream.example.test/signed-thumbnail");
+    expect(mocks.getActiveVideoThumbnailUrl).not.toHaveBeenCalled();
+    expect(mocks.videoEq).toHaveBeenCalledWith("id", VIDEO_ID);
+    expect(mocks.videoEq).not.toHaveBeenCalledWith("id", FOREIGN_VIDEO_ID);
+    expect(mocks.getThumbnailUrl).toHaveBeenCalledWith("stream-video-uid");
+  });
+
+  it("does not let automatic mode bypass Program visibility authorization", async () => {
+    setup({
+      program: {
+        id: PROGRAM_ID,
+        coach_id: CREATOR_ID,
+        published: false,
+        intro_video_id: VIDEO_ID,
+      },
+    });
+
+    const response = await GET(
+      request("?automatic=1"),
+      { params: Promise.resolve({ id: PROGRAM_ID }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(mocks.getActiveVideoThumbnailUrl).not.toHaveBeenCalled();
+    expect(mocks.getThumbnailUrl).not.toHaveBeenCalled();
   });
 
   it("uses the same published-program visibility gate and hides unavailable references", async () => {

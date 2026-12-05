@@ -23,6 +23,16 @@ describe("UploadForm Daily Content mode", () => {
     expect(html).toContain('name="visibility"');
     expect(html).toContain('value="members" selected=""');
   });
+
+  it("offers a separate optional raster image field for the video poster", () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider locale="en"><UploadForm /></I18nProvider>,
+    );
+    expect(html).toContain('name="thumbnail"');
+    expect(html).toContain('accept="image/jpeg,image/png,image/webp"');
+    expect(html).not.toMatch(/name="thumbnail"[^>]*required/);
+    expect(html).toContain("optional");
+  });
 });
 
 describe("UploadForm Program Videos mode", () => {

@@ -2,6 +2,7 @@ import "server-only";
 import { requireAccount } from "@/lib/auth";
 import { idSchema } from "@/lib/validation";
 import { getPlayerUrl, getThumbnailUrl, isStreamConfigured } from "@/lib/stream";
+import { getActiveVideoThumbnailUrl } from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { readCategory } from "@/lib/video-library";
@@ -16,6 +17,7 @@ export type MemberDailyFuelVideo = {
   durationSeconds: number | null;
   playerUrl: string;
   thumbnailUrl: string | null;
+  fallbackThumbnailUrl?: string | null;
   saved: boolean;
 };
 
@@ -41,6 +43,9 @@ type AssignmentVideo = {
   duration_seconds: number | string | null;
   category: string | null;
   cloudflare_uid: string;
+  coach_id: string;
+  thumbnail_path: string | null;
+  paid_program_exclusive: boolean;
   coach: { display_name: string } | { display_name: string }[] | null;
 };
 
@@ -103,7 +108,7 @@ export async function loadMemberDailyFuel(
   const { data: rawVideo, error: videoError } = await admin
     .from("videos")
     .select(
-      "id, title, status, visibility, duration_seconds, category, cloudflare_uid, coach:profiles!coach_id(display_name)",
+      "id, coach_id, title, status, visibility, duration_seconds, category, cloudflare_uid, thumbnail_path, paid_program_exclusive, coach:profiles!coach_id(display_name)",
     )
     .eq("id", parsedVideoId.data)
     .maybeSingle();
@@ -114,15 +119,20 @@ export async function loadMemberDailyFuel(
     video.id !== parsedVideoId.data ||
     video.status !== "ready" ||
     (video.visibility !== "members" && video.visibility !== "private") ||
+    video.paid_program_exclusive === true ||
     !video.cloudflare_uid ||
     !isStreamConfigured()
   ) {
     return { ...base, videoError: true };
   }
 
-  const [playerResult, thumbnailResult, bookmarkResult] = await Promise.allSettled([
+  const [playerResult, thumbnailResult, customThumbnailResult, bookmarkResult] = await Promise.allSettled([
     getPlayerUrl(video.cloudflare_uid),
     getThumbnailUrl(video.cloudflare_uid),
+    getActiveVideoThumbnailUrl({
+      scope: { kind: "library", ownerId: video.coach_id, videoId: video.id },
+      path: video.thumbnail_path,
+    }),
     supabase
       .from("member_daily_fuel_bookmarks")
       .select("video_id")
@@ -172,7 +182,14 @@ export async function loadMemberDailyFuel(
           : null,
       playerUrl: playerResult.value,
       thumbnailUrl:
-        thumbnailResult.status === "fulfilled" ? thumbnailResult.value : null,
+        customThumbnailResult.status === "fulfilled" && customThumbnailResult.value
+          ? customThumbnailResult.value
+          : thumbnailResult.status === "fulfilled" ? thumbnailResult.value : null,
+      fallbackThumbnailUrl:
+        customThumbnailResult.status === "fulfilled" && customThumbnailResult.value &&
+        thumbnailResult.status === "fulfilled"
+          ? thumbnailResult.value
+          : null,
       saved:
         bookmarkResult.status === "fulfilled" &&
         Boolean(bookmarkResult.value.data?.video_id),

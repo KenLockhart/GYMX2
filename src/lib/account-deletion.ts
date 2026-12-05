@@ -10,6 +10,8 @@ import { deleteVideo, isStreamConfigured } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteUrl, getSupabaseEnv } from "@/lib/supabase/env";
 import type { UserRole } from "@/lib/types";
+import { isExactStoredVideoThumbnail } from "@/lib/video-thumbnail-storage";
+import { VIDEO_THUMBNAIL_BUCKET, type VideoThumbnailMimeType } from "@/lib/video-thumbnail-shared";
 
 // Who may delete their own account here. Admins hand over first; coaches with sales email support,
 // because buyers' downloads and the coach's payouts need settling by a person.
@@ -149,20 +151,56 @@ async function removeCommunityFiles(userId: string) {
 }
 
 async function removeVideos(userId: string) {
-  if (!isStreamConfigured()) return;
   const admin = createAdminClient();
-  const [{ data }, { data: postVideos }] = await Promise.all([
-    admin.from("videos").select("cloudflare_uid").eq("coach_id", userId),
-    admin
-      .from("post_media")
-      .select("video_uid, posts!inner(author_id)")
-      .eq("posts.author_id", userId)
-      .not("video_uid", "is", null),
-  ]);
-  for (const video of data ?? [])
-    await deleteVideo(video.cloudflare_uid as string, userId);
-  for (const video of postVideos ?? [])
-    await deleteVideo(video.video_uid as string, userId);
+  if (isStreamConfigured()) {
+    const [{ data }, { data: postVideos }] = await Promise.all([
+      admin.from("videos").select("cloudflare_uid").eq("coach_id", userId),
+      admin
+        .from("post_media")
+        .select("video_uid, posts!inner(author_id)")
+        .eq("posts.author_id", userId)
+        .not("video_uid", "is", null),
+    ]);
+    for (const video of data ?? [])
+      await deleteVideo(video.cloudflare_uid as string, userId);
+    for (const video of postVideos ?? [])
+      await deleteVideo(video.video_uid as string, userId);
+  }
+}
+
+// Collect exact paths before the profile cascade removes the owner registry. Objects are deleted
+// only after the user deletion commits, so active database references are never removed early.
+async function ownedVideoThumbnailPaths(userId: string) {
+  const admin = createAdminClient();
+  const paths: string[] = [];
+  let offset = 0;
+  const pageSize = 500;
+  while (true) {
+    const { data, error } = await admin
+      .from("video_thumbnail_uploads")
+      .select("id, owner_id, scope, library_video_id, community_post_id, community_video_uid, path, state, content_type, expected_size")
+      .eq("owner_id", userId)
+      .order("id")
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as {
+      id: string;
+      owner_id: string;
+      scope: "library" | "community";
+      library_video_id: string | null;
+      community_post_id: string | null;
+      community_video_uid: string | null;
+      path: string;
+      state: "pending" | "verified" | "active" | "retired";
+      content_type: VideoThumbnailMimeType;
+      expected_size: number;
+    }[];
+    paths.push(...rows
+      .filter(isExactStoredVideoThumbnail)
+      .map((upload) => upload.path));
+    if (rows.length < pageSize) return paths;
+    offset += rows.length;
+  }
 }
 
 async function removePayoutAccount(userId: string) {
@@ -195,6 +233,13 @@ export async function deleteAccount(person: {
     return false;
   }
 
+  let thumbnailPaths: string[] = [];
+  try {
+    thumbnailPaths = await ownedVideoThumbnailPaths(person.id);
+  } catch (error) {
+    console.error("Account deletion: collecting thumbnail paths failed", error);
+  }
+
   for (const [label, step] of [
     ["files", () => removeStoredFiles(person.id)],
     ["profile photos", () => removeProfilePhotoFiles(person.id)],
@@ -214,6 +259,16 @@ export async function deleteAccount(person: {
   if (error) {
     console.error(error);
     return false;
+  }
+
+  for (let start = 0; start < thumbnailPaths.length; start += 100) {
+    const { error: removeError } = await createAdminClient().storage
+      .from(VIDEO_THUMBNAIL_BUCKET)
+      .remove(thumbnailPaths.slice(start, start + 100));
+    if (removeError) {
+      console.error("Account deletion: removing video thumbnails failed", removeError);
+      break;
+    }
   }
 
   await sendEmail(

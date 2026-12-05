@@ -40,6 +40,14 @@ function resultClient(results: Record<string, Result | Result[]>) {
   const reads: Record<string, number> = {};
   return {
     operations,
+    storage: {
+      from: (bucket: string) => ({
+        createSignedUrl: async (path: string, expiresIn: number) => ({
+          data: { signedUrl: `https://storage.example/${bucket}/${encodeURIComponent(path)}?expires=${expiresIn}` },
+          error: null,
+        }),
+      }),
+    },
     from(table: string) {
       operations[table] ??= [];
       const configured = results[table] ?? { data: [] };
@@ -82,6 +90,9 @@ function video(overrides: Record<string, unknown> = {}) {
     duration_seconds: 300,
     category: "Strength",
     cloudflare_uid: "opaque-stream-uid",
+    coach_id: "22222222-2222-4222-8222-222222222222",
+    thumbnail_path: null,
+    paid_program_exclusive: false,
     coach: { display_name: "Coach Sage" },
     ...overrides,
   };
@@ -290,6 +301,106 @@ describe("saved Daily Fuel access", () => {
       video: { id: videoId, playerUrl: "short-lived-player-token-url" },
       error: false,
     });
+  });
+
+  it("signs the exact active Library poster only after the member's saved playback authorization", async () => {
+    const thumbnailPath = `${video().coach_id}/library/${videoId}/33333333-3333-4333-8333-333333333333.webp`;
+    const user = resultClient({
+      member_daily_fuel_bookmarks: { data: { video_id: videoId, created_at: "2026-11-10T10:00:00Z" } },
+      member_daily_fuel_assignments: { data: { video_id: videoId, day: "2026-11-12" } },
+    });
+    const admin = resultClient({
+      videos: { data: video({ thumbnail_path: thumbnailPath }) },
+      video_thumbnail_uploads: {
+        data: {
+          id: "33333333-3333-4333-8333-333333333333",
+          owner_id: video().coach_id,
+          scope: "library",
+          library_video_id: videoId,
+          community_post_id: null,
+          community_video_uid: null,
+          path: thumbnailPath,
+          state: "active",
+          content_type: "image/webp",
+          expected_size: 2048,
+        },
+      },
+    });
+    mockCreateClient.mockResolvedValue(user);
+    mockCreateAdminClient.mockReturnValue(admin);
+
+    const result = await loadSavedMemberDailyFuelPlayback(videoId);
+
+    expect(result.video?.thumbnailUrl).toContain("video-thumbnails");
+    expect(result.video?.thumbnailUrl).toContain(encodeURIComponent(thumbnailPath));
+  });
+
+  it("does not return a poster URL if the Library poster changes while signing", async () => {
+    const thumbnailPath = `${video().coach_id}/library/${videoId}/33333333-3333-4333-8333-333333333333.webp`;
+    const user = resultClient({
+      member_daily_fuel_bookmarks: { data: { video_id: videoId, created_at: "2026-11-10T10:00:00Z" } },
+      member_daily_fuel_assignments: { data: { video_id: videoId, day: "2026-11-12" } },
+    });
+    const admin = resultClient({
+      videos: [
+        { data: video({ thumbnail_path: thumbnailPath }) },
+        { data: video({ thumbnail_path: null }) },
+      ],
+      video_thumbnail_uploads: {
+        data: {
+          id: "33333333-3333-4333-8333-333333333333",
+          owner_id: video().coach_id,
+          scope: "library",
+          library_video_id: videoId,
+          community_post_id: null,
+          community_video_uid: null,
+          path: thumbnailPath,
+          state: "active",
+          content_type: "image/webp",
+          expected_size: 2048,
+        },
+      },
+    });
+    mockCreateClient.mockResolvedValue(user);
+    mockCreateAdminClient.mockReturnValue(admin);
+
+    const result = await loadSavedMemberDailyFuelPlayback(videoId);
+
+    expect(result.video?.thumbnailUrl).toBeNull();
+  });
+
+  it("does not return a poster URL if its canonical video owner changes while signing", async () => {
+    const thumbnailPath = `${video().coach_id}/library/${videoId}/33333333-3333-4333-8333-333333333333.webp`;
+    const user = resultClient({
+      member_daily_fuel_bookmarks: { data: { video_id: videoId, created_at: "2026-11-10T10:00:00Z" } },
+      member_daily_fuel_assignments: { data: { video_id: videoId, day: "2026-11-12" } },
+    });
+    const admin = resultClient({
+      videos: [
+        { data: video({ thumbnail_path: thumbnailPath }) },
+        { data: video({ coach_id: "44444444-4444-4444-8444-444444444444", thumbnail_path: thumbnailPath }) },
+      ],
+      video_thumbnail_uploads: {
+        data: {
+          id: "33333333-3333-4333-8333-333333333333",
+          owner_id: video().coach_id,
+          scope: "library",
+          library_video_id: videoId,
+          community_post_id: null,
+          community_video_uid: null,
+          path: thumbnailPath,
+          state: "active",
+          content_type: "image/webp",
+          expected_size: 2048,
+        },
+      },
+    });
+    mockCreateClient.mockResolvedValue(user);
+    mockCreateAdminClient.mockReturnValue(admin);
+
+    const result = await loadSavedMemberDailyFuelPlayback(videoId);
+
+    expect(result.video?.thumbnailUrl).toBeNull();
   });
 
   it.each([

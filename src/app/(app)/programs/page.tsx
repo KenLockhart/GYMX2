@@ -6,6 +6,10 @@ import { requireAuthenticatedAccount } from "@/lib/auth";
 import { progressPercent, unlockedThrough } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
 import { createClient } from "@/lib/supabase/server";
+import {
+  getActiveLibraryThumbnailRevisions,
+  programArtworkRevision,
+} from "@/lib/video-thumbnail-read";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).programs.title };
@@ -48,7 +52,7 @@ export default async function ProgramsPage() {
       query,
       supabase
         .from("program_enrollments")
-        .select("id, started_on, program:programs(id, title, pricing_mode, price_cents, intro_video_id, coach:profiles!coach_id(display_name), program_days(count)), program_day_completions(count)")
+        .select("id, started_on, program:programs(id, coach_id, title, pricing_mode, price_cents, intro_video_id, coach:profiles!coach_id(display_name), program_days(count)), program_day_completions(count)")
         .eq("member_id", profile.id)
         .order("created_at", { ascending: false }),
     ]);
@@ -62,6 +66,7 @@ export default async function ProgramsPage() {
       started_on: string;
       program: {
         id: string;
+        coach_id: string;
         title: string;
         pricing_mode: Program["pricing_mode"];
         price_cents: number | null;
@@ -73,6 +78,14 @@ export default async function ProgramsPage() {
     }[];
     // Program RLS returns a nested row only while this account still has current paid or legacy access.
     const accessibleMine = mine.filter((row) => row.program !== null);
+    const thumbnailRevisions = await getActiveLibraryThumbnailRevisions([
+      ...programs.flatMap((program) => program.intro_video_id
+        ? [{ ownerId: program.coach_id, videoId: program.intro_video_id }]
+        : []),
+      ...accessibleMine.flatMap((row) => row.program?.intro_video_id
+        ? [{ ownerId: row.program.coach_id, videoId: row.program.intro_video_id }]
+        : []),
+    ]);
 
     return (
       <div className="space-y-8">
@@ -92,14 +105,18 @@ export default async function ProgramsPage() {
             <ul className="grid gap-3 md:grid-cols-2">
               {accessibleMine.map((row) => {
                 const program = row.program!;
+                const thumbnailRevision = programArtworkRevision(
+                  program.intro_video_id,
+                  program.intro_video_id ? thumbnailRevisions.get(program.intro_video_id) ?? null : null,
+                );
                 const total = program.program_days[0]?.count ?? 0;
                 const done = row.program_day_completions[0]?.count ?? 0;
                 const percent = progressPercent(done, total);
                 return (
                   <li key={row.id} className="rounded-lg border border-border bg-surface p-4">
                     <ProgramArtwork
-                      key={`${program.id}:${program.intro_video_id ?? "no-intro"}`}
-                      src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(program.intro_video_id)}` : null}
+                      key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
+                      src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                       className="mb-3"
                     />
                     <Link href={`/programs/${program.id}`} className="text-link font-semibold">{program.title}</Link>
@@ -117,11 +134,16 @@ export default async function ProgramsPage() {
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.none}</p>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
-            {programs.map((program) => (
+            {programs.map((program) => {
+              const thumbnailRevision = programArtworkRevision(
+                program.intro_video_id,
+                program.intro_video_id ? thumbnailRevisions.get(program.intro_video_id) ?? null : null,
+              );
+              return (
               <li key={program.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <ProgramArtwork
-                  key={`${program.id}:${program.intro_video_id ?? "no-intro"}`}
-                  src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(program.intro_video_id)}` : null}
+                  key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
+                  src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                   className="w-32"
                 />
                 <div>
@@ -132,7 +154,8 @@ export default async function ProgramsPage() {
                 </div>
                 <span className="text-xs text-muted">{program.platform_owned ? "GYMX2" : "Your program"}</span>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
         </section>
@@ -144,7 +167,7 @@ export default async function ProgramsPage() {
   const [{ data: enrolled }, { data: available }] = await Promise.all([
     supabase
       .from("program_enrollments")
-      .select("id, started_on, program:programs(id, title, pricing_mode, price_cents, intro_video_id, coach:profiles!coach_id(display_name)), program_day_completions(count)")
+      .select("id, started_on, program:programs(id, coach_id, title, pricing_mode, price_cents, intro_video_id, coach:profiles!coach_id(display_name)), program_day_completions(count)")
       .eq("member_id", profile.id)
       .order("created_at", { ascending: false }),
     supabase
@@ -155,11 +178,19 @@ export default async function ProgramsPage() {
   const mine = (enrolled ?? []) as unknown as {
     id: string;
     started_on: string;
-    program: { id: string; title: string; pricing_mode: Program["pricing_mode"]; price_cents: number | null; intro_video_id: string | null; coach: { display_name: string } | null } | null;
+    program: { id: string; coach_id: string; title: string; pricing_mode: Program["pricing_mode"]; price_cents: number | null; intro_video_id: string | null; coach: { display_name: string } | null } | null;
     program_day_completions: { count: number }[];
   }[];
   const startedIds = new Set(mine.flatMap((row) => row.program ? [row.program.id] : []));
   const allVisible = (available ?? []) as unknown as Program[];
+  const thumbnailRevisions = await getActiveLibraryThumbnailRevisions([
+    ...allVisible.flatMap((program) => program.intro_video_id
+      ? [{ ownerId: program.coach_id, videoId: program.intro_video_id }]
+      : []),
+    ...mine.flatMap((row) => row.program?.intro_video_id
+      ? [{ ownerId: row.program.coach_id, videoId: row.program.intro_video_id }]
+      : []),
+  ]);
   const open = allVisible.filter((program) => !startedIds.has(program.id) && program.pricing_mode !== null);
   const countsResult = allVisible.length
     ? await supabase.rpc("get_program_preview_day_count", { target_program_ids: allVisible.map((program) => program.id) })
@@ -187,13 +218,19 @@ export default async function ProgramsPage() {
               const total = row.program ? dayCounts.get(row.program.id) ?? 0 : 0;
               const done = row.program_day_completions[0]?.count ?? 0;
               const percent = progressPercent(done, total);
+              const thumbnailRevision = programArtworkRevision(
+                row.program?.intro_video_id ?? null,
+                row.program?.intro_video_id
+                  ? thumbnailRevisions.get(row.program.intro_video_id) ?? null
+                  : null,
+              );
               return (
                 <li key={row.id} className="rounded-lg border border-border bg-surface p-4">
                   {row.program ? (
                       <>
                         <ProgramArtwork
-                          key={`${row.program.id}:${row.program.intro_video_id ?? "no-intro"}`}
-                          src={row.program.intro_video_id ? `/api/programs/${row.program.id}/thumbnail?v=${encodeURIComponent(row.program.intro_video_id)}` : null}
+                          key={`${row.program.id}:${row.program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
+                          src={row.program.intro_video_id ? `/api/programs/${row.program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                           className="mb-3"
                         />
                         <Link href={`/programs/${row.program.id}`} className="text-link font-semibold">{row.program.title}</Link>
@@ -216,11 +253,16 @@ export default async function ProgramsPage() {
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.noneNew} <Link href="/coaches" className="text-link">{t.findCoach}</Link>.</p>
         ) : (
           <ul className="grid gap-3 md:grid-cols-2">
-            {open.map((program) => (
+            {open.map((program) => {
+              const thumbnailRevision = programArtworkRevision(
+                program.intro_video_id,
+                program.intro_video_id ? thumbnailRevisions.get(program.intro_video_id) ?? null : null,
+              );
+              return (
               <li key={program.id} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
                 <ProgramArtwork
-                  key={`${program.id}:${program.intro_video_id ?? "no-intro"}`}
-                  src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(program.intro_video_id)}` : null}
+                  key={`${program.id}:${program.intro_video_id ?? "no-intro"}:${thumbnailRevision}`}
+                  src={program.intro_video_id ? `/api/programs/${program.id}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}` : null}
                 />
                 <div>
                   <Link href={`/programs/${program.id}`} className="font-semibold text-link">{program.title}</Link>
@@ -229,7 +271,8 @@ export default async function ProgramsPage() {
                 {program.description && <p className="flex-1 whitespace-pre-line text-sm">{program.description}</p>}
                 <Link href={`/programs/${program.id}`} className="btn-primary self-start">View program</Link>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>
