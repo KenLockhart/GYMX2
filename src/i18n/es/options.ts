@@ -140,6 +140,10 @@ export const options: Messages["options"] = {
     spirit: "Propósito, motivación y crecimiento interior",
   },
   notificationTypes: {
+    nutrition_review: {
+      label: "Actualizaciones de solicitudes de educación nutricional",
+      hint: "Solo actualizaciones administrativas.",
+    },
     comment: { label: "Comentarios en tus publicaciones", hint: "" },
     reply: { label: "Respuestas a tus comentarios", hint: "" },
     progress_reply: {

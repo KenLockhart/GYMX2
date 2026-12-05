@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAccount } from "@/lib/auth";
 import { NUTRIENTS, parsePositivePortion, type NutrientKey } from "@/lib/nutrition-studio";
-import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
+import { canManagePrivateNutritionDrafts } from "@/lib/nutrition-authoring-server";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
 
@@ -95,8 +95,8 @@ export async function createNutritionFood(
   formData: FormData,
 ): Promise<ActionState> {
   const { profile } = await requireAccount();
-  if (!await canAuthorPrivateNutritionContent(profile.role)) {
-    return { error: "Food library authoring is limited to approved nutrition professionals." };
+  if (!await canManagePrivateNutritionDrafts(profile.role)) {
+    return { error: "Private food drafts are available to your Nutritionist workspace." };
   }
   const parsed = parseFood(formData);
   if ("error" in parsed) return { error: parsed.error };
@@ -115,8 +115,8 @@ export async function updateNutritionFood(
   formData: FormData,
 ): Promise<ActionState> {
   const { profile } = await requireAccount();
-  if (!await canAuthorPrivateNutritionContent(profile.role)) {
-    return { error: "Food library authoring is limited to approved nutrition professionals." };
+  if (!await canManagePrivateNutritionDrafts(profile.role)) {
+    return { error: "Private food drafts are available to your Nutritionist workspace." };
   }
   const id = textField(formData, "food_id");
   if (!id) return { error: "Choose a food entry to update." };
@@ -160,8 +160,8 @@ export async function setNutritionFoodFavorite(
   formData: FormData,
 ): Promise<ActionState> {
   const { profile } = await requireAccount();
-  if (!await canAuthorPrivateNutritionContent(profile.role)) {
-    return { error: "Food library authoring is limited to approved nutrition professionals." };
+  if (!await canManagePrivateNutritionDrafts(profile.role)) {
+    return { error: "Private food drafts are available to your Nutritionist workspace." };
   }
   const id = textField(formData, "food_id");
   const favorite = textField(formData, "is_favorite") === "true";

@@ -22,6 +22,9 @@ export const library = {
   introMember:
     "Videos from the coaches you've joined, plus anything assigned to you.",
   upload: "Upload a video",
+  programVideosUpload: "Upload a Program video",
+  programVideosUploadHint:
+    "Program videos are saved privately and can introduce your programs once they are ready.",
   loadError: "We couldn't load the library. Please refresh and try again.",
   noneCoach: "You haven't uploaded any videos yet.",
   noneMemberBefore: "Nothing here yet.",
@@ -39,6 +42,7 @@ export const library = {
     Recovery: "Recovery",
     Technique: "Technique",
     Nutrition: "Nutrition",
+    "Program Videos": "Program Videos",
     Other: "Other",
   } as Record<string, string>,
   recentlyAdded: "Recently added",

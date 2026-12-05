@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { NutritionEducationApplicationForm } from "@/components/nutrition-education-application-form";
 import { requireCoach } from "@/lib/auth";
 import {
@@ -9,6 +10,7 @@ import {
 import { loadOwnCredentials } from "@/lib/credentials-server";
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/i18n/t";
+import { loadNutritionistWorkspaceIdentity } from "@/lib/nutritionist-workspace-server";
 
 export const metadata: Metadata = { title: "Nutrition professional profile" };
 
@@ -16,7 +18,7 @@ type Capability = {
   id: string;
   coach_id: string;
   classification: string;
-  status: "requested" | "approved" | "rejected" | "revoked";
+  status: "requested" | "needs_info" | "approved" | "rejected" | "revoked";
   jurisdiction_country: string | null;
   jurisdiction_region: string;
   credential_id: string | null;
@@ -26,6 +28,8 @@ type Capability = {
 
 export default async function NutritionProfessionalPage() {
   const { profile } = await requireCoach();
+  if ((await loadNutritionistWorkspaceIdentity(profile.role, profile.id)).nutritionistOnly)
+    redirect("/profile/coach?tab=credentials");
   const supabase = await createClient();
   const [{ data }, credentials] = await Promise.all([
     supabase
@@ -93,6 +97,8 @@ export default async function NutritionProfessionalPage() {
                         ? "Credential is no longer current; submit for review again"
                         : application.status === "requested"
                           ? "Waiting for GYMX2 review"
+                          : application.status === "needs_info"
+                            ? "GYMX2 requested more information"
                           : application.status === "rejected"
                             ? "Not approved"
                             : "Credential or capability changed; apply again for review"}

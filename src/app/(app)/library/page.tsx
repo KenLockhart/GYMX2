@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { createHash } from "node:crypto";
 import { VideoLibrary } from "@/components/video-library";
 import { getT } from "@/i18n/server";
 import { requireAccount } from "@/lib/auth";
@@ -9,10 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Video } from "@/lib/types";
 import { type LibraryCard, readCategory } from "@/lib/video-library";
-import {
-  isExactStoredVideoThumbnail,
-  type StoredVideoThumbnailUpload,
-} from "@/lib/video-thumbnail-storage";
+import { getActiveLibraryThumbnailRevisions } from "@/lib/video-thumbnail-read";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).library.title };
@@ -67,50 +63,9 @@ async function loadVideos() {
     )
     .order("created_at", { ascending: false });
   const videos = (data ?? []) as unknown as LibraryVideo[];
-  const thumbnailByVideo = new Map<string, { hasCustomThumbnail: true; revision: string }>();
-  if (videos.length) {
-    const { data: storedThumbnails } = await createAdminClient()
-      .from("videos")
-      .select("id, coach_id, thumbnail_path")
-      .in("id", videos.map((video) => video.id));
-    const visibleOwners = new Map(videos.map((video) => [video.id, video.coach_id]));
-    const candidates = new Map<string, { ownerId: string; path: string }>(
-      (storedThumbnails ?? [])
-        .filter((row) =>
-          visibleOwners.get(row.id) === row.coach_id &&
-          typeof row.thumbnail_path === "string",
-        )
-        .map((row) => [
-          row.id as string,
-          { ownerId: row.coach_id as string, path: row.thumbnail_path as string },
-        ] as const),
-    );
-    if (candidates.size) {
-      const { data: activeUploads, error: uploadError } = await createAdminClient()
-        .from("video_thumbnail_uploads")
-        .select("id, owner_id, scope, library_video_id, community_post_id, community_video_uid, path, state, content_type, expected_size")
-        .eq("scope", "library")
-        .eq("state", "active")
-        .in("library_video_id", [...candidates.keys()]);
-      if (!uploadError) {
-        for (const row of (activeUploads ?? []) as unknown as StoredVideoThumbnailUpload[]) {
-          const videoId = row.library_video_id;
-          const candidate = videoId ? candidates.get(videoId) : undefined;
-          if (
-            !candidate ||
-            row.owner_id !== candidate.ownerId ||
-            row.path !== candidate.path ||
-            !isExactStoredVideoThumbnail(row)
-          ) continue;
-          thumbnailByVideo.set(videoId!, {
-            hasCustomThumbnail: true,
-            // A digest changes the card URL without sending a private storage path to the browser.
-            revision: createHash("sha256").update(row.path).digest("hex").slice(0, 16),
-          });
-        }
-      }
-    }
-  }
+  const thumbnailByVideo = await getActiveLibraryThumbnailRevisions(
+    videos.map((video) => ({ ownerId: video.coach_id, videoId: video.id })),
+  );
   return {
     videos,
     thumbnailByVideo,
@@ -140,7 +95,7 @@ export default async function LibraryPage() {
     coachId: video.coach_id,
     coachName: video.coach?.display_name ?? "",
     hasCustomThumbnail: thumbnailByVideo.has(video.id),
-    thumbnailRevision: thumbnailByVideo.get(video.id)?.revision ?? null,
+    thumbnailRevision: thumbnailByVideo.get(video.id) ?? null,
   }));
 
   return (
@@ -168,9 +123,14 @@ export default async function LibraryPage() {
             </Link>
           )}
           {canUpload && (
-            <Link href="/library/upload" className="btn-primary">
-              {t.upload}
-            </Link>
+            <>
+              <Link href="/library/upload?category=Program%20Videos" className="btn-secondary">
+                {t.programVideosUpload}
+              </Link>
+              <Link href="/library/upload" className="btn-primary">
+                {t.upload}
+              </Link>
+            </>
           )}
         </div>
       </div>

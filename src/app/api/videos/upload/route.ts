@@ -74,6 +74,9 @@ export async function POST(request: NextRequest) {
   }
 
   const rawProgramId = request.nextUrl.searchParams.get("programId");
+  if (rawProgramId !== null && parsed.data.category === "Program Videos") {
+    return failure("Program videos can't be uploaded as private lesson videos.", 400);
+  }
   let paidProgramId: string | null = null;
   if (rawProgramId !== null) {
     const parsedId = idSchema.safeParse(rawProgramId);
@@ -95,7 +98,10 @@ export async function POST(request: NextRequest) {
   const dailyContentUpload =
     (account.profile.role === "coach" && requestedReturnTo === "/library/daily-content") ||
     (account.profile.role === "admin" && requestedReturnTo === "/admin/daily-content");
-  const visibility = dailyContentUpload || paidProgramId ? "private" : parsed.data.visibility;
+  const programVideoUpload = parsed.data.category === "Program Videos";
+  const visibility = dailyContentUpload || paidProgramId || programVideoUpload
+    ? "private"
+    : parsed.data.visibility;
 
   let location: string;
   let uid: string;

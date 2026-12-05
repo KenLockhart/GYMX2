@@ -47,6 +47,7 @@ function uploadRequest(
   returnTo?: string,
   visibility = "private",
   programId?: string,
+  category = "Technique",
   extraMetadata: Record<string, string> = {},
 ) {
   const url = new URL("http://localhost/api/videos/upload");
@@ -59,7 +60,7 @@ function uploadRequest(
       "Upload-Metadata": [
         `title ${encoded("Intro")}`,
         `description ${encoded("Program introduction")}`,
-        `category ${encoded("Technique")}`,
+        `category ${encoded(category)}`,
         `visibility ${encoded(visibility)}`,
         ...Object.entries(extraMetadata).map(([key, value]) => `${key} ${encoded(value)}`),
       ].join(","),
@@ -152,6 +153,39 @@ describe("video upload authorization", () => {
     );
   });
 
+  it("forces Program Videos uploads to stay private and non-exclusive", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({
+      profile: { id: "coach-id", role: "coach" },
+    });
+
+    const response = await POST(uploadRequest(undefined, "members", undefined, "Program Videos"));
+
+    expect(response.status).toBe(201);
+    expect(mocks.insertVideo).toHaveBeenCalledWith(expect.objectContaining({
+      coach_id: "coach-id",
+      category: "Program Videos",
+      visibility: "private",
+      paid_program_exclusive: false,
+    }));
+  });
+
+  it("does not classify a private lesson upload as a Program video", async () => {
+    mocks.getCurrentAccount.mockResolvedValue({
+      profile: { id: "coach-id", role: "coach" },
+    });
+
+    const response = await POST(uploadRequest(
+      undefined,
+      "private",
+      "11111111-1111-4111-8111-111111111111",
+      "Program Videos",
+    ));
+
+    expect(response.status).toBe(400);
+    expect(mocks.createUpload).not.toHaveBeenCalled();
+    expect(mocks.insertVideo).not.toHaveBeenCalled();
+  });
+
   it("ignores a tampered or role-mismatched return target", async () => {
     mocks.getCurrentAccount.mockResolvedValue({
       profile: { id: "coach-id", role: "coach" },
@@ -208,7 +242,7 @@ describe("video upload authorization", () => {
       expected_size: 123,
     });
 
-    const response = await POST(uploadRequest(undefined, "members", undefined, {
+    const response = await POST(uploadRequest(undefined, "members", undefined, "Technique", {
       video_id: videoId,
       thumbnail_upload_id: uploadId,
     }));
@@ -240,7 +274,7 @@ describe("video upload authorization", () => {
       expected_size: 123,
     });
 
-    const response = await POST(uploadRequest(undefined, "private", undefined, {
+    const response = await POST(uploadRequest(undefined, "private", undefined, "Technique", {
       video_id: videoId,
       thumbnail_upload_id: uploadId,
     }));

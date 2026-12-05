@@ -7,12 +7,19 @@ import { loadOwnCredentials } from "@/lib/credentials-server";
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/i18n/t";
 import { getTr } from "@/i18n/server";
+import { NutritionistProfileWorkspace } from "@/components/nutritionist-profile-workspace";
+import { loadNutritionistWorkspaceIdentity } from "@/lib/nutritionist-workspace-server";
+import { nutritionWorkspaceReview, type NutritionWorkspaceCapability } from "@/lib/nutritionist-workspace";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTr())("Your coach profile") };
 }
 
-export default async function CoachProfileEditorPage() {
+export default async function CoachProfileEditorPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const tr = await getTr();
   const { profile } = await requireCoach();
   const supabase = await createClient();
@@ -24,10 +31,36 @@ export default async function CoachProfileEditorPage() {
       .eq("coach_id", profile.id)
       .maybeSingle(),
   ]);
-  const [photoUrl, credentials] = await Promise.all([
+  const [photoUrl, credentials, identity, capabilityResult, params] = await Promise.all([
     signedCoachPhoto(draft.photoPath),
     loadOwnCredentials(profile.id),
+    loadNutritionistWorkspaceIdentity(profile.role, profile.id),
+    supabase.from("coach_professional_capabilities")
+      .select("id, coach_id, capability, classification, status, jurisdiction_country, jurisdiction_region, credential_id, credential_revision, review_note, source, created_at")
+      .eq("coach_id", profile.id).eq("capability", "nutrition_education").order("created_at", { ascending: false }),
+    searchParams,
   ]);
+  if (identity.nutritionistOnly && !capabilityResult.error) {
+    const review = nutritionWorkspaceReview(
+      (capabilityResult.data ?? []) as unknown as NutritionWorkspaceCapability[],
+      profile.id,
+      credentials,
+    );
+    return (
+      <NutritionistProfileWorkspace
+        coachId={profile.id}
+        coachName={profile.display_name}
+        initial={draft.draft}
+        initialPhotoUrl={photoUrl}
+        initialStatus={draft.status}
+        reviewNote={draft.reviewNote}
+        published={Boolean(published)}
+        initialCredentials={credentials}
+        review={review}
+        initialTab={params.tab === "credentials" ? "credentials" : "profile"}
+      />
+    );
+  }
   return (
     <>
       <nav

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ArmoryPublicHeader } from "@/components/armory-public-header";
-import { categoryLabel, deliveryEstimate, formatPrice, isCategory, isDisplayOnly, ARMORY_CATEGORIES, publicImageUrl } from "@/lib/armory";
+import { canAccessArmoryCategory, canAccessArmoryItemAudience, categoryLabel, deliveryEstimate, formatPrice, isCategory, isDisplayOnly, ARMORY_CATEGORIES, publicImageUrl } from "@/lib/armory";
 import { getCurrentAccount } from "@/lib/auth";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import { getSupabaseEnv } from "@/lib/supabase/env";
@@ -38,13 +39,16 @@ export default async function PublicArmoryPage({
     ? await getPlatformEntitlement(account.profile.id)
     : null;
   const canManage = account?.profile.role === "coach" || account?.profile.role === "admin";
+  const tier = entitlement?.ok && entitlement.entitlement ? entitlement.entitlement.tier : null;
   const requested = (await searchParams).category;
   const category = isCategory(requested) && (requested !== "other" || canManage)
     ? requested
     : null;
-  const categories = canManage
-    ? ARMORY_CATEGORIES
-    : ARMORY_CATEGORIES.filter(({ value }) => value !== "other");
+  if (category && !canAccessArmoryCategory(category, account?.profile.role, tier)) notFound();
+  const categories = ARMORY_CATEGORIES.filter(({ value }) =>
+    (value !== "other" || canManage) &&
+    canAccessArmoryCategory(value, account?.profile.role, tier),
+  );
 
   const supabase = await createClient();
   const printfulCheckoutEnabled = process.env.PRINTFUL_APPAREL_CHECKOUT_ENABLED === "true" &&
@@ -106,7 +110,15 @@ export default async function PublicArmoryPage({
 
   // Authenticated rows are already filtered by audience and visibility in RLS;
   // anonymous rows come from the Everyone-only public projection.
-  const visibleItems = items;
+  const visibleItems = items.filter((item) =>
+    item.coach_id === account?.profile.id ||
+    canAccessArmoryItemAudience(
+      item.required_membership_tier,
+      item.category,
+      account?.profile.role,
+      tier,
+    ),
+  );
   const publicBaseUrl = getSupabaseEnv().url;
   return (
     <>

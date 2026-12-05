@@ -2,9 +2,9 @@
 
 ## Catalog and access
 
-The signed-in member catalog and the public Armory share the same product pages. Guests and members without an active platform plan can browse and buy listed paid items in Ebooks, Gear, Accessories, and Programs. Supplements and Doctor Network remain Premium-only. Preview/display-only rows can be listed but cannot be checked out. Coach membership plans remain separate from platform memberships and Armory orders.
+The signed-in member catalog and the public Armory share the same product pages. Guests and members without an active platform plan can browse and buy listed paid items in Ebooks, Gear, Accessories, and Programs. Peptides, Doctor Network, and Partners are available to Premium members, coaches (including nutritionists, who use the coach role), and admins. Coaches can also access Premium-audience items in those three categories; per-item audience rules in other categories remain unchanged. Preview/display-only rows can be listed but cannot be checked out. Coach membership plans remain separate from platform memberships and Armory orders.
 
-The public catalog is a narrow database view; private coach listings, guest email addresses, file paths, payment identifiers, and fulfillment references are not part of its projection. Private listings continue to use authenticated row-level access.
+The public catalog is a narrow database view; private coach listings, guest email addresses, file paths, payment identifiers, and fulfillment references are not part of its projection. Restricted category rows and image paths are filtered from the catalog and direct product queries for ineligible accounts. The `armory-images` Storage bucket remains public for existing product marketing assets, so a previously known raw image URL is still fetchable.
 
 ## Guest downloads and environment setup
 

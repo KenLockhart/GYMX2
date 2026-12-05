@@ -23,7 +23,11 @@ function uploadReturnTo(value: string | string[] | undefined, role: string) {
 export default async function UploadPage({
   searchParams,
 }: {
-  searchParams: Promise<{ returnTo?: string | string[]; programId?: string | string[] }>;
+  searchParams: Promise<{
+    returnTo?: string | string[];
+    programId?: string | string[];
+    category?: string | string[];
+  }>;
 }) {
   const { profile } = await requireCoachOrAdmin();
   const params = await searchParams;
@@ -51,6 +55,8 @@ export default async function UploadPage({
     ? `/programs/${paidProgramId}`
     : uploadReturnTo(params.returnTo, profile.role);
   const isDailyContentUpload = !paidProgramId && returnTo !== "/library";
+  const programVideoUpload = !paidProgramId &&
+    (Array.isArray(params.category) ? params.category[0] : params.category) === "Program Videos";
   const t = (await getT()).library;
 
   return (
@@ -60,12 +66,14 @@ export default async function UploadPage({
       </Link>
       <h1 className="text-5xl">{t.upload}</h1>
       {isDailyContentUpload && <p className="max-w-xl text-sm text-muted">{t.dailyContentUploadPrivacy}</p>}
+      {programVideoUpload && <p className="max-w-xl text-sm text-muted">{t.programVideosUploadHint}</p>}
       {paidProgramId && <p className="max-w-xl text-sm text-muted">This private upload can only be attached to a lesson in this paid Program.</p>}
       {isStreamConfigured() ? (
         <UploadForm
           returnTo={returnTo}
           dailyContentUpload={isDailyContentUpload}
           paidProgramId={paidProgramId}
+          programVideoUpload={programVideoUpload}
         />
       ) : (
         <p

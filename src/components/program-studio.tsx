@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useMemo, useState } from "react";
 import {
   ActionForm,
   FormStatus,
   SubmitButton,
 } from "@/components/form-parts";
+import { ProgramArtwork } from "@/components/program-artwork";
 import {
   filterProgramStudioMembers,
   getProgramStudioMemberSubmissionIds,
@@ -17,7 +19,7 @@ import {
 import type { ActionState } from "@/lib/types";
 
 type StudioMember = { id: string; displayName: string };
-type StudioVideo = { id: string; title: string };
+type StudioVideo = { id: string; title: string; thumbnailRevision?: string };
 
 export type ProgramStudioFormProps = {
   action: (
@@ -247,9 +249,15 @@ export function ProgramStudioForm({
               </select>
               <span className="block text-xs text-muted">
                 {introVideos.length > 0
-                  ? "Choose a ready video you own to introduce this program."
-                  : "Your ready intro videos will appear here when they are available."}
+                  ? "Choose a ready Program video you own to introduce this program."
+                  : "Ready Program videos you upload will appear here after processing."}
               </span>
+              <Link
+                href="/library/upload?category=Program%20Videos"
+                className="text-link text-sm"
+              >
+                Upload a Program video
+              </Link>
             </label>
           </section>
 
@@ -555,14 +563,11 @@ export function ProgramStudioForm({
         </div>
 
         <article className="mt-4 overflow-hidden rounded-xl border border-border bg-surface-raised">
-          <div
-            aria-hidden="true"
-            className="grid min-h-28 place-items-center bg-gradient-to-br from-accent/15 via-surface-raised to-background p-5"
-          >
-            <span className="grid size-12 place-items-center rounded-2xl border border-accent/35 bg-background/75 text-xl text-accent">
-              ✦
-            </span>
-          </div>
+          <ProgramArtwork
+            key={`${selectedVideo?.id ?? "no-intro-video"}:${selectedVideo?.thumbnailRevision ?? "automatic"}`}
+            src={selectedVideo ? `/api/videos/${selectedVideo.id}/thumbnail?revision=${encodeURIComponent(selectedVideo.thumbnailRevision ?? "automatic")}` : null}
+            className="rounded-none"
+          />
           <div className="space-y-3 p-4 sm:p-5">
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-accent">
               Coaching program

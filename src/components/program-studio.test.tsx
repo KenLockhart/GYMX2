@@ -23,7 +23,7 @@ function renderForm(overrides: Partial<ProgramStudioFormProps> = {}) {
       { id: memberA, displayName: "Avery Green" },
       { id: memberB, displayName: "Kai Morgan" },
     ],
-    introVideos: [{ id: "video-ready", title: "Welcome and what to expect" }],
+    introVideos: [{ id: "video-ready", title: "Welcome and what to expect", thumbnailRevision: "poster-rev-a" }],
     ...overrides,
   };
 
@@ -71,9 +71,40 @@ describe("ProgramStudioForm", () => {
     expect(html).toContain("separate from GYMX2 platform membership");
     expect(html).toContain("Intro video:");
     expect(html).toContain("Welcome and what to expect");
+    expect(html).toContain('src="/api/videos/video-ready/thumbnail?revision=poster-rev-a"');
+    expect(html).not.toContain("video-thumbnails/");
     expect(html).toContain("Save program");
     expect(html).toContain("Existing purchases keep their agreed payment terms.");
     expect(html).not.toContain(">Publish<");
+  });
+
+  it("changes the preview URL when the approved intro poster is replaced", () => {
+    const html = renderForm({
+      introVideos: [{
+        id: "video-ready",
+        title: "Welcome and what to expect",
+        thumbnailRevision: "poster-rev-b",
+      }],
+      initial: {
+        id: "program-existing",
+        title: "Foundations of Strength",
+        description: "",
+        introVideoId: "video-ready",
+        pricingMode: "one_time",
+        priceCents: 1000,
+        audience: "everyone",
+        selectedMemberIds: [],
+      },
+    });
+
+    expect(html).toContain('src="/api/videos/video-ready/thumbnail?revision=poster-rev-b"');
+  });
+
+  it("keeps the gradient artwork when no intro video is selected", () => {
+    const html = renderForm();
+
+    expect(html).toContain("bg-gradient-to-br from-accent/15");
+    expect(html).not.toContain("/api/videos/");
   });
 
   it("submits selected linked member IDs in repeated fields and explains an empty roster", () => {

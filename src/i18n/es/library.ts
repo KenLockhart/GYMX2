@@ -24,6 +24,9 @@ export const library: Messages["library"] = {
   introMember:
     "Videos de los coaches a los que te uniste, más todo lo que te hayan asignado.",
   upload: "Subir un video",
+  programVideosUpload: "Subir un video de Programa",
+  programVideosUploadHint:
+    "Los videos de Programa se guardan como privados y pueden presentar tus programas cuando estén listos.",
   loadError:
     "No pudimos cargar la biblioteca. Actualiza la página e inténtalo de nuevo.",
   noneCoach: "Todavía no has subido ningún video.",
@@ -42,6 +45,7 @@ export const library: Messages["library"] = {
     Recovery: "Recuperación",
     Technique: "Técnica",
     Nutrition: "Nutrición",
+    "Program Videos": "Videos de Programa",
     Other: "Otros",
   },
   recentlyAdded: "Agregados recientemente",

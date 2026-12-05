@@ -60,4 +60,5 @@ export const notificationsPage: Messages["notificationsPage"] = {
     "Se eliminó una de tus publicaciones por no cumplir las normas de la comunidad",
   mention: (who) => `${who} te mencionó`,
   message: (who) => `${who} te envió un mensaje`,
+  nutrition_review: (_who) => "GYMX2 actualizó tu solicitud de educación nutricional",
 };

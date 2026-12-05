@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requireAccount: vi.fn(),
   canAuthor: vi.fn(),
+  canDraft: vi.fn(),
   createClient: vi.fn(),
   revalidatePath: vi.fn(),
 }));
@@ -10,12 +11,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/auth", () => ({ requireAccount: mocks.requireAccount }));
 vi.mock("@/lib/nutrition-authoring-server", () => ({
   canAuthorPrivateNutritionContent: mocks.canAuthor,
+  canManagePrivateNutritionDrafts: mocks.canDraft,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 
-import { deleteNutritionFood, setNutritionFoodFavorite } from "./food-actions";
-import { deletePrivateNutritionRecipe, refreshPrivateNutritionRecipeFacts } from "./recipe-actions";
+import { createNutritionFood, deleteNutritionFood, setNutritionFoodFavorite } from "./food-actions";
+import { deletePrivateNutritionRecipe, refreshPrivateNutritionRecipeFacts, savePrivateNutritionRecipe } from "./recipe-actions";
 
 const ownerId = "a4200000-0000-4000-8000-000000000709";
 const foodId = "a4300000-0000-4000-8000-000000000709";
@@ -43,6 +45,7 @@ describe("nutrition authoring server actions", () => {
     vi.clearAllMocks();
     mocks.requireAccount.mockResolvedValue({ profile: { id: ownerId, role: "coach" } });
     mocks.canAuthor.mockResolvedValue(false);
+    mocks.canDraft.mockResolvedValue(false);
   });
 
   it("lets a revoked owner delete their own food while keeping the owner filter", async () => {
@@ -67,21 +70,79 @@ describe("nutrition authoring server actions", () => {
     expect(rpc).toHaveBeenCalledWith("delete_private_nutrition_recipe", { p_recipe_id: recipeId });
   });
 
-  it("blocks favorites for owners without current nutrition authoring access before database work", async () => {
+  it("blocks favorites for revoked owners before database work", async () => {
     await expect(setNutritionFoodFavorite({}, form({
       food_id: foodId,
       is_favorite: "true",
-    }))).resolves.toEqual({ error: "Food library authoring is limited to approved nutrition professionals." });
+    }))).resolves.toEqual({ error: "Private food drafts are available to your Nutritionist workspace." });
 
-    expect(mocks.canAuthor).toHaveBeenCalledWith("coach");
+    expect(mocks.canDraft).toHaveBeenCalledWith("coach");
     expect(mocks.createClient).not.toHaveBeenCalled();
   });
 
-  it("blocks recipe refresh for owners without current nutrition authoring access before database work", async () => {
-    await expect(refreshPrivateNutritionRecipeFacts({}, form({ recipe_id: recipeId })))
-      .resolves.toEqual({ error: "Recipe authoring is limited to approved nutrition professionals." });
+  it("fails closed for non-coach accounts before recipe draft persistence", async () => {
+    mocks.requireAccount.mockResolvedValue({ profile: { id: ownerId, role: "member" } });
 
-    expect(mocks.canAuthor).toHaveBeenCalledWith("coach");
+    await expect(savePrivateNutritionRecipe({}, form({
+      title: "Private breakfast",
+      servings: "1",
+      ingredients_json: JSON.stringify([{ food_id: foodId, amount: 50, unit: "g" }]),
+    }))).resolves.toEqual({ error: "Private recipe drafts are available to your Nutritionist workspace." });
+
+    expect(mocks.canDraft).toHaveBeenCalledWith("member");
     expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("allows a pending Nutritionist to save an owned private food draft", async () => {
+    mocks.canDraft.mockResolvedValue(true);
+    const insert = vi.fn().mockResolvedValue({ error: null });
+    const from = vi.fn(() => ({ insert }));
+    mocks.createClient.mockResolvedValue({ from });
+
+    await expect(createNutritionFood({}, form({
+      name: "Test oats",
+      basis_kind: "per_100g",
+      basis_amount: "100",
+      basis_unit: "g",
+    }))).resolves.toEqual({ message: "Food saved to your private library." });
+
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ owner_id: ownerId, name: "Test oats" }));
+    expect(mocks.canDraft).toHaveBeenCalledWith("coach");
+  });
+
+  it("allows a pending Nutritionist to save a private recipe draft through the guarded RPC", async () => {
+    mocks.canDraft.mockResolvedValue(true);
+    const rpc = vi.fn().mockResolvedValue({ data: recipeId, error: null });
+    mocks.createClient.mockResolvedValue({ rpc });
+
+    await expect(savePrivateNutritionRecipe({}, form({
+      title: "Private breakfast",
+      servings: "1",
+      ingredients_json: JSON.stringify([{ food_id: foodId, amount: 50, unit: "g" }]),
+    }))).resolves.toEqual({ message: "Private recipe saved. Ingredient facts stay as captured until you refresh them." });
+
+    expect(rpc).toHaveBeenCalledWith("save_private_nutrition_recipe", expect.objectContaining({ p_title: "Private breakfast" }));
+    expect(mocks.canDraft).toHaveBeenCalledWith("coach");
+    expect(mocks.canAuthor).not.toHaveBeenCalled();
+  });
+
+  it("blocks recipe refresh for owners without private draft access before database work", async () => {
+    await expect(refreshPrivateNutritionRecipeFacts({}, form({ recipe_id: recipeId })))
+      .resolves.toEqual({ error: "Private recipe drafts are available to your Nutritionist workspace." });
+
+    expect(mocks.canDraft).toHaveBeenCalledWith("coach");
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("allows a pending Nutritionist to refresh snapshots on their own recipe via the guarded RPC", async () => {
+    mocks.canDraft.mockResolvedValue(true);
+    const rpc = vi.fn().mockResolvedValue({ data: 1, error: null });
+    mocks.createClient.mockResolvedValue({ rpc });
+
+    await expect(refreshPrivateNutritionRecipeFacts({}, form({ recipe_id: recipeId })))
+      .resolves.toEqual({ message: "Refreshed saved facts for 1 ingredient." });
+
+    expect(rpc).toHaveBeenCalledWith("refresh_private_nutrition_recipe_facts", { p_recipe_id: recipeId });
+    expect(mocks.canAuthor).not.toHaveBeenCalled();
   });
 });

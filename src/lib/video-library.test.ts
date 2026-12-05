@@ -5,6 +5,7 @@ import {
   readCategory,
   searchVideos,
 } from "./video-library";
+import { programIntroChoices } from "./programs";
 
 function video(
   id: string,
@@ -75,6 +76,22 @@ describe("searchVideos", () => {
 describe("readCategory", () => {
   it("falls back to Other for anything unknown", () => {
     expect(readCategory("Core")).toBe("Core");
+    expect(readCategory("Program Videos")).toBe("Program Videos");
     expect(readCategory("Legs")).toBe("Other");
+  });
+});
+
+describe("programIntroChoices", () => {
+  it("offers only owned ready non-exclusive Program Videos plus the exact safe legacy intro", () => {
+    const candidates = [
+      { id: "program", coach_id: "coach", status: "ready", category: "Program Videos", paid_program_exclusive: false, title: "Intro" },
+      { id: "nutrition", coach_id: "coach", status: "ready", category: "Nutrition", paid_program_exclusive: false, title: "Nutrition" },
+      { id: "foreign", coach_id: "other", status: "ready", category: "Program Videos", paid_program_exclusive: false, title: "Foreign" },
+      { id: "processing", coach_id: "coach", status: "processing", category: "Program Videos", paid_program_exclusive: false, title: "Processing" },
+      { id: "lesson", coach_id: "coach", status: "ready", category: "Program Videos", paid_program_exclusive: true, title: "Lesson" },
+    ];
+
+    expect(programIntroChoices(candidates, "coach").map((video) => video.id)).toEqual(["program"]);
+    expect(programIntroChoices(candidates, "coach", "nutrition").map((video) => video.id)).toEqual(["program", "nutrition"]);
   });
 });

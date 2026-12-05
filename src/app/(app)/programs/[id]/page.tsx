@@ -8,6 +8,7 @@ import {
   SubmitButton,
 } from "@/components/form-parts";
 import { PillarTag } from "@/components/game-parts";
+import { ProgramArtwork } from "@/components/program-artwork";
 import { ProgramStudioForm } from "@/components/program-studio";
 import { PILLARS } from "@/lib/achievements";
 import { LOCALE_TAG, type Locale } from "@/i18n/config";
@@ -17,6 +18,8 @@ import { requireAuthenticatedAccount } from "@/lib/auth";
 import {
   canPreviewProgramIntro,
   hasOwnedProgramAccess,
+  programIntroChoices,
+  type ProgramIntroCandidate,
   type ProgramAccessGrantRow,
   nextDay,
   progressPercent,
@@ -26,7 +29,10 @@ import { todayKey } from "@/lib/reminders";
 import { isProgramAudience, isProgramPricingMode } from "@/lib/program-policy";
 import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
 import { VideoPlayer } from "@/components/video-player";
-import { getActiveVideoThumbnailUrl } from "@/lib/video-thumbnail-read";
+import {
+  getActiveLibraryThumbnailRevisions,
+  getActiveVideoThumbnailRevision,
+} from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
@@ -62,9 +68,11 @@ type ProgramIntro = {
   description: string;
   playerUrl: string | null;
   thumbnailUrl: string | null;
+  thumbnailRevision: string;
 };
 
 async function loadProgramIntro(input: {
+  programId: string;
   videoId: string | null;
   creatorId: string;
   isOwner: boolean;
@@ -80,6 +88,7 @@ async function loadProgramIntro(input: {
     .eq("id", input.videoId)
     .eq("coach_id", input.creatorId)
     .eq("status", "ready")
+    .eq("paid_program_exclusive", false)
     .maybeSingle();
   const canPreview = canPreviewProgramIntro({
     isOwner: input.isOwner,
@@ -90,25 +99,28 @@ async function loadProgramIntro(input: {
       ? { id: data.id, creatorId: data.coach_id, status: data.status }
       : null,
   });
-  if (!data || !canPreview) return null;
+  if (!data || data.paid_program_exclusive !== false || !canPreview) return null;
 
   let playerUrl: string | null = null;
-  let thumbnailUrl: string | null = null;
+  let thumbnailRevision = "automatic";
   if (isStreamConfigured()) {
     try {
       playerUrl = await getPlayerUrl(data.cloudflare_uid);
-      if (!data.paid_program_exclusive) {
-        thumbnailUrl = await getActiveVideoThumbnailUrl({
-          scope: { kind: "library", ownerId: data.coach_id, videoId: data.id },
-          path: data.thumbnail_path,
-        });
-      }
     } catch {
       playerUrl = null;
-      thumbnailUrl = null;
     }
   }
-  return { title: data.title, description: data.description, playerUrl, thumbnailUrl };
+  thumbnailRevision = await getActiveVideoThumbnailRevision({
+    scope: { kind: "library", ownerId: data.coach_id, videoId: data.id },
+    path: data.thumbnail_path,
+  }) ?? "automatic";
+  return {
+    title: data.title,
+    description: data.description,
+    playerUrl,
+    thumbnailUrl: `/api/programs/${input.programId}/thumbnail?v=${encodeURIComponent(thumbnailRevision)}`,
+    thumbnailRevision,
+  };
 }
 
 function ProgramIntroPreview({
@@ -293,6 +305,7 @@ export default async function ProgramPage({
     .order("day_number");
   const days = (dayData ?? []) as unknown as Day[];
   const intro = await loadProgramIntro({
+    programId: program.id,
     videoId: program.intro_video_id,
     creatorId: program.coach_id,
     isOwner,
@@ -309,7 +322,7 @@ export default async function ProgramPage({
     ] = await Promise.all([
       supabase
         .from("videos")
-        .select("id, title, paid_program_exclusive")
+        .select("id, title, coach_id, status, category, paid_program_exclusive")
         .eq("coach_id", profile.id)
         .eq("status", "ready")
         .order("created_at", { ascending: false }),
@@ -332,8 +345,19 @@ export default async function ProgramPage({
             .eq("coach_id", profile.id)
         : Promise.resolve({ data: null }),
     ]);
-    const allVideos = (videoData ?? []) as { id: string; title: string; paid_program_exclusive: boolean }[];
-    const introVideos = allVideos.filter((video) => !video.paid_program_exclusive);
+    const allVideos = (videoData ?? []) as ProgramIntroCandidate[];
+    const candidateThumbnailRevisions = await getActiveLibraryThumbnailRevisions(
+      allVideos.map((video) => ({ ownerId: video.coach_id, videoId: video.id })),
+    );
+    const introVideos = programIntroChoices(
+      allVideos,
+      profile.id,
+      program.intro_video_id,
+    ).map(({ id, title }) => ({
+      id,
+      title,
+      thumbnailRevision: candidateThumbnailRevisions.get(id) ?? "automatic",
+    }));
     const videos = isPaidOffer ? allVideos.filter((video) => video.paid_program_exclusive) : allVideos;
     const members = profile.role === "admin"
       ? (((adminMemberRows ?? []) as unknown as {
@@ -371,6 +395,11 @@ export default async function ProgramPage({
         <Link href="/programs" className="text-link text-sm">
           {t.back}
         </Link>
+        <ProgramArtwork
+          key={`${program.id}:${intro?.thumbnailRevision ?? "no-intro"}`}
+          src={intro?.thumbnailUrl ?? null}
+          className="max-w-3xl"
+        />
         {isPaidOffer ? (
           <div className="space-y-4">
             <ProgramStudioForm

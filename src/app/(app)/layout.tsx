@@ -16,6 +16,10 @@ import {
 } from "@/lib/nav";
 import { createClient } from "@/lib/supabase/server";
 import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
+import {
+  loadNutritionistWorkspaceIdentity,
+  loadNutritionistWorkspacePhoto,
+} from "@/lib/nutritionist-workspace-server";
 
 export default async function AppLayout({
   children,
@@ -54,22 +58,18 @@ export default async function AppLayout({
 
   const role = profile.role as Role;
   const nutritionAuthor = await canAuthorPrivateNutritionContent(profile.role);
-  const { data: nutritionCapabilityRows } = role === "coach"
-    ? await supabase
-        .from("coach_professional_capabilities")
-        .select("id")
-        .eq("coach_id", profile.id)
-        .eq("capability", "nutrition_education")
-        .limit(1)
-    : { data: [] };
-  const nutritionProfile = Boolean(nutritionCapabilityRows?.length);
-  const { data: trainerCapabilityRows } = role === "coach"
-    ? await supabase.rpc("list_trainer_profiles")
-    : { data: [] };
+  const [{ nutritionProfile, nutritionistOnly, reviewStatus }, { data: trainerCapabilityRows }] = await Promise.all([
+    loadNutritionistWorkspaceIdentity(role, profile.id),
+    role === "coach" ? supabase.rpc("list_trainer_profiles") : Promise.resolve({ data: [] }),
+  ]);
   const trainerProfiles = trainerCapabilityRows as Array<{ coach_id: string }> | null;
   const trainerProfile = Boolean(
     trainerProfiles?.some((row) => row.coach_id === profile.id),
   );
+  const showNutritionistWorkspace = nutritionistOnly;
+  const accountPhotoUrl = showNutritionistWorkspace
+    ? await loadNutritionistWorkspacePhoto(profile.id)
+    : null;
   const locale = await getLocale();
   const t = await getT();
   // Menu names in the person's language. Admins' menus point into the Admin Console, which stays
@@ -80,7 +80,9 @@ export default async function AppLayout({
       : {
           ...entry,
           label:
-            entry.href === "/groups" && role === "coach"
+              showNutritionistWorkspace
+                ? (t.nav.nutritionistLinks[entry.href] ?? entry.label)
+                : entry.href === "/groups" && role === "coach"
               ? t.nav.coachGroups
               : (t.nav.links[entry.href] ?? entry.label),
         };
@@ -97,10 +99,23 @@ export default async function AppLayout({
           me={profile.id}
           name={profile.display_name}
           initials={initials(profile.display_name)}
-          roleLabel={t.common.roles[role] ?? t.common.roles.member}
-          primary={primaryNav(role, trainerProfile).map(name)}
-          groups={menuGroups(role, nutritionProfile, trainerProfile, nutritionAuthor).map(group)}
-          destinations={allDestinations(role, nutritionProfile, trainerProfile, nutritionAuthor).map(name)}
+          accountPhotoUrl={accountPhotoUrl}
+          roleLabel={showNutritionistWorkspace
+            ? t.nav.nutritionCoachStatus[reviewStatus ?? "unavailable"]
+            : t.common.roles[role] ?? t.common.roles.member}
+          primary={primaryNav(role, { trainerProfile, nutritionistOnly: showNutritionistWorkspace }).map(name)}
+          groups={menuGroups(role, {
+            nutritionProfile,
+            trainerProfile,
+            nutritionAuthor,
+            nutritionistOnly: showNutritionistWorkspace,
+          }).map(group)}
+          destinations={allDestinations(role, {
+            nutritionProfile,
+            trainerProfile,
+            nutritionAuthor,
+            nutritionistOnly: showNutritionistWorkspace,
+          }).map(name)}
           messagesHref={messagesHref(role)}
           messagesLabel={
             role === "admin" ? "Review conversations" : t.nav.links["/messages"]

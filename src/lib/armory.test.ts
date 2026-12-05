@@ -6,6 +6,8 @@ import {
   fileExtension,
   addressLines,
   canAccessArmoryAudience,
+  canAccessArmoryCategory,
+  canAccessArmoryItemAudience,
   deliveryEstimate,
   formatMoney,
   formatPrice,
@@ -83,6 +85,30 @@ describe("categories", () => {
     expect(canAccessArmoryAudience("premium", null)).toBe(false);
     expect(canAccessArmoryAudience("premium", "premium")).toBe(true);
     expect(canAccessArmoryAudience("unknown", "premium")).toBe(false);
+  });
+
+  it("limits Peptides, Doctor Network, and Partners to Premium members and professional/admin accounts", () => {
+    for (const category of ["peptides", "doctor_network", "partners"]) {
+      expect(canAccessArmoryCategory(category, null, null)).toBe(false);
+      expect(canAccessArmoryCategory(category, "member", "regular")).toBe(false);
+      expect(canAccessArmoryCategory(category, "member", null)).toBe(false);
+      expect(canAccessArmoryCategory(category, "member", "premium")).toBe(true);
+      // Nutritionists remain coach profiles; no new profile role is introduced.
+      expect(canAccessArmoryCategory(category, "coach", null)).toBe(true);
+      expect(canAccessArmoryItemAudience("premium", category, "coach", null)).toBe(true);
+      expect(canAccessArmoryCategory(category, "admin", null)).toBe(true);
+      expect(canAccessArmoryCategory(category, "unknown", "premium")).toBe(false);
+      expect(canAccessArmoryItemAudience("everyone", category, "member", "regular")).toBe(false);
+      expect(canAccessArmoryItemAudience("premium", category, "member", "premium")).toBe(true);
+    }
+  });
+
+  it("keeps other category access and per-item audience rules separate", () => {
+    expect(canAccessArmoryCategory("supplements", "member", "regular")).toBe(true);
+    expect(canAccessArmoryAudience("premium", "regular")).toBe(false);
+    expect(canAccessArmoryItemAudience("premium", "supplements", "coach", null)).toBe(false);
+    expect(canAccessArmoryItemAudience("premium", "doctor_network", "admin", null)).toBe(false);
+    expect(canAccessArmoryCategory("unknown", "member", "premium")).toBe(false);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -33,10 +34,29 @@ type Props = {
   messagesLabel: string;
   unreadMessages: number;
   unreadNotifications: number;
+  accountPhotoUrl?: string | null;
   memberDashboard?: boolean;
   // Badges on menu items, by href (open reports, for example).
   badges: Record<string, number>;
 };
+
+function AccountAvatar({ initials, photoUrl, size = "size-9", badge = false }: {
+  initials: string;
+  photoUrl?: string | null;
+  size?: "size-9" | "size-10";
+  badge?: boolean;
+}) {
+  return (
+    <span className={`relative grid ${size} shrink-0 place-items-center overflow-hidden rounded-full bg-accent text-sm font-bold text-accent-foreground`}>
+      {photoUrl
+        ? <Image src={photoUrl} alt="" fill sizes="40px" unoptimized className="object-cover" />
+        : initials}
+      {badge && (
+        <span aria-hidden className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2 border-background bg-danger" />
+      )}
+    </span>
+  );
+}
 
 function Badge({
   count,
@@ -215,15 +235,7 @@ export function AppHeader(props: Props) {
               onClick={() => setMenuOpen((v) => !v)}
               className="ml-1 flex items-center gap-1 rounded-full py-1 pl-1 pr-2 hover:bg-surface-raised"
             >
-              <span className="relative grid size-9 place-items-center rounded-full bg-accent text-sm font-bold text-accent-foreground">
-                {props.initials}
-                {menuBadge > 0 && (
-                  <span
-                    aria-hidden
-                    className="absolute -right-0.5 -top-0.5 size-3 rounded-full border-2 border-background bg-danger"
-                  />
-                )}
-              </span>
+              <AccountAvatar initials={props.initials} photoUrl={props.accountPhotoUrl} badge={menuBadge > 0} />
               <ChevronDown
                 aria-hidden
                 className={`size-4 text-muted transition-transform ${menuOpen ? "rotate-180" : ""}`}
@@ -239,9 +251,7 @@ export function AppHeader(props: Props) {
                 className="absolute right-0 top-full z-40 mt-2 max-h-[calc(100vh-5rem)] w-72 overflow-y-auto rounded-2xl border border-border bg-surface p-2 shadow-2xl"
               >
                 <div className="flex items-center gap-3 border-b border-border px-2 pb-3 pt-1">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-sm font-bold text-accent-foreground">
-                    {props.initials}
-                  </span>
+                  <AccountAvatar initials={props.initials} photoUrl={props.accountPhotoUrl} size="size-10" />
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{props.name}</p>
                     <p className="text-xs text-muted">{props.roleLabel}</p>
@@ -395,9 +405,7 @@ function Drawer(props: Props & { pathname: string; onClose: () => void }) {
         className="absolute inset-y-0 right-0 flex w-[min(20rem,88vw)] flex-col overflow-y-auto border-l border-border bg-surface outline-none"
       >
         <div className="flex items-center gap-3 border-b border-border p-4">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-sm font-bold text-accent-foreground">
-            {props.initials}
-          </span>
+          <AccountAvatar initials={props.initials} photoUrl={props.accountPhotoUrl} size="size-10" />
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold">{props.name}</p>
             <p className="text-xs text-muted">{props.roleLabel}</p>

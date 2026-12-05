@@ -11,6 +11,7 @@ import {
   introEmail,
   liveNowEmail,
   membershipChangeEmail,
+  nutritionEducationApprovalEmail,
   newMessageEmail,
   newSaleEmail,
   orderShippedEmail,
@@ -503,6 +504,18 @@ export const EMAIL_CATALOG: CatalogEntry[] = [
         priceCents: 4900,
         trial: false,
       }),
+  },
+  {
+    key: "nutrition.education.approved",
+    name: "Nutrition education application approved",
+    group: "Account",
+    to: "Applicant",
+    when: "An admin approves a nutrition education application",
+    optional: false,
+    sample: (siteUrl) => nutritionEducationApprovalEmail({
+      siteUrl,
+      name: "Jordan",
+    }),
   },
   {
     key: "affiliate.approved",

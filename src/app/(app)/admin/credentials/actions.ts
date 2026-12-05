@@ -1,7 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
+import { loadRecipient, sendEmail } from "@/lib/email";
+import { nutritionEducationApprovalEmail } from "@/lib/email-templates";
+import { getSiteUrl } from "@/lib/supabase/env";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { idSchema } from "@/lib/validation";
@@ -18,6 +22,11 @@ const nutritionCapabilitySchema = z.object({
   credentialId: idSchema.nullable(),
   approve: z.boolean(),
   note: z.string().trim().max(500),
+});
+
+const requestInfoSchema = z.object({
+  capabilityId: idSchema,
+  note: z.string().trim().min(1).max(500),
 });
 
 // The database checks admin rights, requires a source for approvals and records the history.
@@ -61,6 +70,14 @@ export async function reviewNutritionEducationCapability(
     return { error: "Add a note explaining why this application was declined." };
 
   const supabase = await createClient();
+  const { data: target } = await supabase
+    .from("coach_professional_capabilities")
+    .select("coach_id")
+    .eq("id", parsed.data.capabilityId)
+    .eq("capability", "nutrition_education")
+    .in("source", ["nutrition_application", "admin_role"])
+    .maybeSingle();
+  if (!target?.coach_id) return { error: "That application could not be found." };
   const { error } = await supabase.rpc("review_nutrition_education_capability", {
     p_capability_id: parsed.data.capabilityId,
     p_credential_id: parsed.data.credentialId,
@@ -77,5 +94,51 @@ export async function reviewNutritionEducationCapability(
   revalidatePath("/admin/credentials");
   revalidatePath("/coaches");
   revalidatePath("/nutrition");
+  revalidatePath("/profile/coach");
+  if (parsed.data.approve) {
+    const { data: approved } = await supabase
+      .from("coach_professional_capabilities")
+      .select("credential_revision")
+      .eq("id", parsed.data.capabilityId)
+      .eq("status", "approved")
+      .maybeSingle();
+    if (Number.isSafeInteger(approved?.credential_revision)) {
+      const credentialRevision = Number(approved?.credential_revision);
+      after(async () => {
+        const recipient = await loadRecipient(target.coach_id as string).catch(() => null);
+        if (!recipient) return;
+        await sendEmail(
+          recipient.email,
+          nutritionEducationApprovalEmail({
+            locale: recipient.locale,
+            siteUrl: getSiteUrl(),
+            name: recipient.name,
+          }),
+          { idempotencyKey: `nutrition-education-approved:${parsed.data.capabilityId}:${credentialRevision}` },
+        );
+      });
+    }
+  }
+  return {};
+}
+
+export async function requestNutritionEducationInfo(input: unknown): Promise<{ error?: string }> {
+  await requireAdmin();
+  const parsed = requestInfoSchema.safeParse(input);
+  if (!parsed.success) return { error: "Add a note explaining what information is needed." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("request_nutrition_education_info", {
+    p_capability_id: parsed.data.capabilityId,
+    p_note: parsed.data.note,
+  });
+  if (error)
+    return {
+      error: error.code === "P0001" || error.code === "22023"
+        ? error.message
+        : "That request could not be saved.",
+    };
+  revalidatePath("/admin/credentials");
+  revalidatePath("/nutrition");
+  revalidatePath("/profile/coach");
   return {};
 }

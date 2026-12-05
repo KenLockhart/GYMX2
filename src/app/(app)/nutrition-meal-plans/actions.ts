@@ -6,7 +6,7 @@ import { requireAuthenticatedAccount } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
 import { MEAL_PLAN_MAX_DAYS, MEAL_SLOTS, type MealSlot, type PlanDayType } from "@/lib/nutrition-meal-plans";
-import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
+import { canManagePrivateNutritionDrafts } from "@/lib/nutrition-authoring-server";
 
 export type PlanMutationResult = ActionState & {
   ok: boolean;
@@ -35,9 +35,9 @@ function actionError(code?: string): string {
   return "We couldn't save that change. Refresh the page and try again.";
 }
 
-async function authenticatedClient(requireNutritionAuthor = false) {
+async function authenticatedClient(requireNutritionDraftAccess = false) {
   const { profile } = await requireAuthenticatedAccount();
-  if (requireNutritionAuthor && !await canAuthorPrivateNutritionContent(profile.role)) return null;
+  if (requireNutritionDraftAccess && !await canManagePrivateNutritionDrafts(profile.role)) return null;
   return createClient();
 }
 
@@ -47,7 +47,7 @@ async function runRpc(
   requireNutritionAuthor = false,
 ): Promise<PlanMutationResult> {
   const supabase = await authenticatedClient(requireNutritionAuthor);
-  if (!supabase) return { ok: false, error: "Meal-plan authoring is limited to approved nutrition professionals." };
+  if (!supabase) return { ok: false, error: "Private meal-plan draft access is unavailable for this account." };
   const { data, error } = await supabase.rpc(name, args);
   if (error) return { ok: false, error: actionError(error.code) };
   const result: PlanMutationResult = { ok: true };
@@ -87,7 +87,7 @@ export async function createNutritionMealPlan(
     return { error: "Enter a title and a duration from 1 to 366 days." };
   }
   const supabase = await authenticatedClient(true);
-  if (!supabase) return { error: "Meal-plan authoring is limited to approved nutrition professionals." };
+  if (!supabase) return { error: "Private meal-plan draft access is unavailable for this account." };
   const { data, error } = await supabase.rpc("create_private_nutrition_meal_plan", {
     p_title: title,
     p_duration_days: durationDays,

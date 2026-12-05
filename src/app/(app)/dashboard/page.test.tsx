@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   mockRequireAccount,
+  mockHasTrainerCapability,
   mockGetT,
   mockGetLocale,
   mockSyncProgress,
@@ -14,8 +15,10 @@ const {
   mockLoadMemberIntakeBanner,
   mockCreateClient,
   mockRedirect,
+  mockLoadNutritionistWorkspace,
 } = vi.hoisted(() => ({
   mockRequireAccount: vi.fn(),
+  mockHasTrainerCapability: vi.fn(),
   mockGetT: vi.fn(),
   mockGetLocale: vi.fn(),
   mockSyncProgress: vi.fn(),
@@ -25,20 +28,25 @@ const {
   mockLoadMemberIntakeBanner: vi.fn(),
   mockCreateClient: vi.fn(),
   mockRedirect: vi.fn(),
+  mockLoadNutritionistWorkspace: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ redirect: mockRedirect }));
 vi.mock("@/i18n/server", () => ({ getT: mockGetT, getLocale: mockGetLocale }));
-vi.mock("@/lib/auth", () => ({ requireAccount: mockRequireAccount }));
+vi.mock("@/lib/auth", () => ({ requireAccount: mockRequireAccount, hasTrainerCapability: mockHasTrainerCapability }));
 vi.mock("@/lib/achievements-data", () => ({ syncProgress: mockSyncProgress }));
 vi.mock("@/lib/coach-dashboard-data", () => ({ loadCoachDashboardData: mockLoadCoachData }));
 vi.mock("@/lib/member-dashboard-data", () => ({ loadMemberDashboardData: mockLoadMemberData }));
 vi.mock("@/lib/member-daily-fuel-data", () => ({ loadMemberDailyFuel: mockLoadDailyFuel }));
 vi.mock("@/lib/member-intake-server", () => ({ loadMemberIntakeBanner: mockLoadMemberIntakeBanner }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mockCreateClient }));
+vi.mock("@/lib/nutritionist-workspace-server", () => ({ loadNutritionistWorkspaceDashboard: mockLoadNutritionistWorkspace }));
 vi.mock("@/lib/reminders", () => ({ todayKey: () => "2026-11-17" }));
 vi.mock("@/components/coach-dashboard", () => ({
   CoachDashboard: () => createElement("div", { "data-testid": "coach-dashboard" }),
+}));
+vi.mock("@/components/nutritionist-workspace-dashboard", () => ({
+  NutritionistWorkspaceDashboard: () => createElement("div", { "data-testid": "nutritionist-workspace-dashboard" }),
 }));
 vi.mock("@/components/member-dashboard", () => ({
   MemberDashboard: ({ intakeBanner }: { intakeBanner?: ReactNode }) =>
@@ -73,6 +81,8 @@ describe("dashboard role routing", () => {
     mockGetT.mockResolvedValue(en);
     mockGetLocale.mockResolvedValue("en");
     mockSyncProgress.mockResolvedValue(null);
+    mockHasTrainerCapability.mockResolvedValue(true);
+    mockLoadNutritionistWorkspace.mockResolvedValue(null);
     mockLoadCoachData.mockResolvedValue({
       photoUrl: null,
       sessions: { items: [], error: false },
@@ -103,6 +113,27 @@ describe("dashboard role routing", () => {
     expect(mockLoadCoachData).toHaveBeenCalledOnce();
     expect(mockLoadMemberData).not.toHaveBeenCalled();
     expect(mockLoadMemberIntakeBanner).not.toHaveBeenCalled();
+  });
+
+  it("routes only a classified nutritionist-only account to the new workspace", async () => {
+    mockHasTrainerCapability.mockResolvedValue(false);
+    mockLoadNutritionistWorkspace.mockResolvedValue({ review: { status: "pending" } });
+
+    const html = await renderPage("coach");
+
+    expect(html).toContain('data-testid="nutritionist-workspace-dashboard"');
+    expect(mockLoadNutritionistWorkspace).toHaveBeenCalledOnce();
+    expect(mockLoadCoachData).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unclassified non-trainer coach on the existing professional placeholder", async () => {
+    mockHasTrainerCapability.mockResolvedValue(false);
+    mockLoadNutritionistWorkspace.mockResolvedValue(null);
+
+    const html = await renderPage("coach");
+
+    expect(html).toContain("Professional dashboard");
+    expect(html).not.toContain('data-testid="nutritionist-workspace-dashboard"');
   });
 
   it("routes members to the member dashboard only", async () => {

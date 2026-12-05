@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { NutritionMealPlanEditor } from "@/components/nutrition-meal-plans/meal-plan-editor";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { loadOwnNutritionMealPlan } from "@/lib/nutrition-meal-plans-server";
-import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
+import { canManagePrivateNutritionDrafts } from "@/lib/nutrition-authoring-server";
 import type { NutritionTemplateAuthoringAccess, NutritionTemplateVersionStatus } from "@/lib/nutrition-plan-assignments";
 import {
   loadNutritionTemplateAuthoringAccess,
@@ -21,7 +21,7 @@ export default async function NutritionMealPlanPage({
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const [canAuthor, data] = await Promise.all([
-    canAuthorPrivateNutritionContent(profile.role),
+    canManagePrivateNutritionDrafts(profile.role),
     loadOwnNutritionMealPlan(id, profile.id),
   ]);
   let templateAuthoringAccess: NutritionTemplateAuthoringAccess = "none";
