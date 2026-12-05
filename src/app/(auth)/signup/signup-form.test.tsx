@@ -29,6 +29,13 @@ function markup(
   );
 }
 
+function radioInput(html: string, value: string) {
+  const inputs = html.match(/<input\b[^>]*>/g) ?? [];
+  return inputs.find(
+    (input) => input.includes('name="account_type"') && input.includes(`value="${value}"`),
+  ) ?? "";
+}
+
 describe("signup verification entry", () => {
   it("explains that account email verification is required before signup", () => {
     const html = markup("en", { next: "/membership" });
@@ -71,7 +78,10 @@ describe("signup verification entry", () => {
     expect(html).toContain("How would you like to use GYMX2?");
     expect(html).toContain('name="account_type" value="member"');
     expect(html).toContain('name="account_type" value="coach"');
-    expect(html).toContain('name="account_type" value="nutritionist" checked=""');
+    const nutritionistRadio = radioInput(html, "nutritionist");
+    expect(nutritionistRadio).toContain('name="account_type"');
+    expect(nutritionistRadio).toContain('value="nutritionist"');
+    expect(nutritionistRadio).toContain('checked=""');
     expect(html).toContain('name="account_type" value="coach_nutritionist"');
     expect(html).toContain('name="requested_professional_region"');
     expect(html).toContain('required=""');
@@ -82,7 +92,10 @@ describe("signup verification entry", () => {
   it("shows the member default without requiring a professional state", () => {
     const html = markup("en");
 
-    expect(html).toContain('name="account_type" value="member" checked=""');
+    const memberRadio = radioInput(html, "member");
+    expect(memberRadio).toContain('name="account_type"');
+    expect(memberRadio).toContain('value="member"');
+    expect(memberRadio).toContain('checked=""');
     expect(html).not.toContain('name="requested_professional_region"');
   });
 

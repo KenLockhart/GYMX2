@@ -17,6 +17,8 @@ const profile = {
   display_name: "Sam",
   bio: "",
   coach_requested: false,
+  requested_professional_classification: "fitness_trainer",
+  requested_professional_region: "",
   instagram_url: "",
   tiktok_url: "",
   youtube_url: "",
