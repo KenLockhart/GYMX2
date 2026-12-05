@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   hasSignedUrlProtection: vi.fn(),
   isStreamConfigured: vi.fn(),
   insertVideo: vi.fn(),
+  insertLibraryVideo: vi.fn(),
+  persistedVideo: vi.fn(),
+  getVideoThumbnailUpload: vi.fn(),
+  retireVideoThumbnailUpload: vi.fn(),
   from: vi.fn(),
   createClient: vi.fn(),
   programMaybeSingle: vi.fn(),
@@ -25,9 +29,13 @@ vi.mock("@/lib/stream", () => ({
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ from: mocks.from }),
+  createAdminClient: () => ({ from: mocks.from, rpc: mocks.insertLibraryVideo }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
+vi.mock("@/lib/video-thumbnail-storage", () => ({
+  getVideoThumbnailUpload: mocks.getVideoThumbnailUpload,
+  retireAndRemoveVideoThumbnailUpload: mocks.retireVideoThumbnailUpload,
+}));
 
 import { POST } from "./route";
 
@@ -35,7 +43,12 @@ function encoded(value: string) {
   return Buffer.from(value).toString("base64");
 }
 
-function uploadRequest(returnTo?: string, visibility = "private", programId?: string) {
+function uploadRequest(
+  returnTo?: string,
+  visibility = "private",
+  programId?: string,
+  extraMetadata: Record<string, string> = {},
+) {
   const url = new URL("http://localhost/api/videos/upload");
   if (returnTo !== undefined) url.searchParams.set("returnTo", returnTo);
   if (programId !== undefined) url.searchParams.set("programId", programId);
@@ -48,6 +61,7 @@ function uploadRequest(returnTo?: string, visibility = "private", programId?: st
         `description ${encoded("Program introduction")}`,
         `category ${encoded("Technique")}`,
         `visibility ${encoded(visibility)}`,
+        ...Object.entries(extraMetadata).map(([key, value]) => `${key} ${encoded(value)}`),
       ].join(","),
     },
   });
@@ -64,7 +78,14 @@ describe("video upload authorization", () => {
     mocks.deleteVideo.mockResolvedValue(undefined);
     mocks.hasSignedUrlProtection.mockResolvedValue(true);
     mocks.insertVideo.mockResolvedValue({ error: null });
-    mocks.from.mockReturnValue({ insert: mocks.insertVideo });
+    mocks.insertLibraryVideo.mockResolvedValue({ data: null, error: null });
+    mocks.persistedVideo.mockResolvedValue({ data: null, error: null });
+    mocks.getVideoThumbnailUpload.mockResolvedValue(null);
+    mocks.retireVideoThumbnailUpload.mockResolvedValue(true);
+    mocks.from.mockImplementation(() => ({
+      insert: mocks.insertVideo,
+      select: () => ({ eq: () => ({ maybeSingle: mocks.persistedVideo }) }),
+    }));
     mocks.programMaybeSingle.mockResolvedValue({
       data: { id: "11111111-1111-4111-8111-111111111111", coach_id: "coach-id", platform_owned: false, pricing_mode: "one_time" },
       error: null,
@@ -82,6 +103,9 @@ describe("video upload authorization", () => {
     const response = await POST(uploadRequest());
 
     expect(response.status).toBe(201);
+    expect(response.headers.get("X-GYMX2-Video-Id")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
     expect(mocks.createUpload).toHaveBeenCalledWith(
       expect.objectContaining({ creatorId: "admin-id" }),
     );
@@ -164,6 +188,65 @@ describe("video upload authorization", () => {
     expect(mocks.insertVideo).toHaveBeenCalledWith(expect.objectContaining({
       coach_id: "coach-id", visibility: "private", paid_program_exclusive: true,
     }));
+  });
+
+  it("atomically attaches a verified thumbnail to the preallocated local video id", async () => {
+    const videoId = "22222222-2222-4222-8222-222222222222";
+    const uploadId = "33333333-3333-4333-8333-333333333333";
+    const path = `coach-id/library/${videoId}/${uploadId}.webp`;
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "coach-id", role: "coach" } });
+    mocks.getVideoThumbnailUpload.mockResolvedValue({
+      id: uploadId,
+      owner_id: "coach-id",
+      scope: "library",
+      library_video_id: videoId,
+      community_post_id: null,
+      community_video_uid: null,
+      path,
+      state: "verified",
+      content_type: "image/webp",
+      expected_size: 123,
+    });
+
+    const response = await POST(uploadRequest(undefined, "members", undefined, {
+      video_id: videoId,
+      thumbnail_upload_id: uploadId,
+    }));
+
+    expect(response.status).toBe(201);
+    expect(response.headers.get("X-GYMX2-Video-Id")).toBe(videoId);
+    expect(mocks.insertLibraryVideo).toHaveBeenCalledWith(expect.objectContaining({
+      target_video_id: videoId,
+      target_owner_id: "coach-id",
+      target_thumbnail_upload_id: uploadId,
+    }));
+    expect(mocks.insertVideo).not.toHaveBeenCalled();
+  });
+
+  it("rejects a thumbnail registered for another video before starting Cloudflare", async () => {
+    const videoId = "22222222-2222-4222-8222-222222222222";
+    const uploadId = "33333333-3333-4333-8333-333333333333";
+    mocks.getCurrentAccount.mockResolvedValue({ profile: { id: "coach-id", role: "coach" } });
+    mocks.getVideoThumbnailUpload.mockResolvedValue({
+      id: uploadId,
+      owner_id: "coach-id",
+      scope: "library",
+      library_video_id: "44444444-4444-4444-8444-444444444444",
+      community_post_id: null,
+      community_video_uid: null,
+      path: `coach-id/library/44444444-4444-4444-8444-444444444444/${uploadId}.webp`,
+      state: "verified",
+      content_type: "image/webp",
+      expected_size: 123,
+    });
+
+    const response = await POST(uploadRequest(undefined, "private", undefined, {
+      video_id: videoId,
+      thumbnail_upload_id: uploadId,
+    }));
+
+    expect(response.status).toBe(400);
+    expect(mocks.createUpload).not.toHaveBeenCalled();
   });
 
   it("rejects a mismatched paid Program owner before contacting Cloudflare", async () => {

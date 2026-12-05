@@ -71,6 +71,7 @@ export function MemberDailyFuelPlayer({
   title,
   playerUrl,
   thumbnailUrl,
+  fallbackThumbnailUrl = null,
   totalDuration,
   todayLabel,
   playLabel,
@@ -82,6 +83,7 @@ export function MemberDailyFuelPlayer({
   title: string;
   playerUrl: string;
   thumbnailUrl: string | null;
+  fallbackThumbnailUrl?: string | null;
   totalDuration: number | null;
   todayLabel: string;
   playLabel: string;
@@ -96,9 +98,16 @@ export function MemberDailyFuelPlayer({
   const [ready, setReady] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
+  const [useFallbackPoster, setUseFallbackPoster] = useState(false);
+  const [posterUnavailable, setPosterUnavailable] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [playerDuration, setPlayerDuration] = useState(totalDuration ?? 0);
   const [error, setError] = useState(false);
+
+  useEffect(() => {
+    setUseFallbackPoster(false);
+    setPosterUnavailable(false);
+  }, [thumbnailUrl, fallbackThumbnailUrl]);
 
   useEffect(() => {
     let active = true;
@@ -204,15 +213,19 @@ export function MemberDailyFuelPlayer({
         allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
         allowFullScreen
       />
-      {thumbnailUrl && !hasStarted && (
+      {thumbnailUrl && !hasStarted && !posterUnavailable && (
         // The image is decorative; the video title supplies its accessible name.
         <Image
           className="daily-fuel-poster"
-          src={thumbnailUrl}
+          src={useFallbackPoster && fallbackThumbnailUrl ? fallbackThumbnailUrl : thumbnailUrl}
           alt=""
           width={960}
           height={540}
           unoptimized
+          onError={() => {
+            if (fallbackThumbnailUrl && !useFallbackPoster) setUseFallbackPoster(true);
+            else setPosterUnavailable(true);
+          }}
         />
       )}
       <span className="daily-fuel-today" aria-label={todayLabel}>

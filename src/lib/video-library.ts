@@ -32,6 +32,8 @@ export type LibraryCard = {
   createdAt: string;
   coachId: string;
   coachName: string;
+  hasCustomThumbnail?: boolean;
+  thumbnailRevision?: string | null;
 };
 
 export function readCategory(value: unknown): VideoCategory {

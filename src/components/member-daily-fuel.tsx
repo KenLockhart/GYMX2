@@ -60,6 +60,7 @@ export function MemberDailyFuel({
                 title={data.video.title}
                 playerUrl={data.video.playerUrl}
                 thumbnailUrl={data.video.thumbnailUrl}
+                fallbackThumbnailUrl={data.video.fallbackThumbnailUrl ?? null}
                 totalDuration={data.video.durationSeconds}
                 todayLabel={copy.today}
                 playLabel={copy.playVideo}

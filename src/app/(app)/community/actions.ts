@@ -23,6 +23,8 @@ import { deleteVideo, getVideoCreator } from "@/lib/stream";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { idSchema } from "@/lib/validation";
+import { activeVideoThumbnailFor, getVideoThumbnailUpload, retireAndRemoveVideoThumbnailUpload } from "@/lib/video-thumbnail-storage";
+import { removeCommunityVideoThumbnail } from "@/lib/video-thumbnail-cleanup";
 
 const BUCKET = "community-media";
 const RECENT_POST_LIMIT = 10; // posts per 10 minutes
@@ -83,6 +85,8 @@ const postSchema = z
       .string()
       .regex(/^[a-f0-9]{32}$/)
       .nullable(),
+    videoPostId: idSchema.nullable().optional(),
+    videoThumbnailUploadId: idSchema.nullable().optional(),
     // A Track progress photo to share. The original stays private; a copy is posted.
     progressPhotoId: idSchema.nullable().optional(),
   })
@@ -102,6 +106,14 @@ const postSchema = z
   .refine((post) => !(post.progressPhotoId && post.videoUid), {
     message: "Add photos or one video, not both",
   })
+  .refine(
+    (post) => Boolean(post.videoPostId) === Boolean(post.videoThumbnailUploadId),
+    { message: "That thumbnail upload didn't work. Please try again." },
+  )
+  .refine(
+    (post) => !post.videoThumbnailUploadId || Boolean(post.videoUid),
+    { message: "A thumbnail needs an attached video." },
+  )
   .refine(
     (post) =>
       post.photos.length + (post.progressPhotoId ? 1 : 0) <= MAX_POST_PHOTOS,
@@ -163,6 +175,18 @@ export async function createPost(
       return { error: "That video upload didn't work. Please try again." };
     }
   }
+  if (post.videoThumbnailUploadId && post.videoPostId && post.videoUid) {
+    const upload = await getVideoThumbnailUpload(profile.id, post.videoThumbnailUploadId);
+    if (
+      !upload || upload.state !== "verified" || upload.scope !== "community" ||
+      upload.community_post_id !== post.videoPostId ||
+      upload.community_video_uid !== post.videoUid
+    ) return { error: "That thumbnail upload didn't work. Please try again." };
+    const { data: collision, error: collisionError } = await admin
+      .from("posts").select("id").eq("id", post.videoPostId).maybeSingle();
+    if (collisionError || collision)
+      return { error: "That post couldn't be created. Please try the video again." };
+  }
   const photos = [...post.photos];
   if (post.progressPhotoId) {
     const copy = await copyProgressPhoto(profile.id, post.progressPhotoId);
@@ -173,6 +197,7 @@ export async function createPost(
   const { data: created, error } = await supabase
     .from("posts")
     .insert({
+      ...(post.videoThumbnailUploadId && post.videoPostId ? { id: post.videoPostId } : {}),
       author_id: profile.id,
       kind: post.kind,
       body: post.body,
@@ -181,7 +206,22 @@ export async function createPost(
     })
     .select("id")
     .single();
-  if (error || !created) {
+  let createdPostId = created?.id as string | undefined;
+  if ((error || !created) && post.videoThumbnailUploadId && post.videoPostId && post.videoUid) {
+    // The insert may have committed even if its response was lost. Resume only when the exact
+    // preallocated post is ours and has the same content this request supplied.
+    const { data: existing, error: readError } = await admin
+      .from("posts")
+      .select("id, author_id, kind, body, audience, coach_id")
+      .eq("id", post.videoPostId)
+      .maybeSingle();
+    if (
+      !readError && existing && existing.author_id === profile.id &&
+      existing.kind === post.kind && existing.body === post.body &&
+      existing.audience === post.audience && existing.coach_id === post.coachId
+    ) createdPostId = existing.id as string;
+  }
+  if ((error || !created) && !createdPostId) {
     return {
       error:
         error?.code === "42501"
@@ -192,19 +232,21 @@ export async function createPost(
     };
   }
 
+  if (!createdPostId) return { error: "We couldn't post that. Please try again." };
+
   const media = [
     ...photos.map((photo, position) => ({
-      post_id: created.id,
+      post_id: createdPostId,
       kind: "photo",
       path: photo.path,
       position,
       width: photo.width,
       height: photo.height,
     })),
-    ...(post.videoUid
+    ...(post.videoUid && !post.videoThumbnailUploadId
       ? [
           {
-            post_id: created.id,
+            post_id: createdPostId,
             kind: "video",
             video_uid: post.videoUid,
             position: 0,
@@ -217,12 +259,83 @@ export async function createPost(
       .from("post_media")
       .insert(media);
     if (mediaError) {
-      await supabase.from("posts").delete().eq("id", created.id);
+      await supabase.from("posts").delete().eq("id", createdPostId);
       const copies = photos
         .filter((photo) => photo.path.split("/")[1]?.startsWith("progress-"))
         .map((photo) => photo.path);
       if (copies.length) await admin.storage.from(BUCKET).remove(copies);
       return { error: "We couldn't attach your media. Please try again." };
+    }
+  }
+
+  if (post.videoThumbnailUploadId && post.videoPostId && post.videoUid) {
+    const { error: activationError } = await admin.rpc(
+      "activate_community_video_thumbnail",
+      {
+        target_owner_id: profile.id,
+        target_post_id: post.videoPostId,
+        target_video_uid: post.videoUid,
+        target_upload_id: post.videoThumbnailUploadId,
+      },
+    );
+    const upload = await getVideoThumbnailUpload(profile.id, post.videoThumbnailUploadId);
+    const { data: attached, error: attachmentReadError } = await admin
+      .from("post_media")
+      .select("post_id, kind, video_uid, thumbnail_path")
+      .eq("post_id", post.videoPostId)
+      .eq("kind", "video")
+      .eq("video_uid", post.videoUid)
+      .maybeSingle();
+    if (attachmentReadError) {
+      return { error: "We couldn't confirm the video attachment. Refresh the Community feed." };
+    }
+    let attachedUpload = null;
+    if (attached?.thumbnail_path) {
+      const { data: reference } = await admin
+        .from("video_thumbnail_uploads")
+        .select("id")
+        .eq("owner_id", profile.id)
+        .eq("path", attached.thumbnail_path)
+        .eq("state", "active")
+        .maybeSingle();
+      if (reference?.id) {
+        attachedUpload = await activeVideoThumbnailFor({
+          scope: {
+            kind: "community",
+            ownerId: profile.id,
+            postId: post.videoPostId,
+            videoUid: post.videoUid,
+          },
+          uploadId: reference.id as string,
+          path: attached.thumbnail_path,
+        });
+      }
+    }
+    if (attachedUpload) {
+      // The exact active media reference proves either this call or a concurrent retry committed.
+      if (attached?.thumbnail_path !== upload?.path)
+        await retireAndRemoveVideoThumbnailUpload(profile.id, post.videoThumbnailUploadId).catch(() => false);
+    } else if (attached) {
+      // Preserve any existing media row when the attachment's exact registry proof is unavailable.
+      return { error: "We couldn't confirm the video attachment. Refresh the Community feed." };
+    } else if (!activationError || typeof activationError.code === "string") {
+      // A database response proves rollback. Compensate only after the parent delete is confirmed.
+      const { data: removed, error: removePostError } = await admin.rpc(
+        "delete_unattached_community_thumbnail_post",
+        {
+          target_owner_id: profile.id,
+          target_post_id: post.videoPostId,
+          target_video_uid: post.videoUid,
+          target_upload_id: post.videoThumbnailUploadId,
+        },
+      );
+      if (!removePostError && removed === true) {
+        await retireAndRemoveVideoThumbnailUpload(profile.id, post.videoThumbnailUploadId).catch(() => false);
+        return { error: "We couldn't attach your video. Please try again." };
+      }
+      return { error: "We couldn't confirm the video attachment. Refresh the Community feed." };
+    } else {
+      return { error: "We couldn't confirm the video attachment. Refresh the Community feed." };
     }
   }
 
@@ -232,7 +345,7 @@ export async function createPost(
     await admin
       .from("posts")
       .update({ flag_reasons: describeFlags(flags).slice(0, 200) })
-      .eq("id", created.id);
+        .eq("id", createdPostId);
 
   if (post.kind === "announcement" && post.audience !== "only_me") {
     const coachId = post.coachId ?? profile.id;
@@ -243,9 +356,9 @@ export async function createPost(
         type: "announcement",
         actorId: profile.id,
         actorName: profile.display_name,
-        postId: created.id,
-        link: `/community/post/${created.id}`,
-        groupKey: `announcement:${created.id}`,
+        postId: createdPostId,
+        link: `/community/post/${createdPostId}`,
+        groupKey: `announcement:${createdPostId}`,
         title: {
           text: "{name} posted an announcement",
           vars: { name: profile.display_name },
@@ -257,7 +370,7 @@ export async function createPost(
   }
 
   revalidatePath("/community");
-  return { id: created.id };
+  return { id: createdPostId };
 }
 
 // Copies one of the person's own progress photos into their community folder, so deleting the
@@ -320,7 +433,7 @@ export async function deletePost(postId: string): Promise<{ error?: string }> {
   const supabase = await createClient();
   const { data: media } = await supabase
     .from("post_media")
-    .select("path, video_uid, post:posts!inner(author_id)")
+    .select("path, video_uid, thumbnail_path, post:posts!inner(author_id)")
     .eq("post_id", id.data)
     .eq("post.author_id", profile.id);
   const { data, error } = await supabase
@@ -334,10 +447,16 @@ export async function deletePost(postId: string): Promise<{ error?: string }> {
   const rows = (media ?? []) as {
     path: string | null;
     video_uid: string | null;
+    thumbnail_path: string | null;
   }[];
   const paths = rows.flatMap((row) => (row.path ? [row.path] : []));
   if (paths.length)
     await createAdminClient().storage.from(BUCKET).remove(paths);
+  await Promise.all(
+    rows.flatMap((row) => row.video_uid && row.thumbnail_path
+      ? [removeCommunityVideoThumbnail(profile.id, id.data, row.video_uid, row.thumbnail_path)]
+      : []),
+  );
   await Promise.all(
     rows.flatMap((row) =>
       row.video_uid

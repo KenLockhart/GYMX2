@@ -25,6 +25,8 @@ import {
 import { todayKey } from "@/lib/reminders";
 import { isProgramAudience, isProgramPricingMode } from "@/lib/program-policy";
 import { getPlayerUrl, isStreamConfigured } from "@/lib/stream";
+import { VideoPlayer } from "@/components/video-player";
+import { getActiveVideoThumbnailUrl } from "@/lib/video-thumbnail-read";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
@@ -59,6 +61,7 @@ type ProgramIntro = {
   title: string;
   description: string;
   playerUrl: string | null;
+  thumbnailUrl: string | null;
 };
 
 async function loadProgramIntro(input: {
@@ -73,7 +76,7 @@ async function loadProgramIntro(input: {
   // Resolve only its exact, creator-owned intro reference; never widen Library access.
   const { data } = await createAdminClient()
     .from("videos")
-    .select("id, coach_id, title, description, cloudflare_uid, status")
+    .select("id, coach_id, title, description, cloudflare_uid, status, thumbnail_path, paid_program_exclusive")
     .eq("id", input.videoId)
     .eq("coach_id", input.creatorId)
     .eq("status", "ready")
@@ -90,14 +93,22 @@ async function loadProgramIntro(input: {
   if (!data || !canPreview) return null;
 
   let playerUrl: string | null = null;
+  let thumbnailUrl: string | null = null;
   if (isStreamConfigured()) {
     try {
       playerUrl = await getPlayerUrl(data.cloudflare_uid);
+      if (!data.paid_program_exclusive) {
+        thumbnailUrl = await getActiveVideoThumbnailUrl({
+          scope: { kind: "library", ownerId: data.coach_id, videoId: data.id },
+          path: data.thumbnail_path,
+        });
+      }
     } catch {
       playerUrl = null;
+      thumbnailUrl = null;
     }
   }
-  return { title: data.title, description: data.description, playerUrl };
+  return { title: data.title, description: data.description, playerUrl, thumbnailUrl };
 }
 
 function ProgramIntroPreview({
@@ -111,15 +122,7 @@ function ProgramIntroPreview({
     <section className="max-w-3xl space-y-3">
       <h2 className="text-2xl">{t.programIntro}</h2>
       {intro.playerUrl ? (
-        <div className="relative aspect-video overflow-hidden rounded-lg bg-surface">
-          <iframe
-            src={intro.playerUrl}
-            title={intro.title}
-            className="absolute inset-0 size-full border-0"
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
+        <VideoPlayer playerUrl={intro.playerUrl} posterUrl={intro.thumbnailUrl} title={intro.title} />
       ) : (
         <p
           role="status"

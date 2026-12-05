@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createPost, preparePhotoUploads } from "@/app/(app)/community/actions";
+import { cancelVideoThumbnailUpload, finishVideoThumbnailUpload } from "@/app/(app)/video-thumbnails/actions";
 import {
   kindsFor,
   MAX_PHOTO_BYTES,
@@ -14,6 +15,7 @@ import {
   type PostKind,
 } from "@/lib/community";
 import { createBrowserSupabase } from "@/lib/supabase/client";
+import { validateVideoThumbnailDescriptor } from "@/lib/video-thumbnail-shared";
 import { T, useTr } from "@/i18n/t";
 
 type Community = { id: string; name: string };
@@ -64,6 +66,7 @@ export function PostComposer({
   const router = useRouter();
   const photoInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
+  const thumbnailInput = useRef<HTMLInputElement>(null);
   const [body, setBody] = useState(initialBody);
   const [kind, setKind] = useState<PostKind>(initialKind);
   const [shared, setShared] = useState(progressPhoto);
@@ -76,6 +79,7 @@ export function PostComposer({
   );
   const [photos, setPhotos] = useState<{ file: File; preview: string }[]>([]);
   const [video, setVideo] = useState<File | null>(null);
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = progress !== null;
@@ -94,6 +98,7 @@ export function PostComposer({
         return setError(tr("Each photo can be up to 10 MB."));
     }
     setVideo(null);
+    setThumbnailFile(null);
     setPhotos([
       ...photos,
       ...files.map((file) => ({ file, preview: URL.createObjectURL(file) })),
@@ -111,6 +116,22 @@ export function PostComposer({
     photos.forEach((photo) => URL.revokeObjectURL(photo.preview));
     setPhotos([]);
     setVideo(file);
+    setThumbnailFile(null);
+  }
+
+  function pickThumbnail(list: FileList | null) {
+    setError(null);
+    const file = list?.[0];
+    if (!file) return;
+    if (!video) return setError(tr("Choose a video before adding a thumbnail."));
+    const validation = validateVideoThumbnailDescriptor({
+      name: file.name,
+      contentType: file.type,
+      size: file.size,
+    });
+    if ("error" in validation)
+      return setError(tr("Use a JPG, PNG or WebP thumbnail up to 5 MB."));
+    setThumbnailFile(file);
   }
 
   async function uploadPhotos() {
@@ -183,9 +204,41 @@ export function PostComposer({
       return setError(tr("Write something or add a photo or video."));
     setError(null);
     setProgress(0);
+    let pendingThumbnailUploadId: string | null = null;
     try {
       const uploaded = photos.length ? await uploadPhotos() : [];
       const videoUid = video ? await uploadVideo(video) : null;
+      let videoPostId: string | null = null;
+      let videoThumbnailUploadId: string | null = null;
+      if (videoUid && thumbnailFile) {
+        videoPostId = crypto.randomUUID();
+        const response = await fetch(`/api/community/video-upload/${videoUid}/thumbnail`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            postId: videoPostId,
+            name: thumbnailFile.name,
+            contentType: thumbnailFile.type,
+            size: thumbnailFile.size,
+          }),
+        });
+        const target = await response.json().catch(() => null) as
+          | { error?: string; uploadId?: string; path?: string; token?: string }
+          | null;
+        if (!response.ok || !target?.uploadId || !target.path || !target.token)
+          throw new Error(target?.error ?? tr("We couldn't start the thumbnail upload."));
+        pendingThumbnailUploadId = target.uploadId;
+        const { error: thumbnailUploadError } = await createBrowserSupabase()
+          .storage.from("video-thumbnails")
+          .uploadToSignedUrl(target.path, target.token, thumbnailFile, {
+            contentType: thumbnailFile.type,
+          });
+        if (thumbnailUploadError)
+          throw new Error(tr("The thumbnail didn't upload. Check your connection and try again."));
+        const verified = await finishVideoThumbnailUpload(target.uploadId);
+        if (verified.error) throw new Error(tr(verified.error));
+        videoThumbnailUploadId = target.uploadId;
+      }
       const result = await createPost({
         kind,
         body,
@@ -193,18 +246,24 @@ export function PostComposer({
         coachId: audience === "coach_community" ? coachId : null,
         photos: uploaded,
         videoUid,
+        videoPostId,
+        videoThumbnailUploadId,
         progressPhotoId: shared?.id ?? null,
       });
       if (result.error) throw new Error(result.error);
+      pendingThumbnailUploadId = null;
       photos.forEach((photo) => URL.revokeObjectURL(photo.preview));
       setBody("");
       setPhotos([]);
       setVideo(null);
+      setThumbnailFile(null);
       setShared(null);
       setKind("general");
       if (shared) router.replace("/community");
       router.refresh();
     } catch (failure) {
+      if (pendingThumbnailUploadId)
+        await cancelVideoThumbnailUpload(pendingThumbnailUploadId).catch(() => undefined);
       setError(
         failure instanceof Error
           ? failure.message
@@ -302,7 +361,23 @@ export function PostComposer({
           <span className="truncate">Video: {video.name}</span>
           <button
             type="button"
-            onClick={() => setVideo(null)}
+            onClick={() => {
+              setVideo(null);
+              setThumbnailFile(null);
+            }}
+            disabled={busy}
+            className="cursor-pointer text-muted hover:text-danger"
+          >
+            <T>Remove</T>
+          </button>
+        </p>
+      )}
+      {thumbnailFile && (
+        <p className="flex items-center gap-3 text-sm">
+          <span className="truncate">{tr("Thumbnail")}: {thumbnailFile.name}</span>
+          <button
+            type="button"
+            onClick={() => setThumbnailFile(null)}
             disabled={busy}
             className="cursor-pointer text-muted hover:text-danger"
           >
@@ -333,6 +408,16 @@ export function PostComposer({
             event.target.value = "";
           }}
         />
+        <input
+          ref={thumbnailInput}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          hidden
+          onChange={(event) => {
+            pickThumbnail(event.target.files);
+            event.target.value = "";
+          }}
+        />
         <button
           type="button"
           onClick={() => photoInput.current?.click()}
@@ -348,6 +433,14 @@ export function PostComposer({
           className="btn-secondary px-3 py-2 text-sm"
         >
           <T>Add video</T>
+        </button>
+        <button
+          type="button"
+          onClick={() => thumbnailInput.current?.click()}
+          disabled={busy || !video}
+          className="btn-secondary px-3 py-2 text-sm"
+        >
+          <T>Add video thumbnail</T>
         </button>
         <select
           aria-label={tr("Post type")}

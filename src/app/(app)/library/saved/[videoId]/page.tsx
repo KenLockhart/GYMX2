@@ -52,7 +52,7 @@ export default async function SavedDailyFuelVideoPage({
             <MemberDailyFuelPlayer
               title={video.title}
               playerUrl={video.playerUrl}
-              thumbnailUrl={null}
+              thumbnailUrl={video.thumbnailUrl}
               totalDuration={video.durationSeconds}
               todayLabel={t.savedVideoBadge}
               playLabel={playerCopy.playVideo}

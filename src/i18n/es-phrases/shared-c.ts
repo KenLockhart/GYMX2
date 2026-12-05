@@ -72,6 +72,17 @@ export const sharedC: Record<string, string> = {
   "Sample: verification pending": "Ejemplo: verificación pendiente",
   "Sample: not verified": "Ejemplo: sin verificar",
   "Sample: credentials expired": "Ejemplo: credenciales vencidas",
+  "Add video thumbnail": "Añadir miniatura del video",
+  Thumbnail: "Miniatura",
+  "Play video": "Reproducir video",
+  "Choose a video before adding a thumbnail.":
+    "Elige un video antes de añadir una miniatura.",
+  "Use a JPG, PNG or WebP thumbnail up to 5 MB.":
+    "Usa una miniatura JPG, PNG o WebP de hasta 5 MB.",
+  "We couldn't start the thumbnail upload.":
+    "No pudimos iniciar la subida de la miniatura.",
+  "The thumbnail didn't upload. Check your connection and try again.":
+    "La miniatura no se subió. Revisa tu conexión e inténtalo de nuevo.",
   Structure: "Estructura",
   Relationship: "Relación",
 };

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { createHash } from "node:crypto";
 import { VideoLibrary } from "@/components/video-library";
 import { getT } from "@/i18n/server";
 import { requireAccount } from "@/lib/auth";
@@ -8,6 +9,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Video } from "@/lib/types";
 import { type LibraryCard, readCategory } from "@/lib/video-library";
+import {
+  isExactStoredVideoThumbnail,
+  type StoredVideoThumbnailUpload,
+} from "@/lib/video-thumbnail-storage";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).library.title };
@@ -61,7 +66,56 @@ async function loadVideos() {
       "id, coach_id, title, description, status, duration_seconds, created_at, category, visibility, coach:profiles!coach_id(display_name)",
     )
     .order("created_at", { ascending: false });
-  return { videos: (data ?? []) as unknown as LibraryVideo[], error };
+  const videos = (data ?? []) as unknown as LibraryVideo[];
+  const thumbnailByVideo = new Map<string, { hasCustomThumbnail: true; revision: string }>();
+  if (videos.length) {
+    const { data: storedThumbnails } = await createAdminClient()
+      .from("videos")
+      .select("id, coach_id, thumbnail_path")
+      .in("id", videos.map((video) => video.id));
+    const visibleOwners = new Map(videos.map((video) => [video.id, video.coach_id]));
+    const candidates = new Map<string, { ownerId: string; path: string }>(
+      (storedThumbnails ?? [])
+        .filter((row) =>
+          visibleOwners.get(row.id) === row.coach_id &&
+          typeof row.thumbnail_path === "string",
+        )
+        .map((row) => [
+          row.id as string,
+          { ownerId: row.coach_id as string, path: row.thumbnail_path as string },
+        ] as const),
+    );
+    if (candidates.size) {
+      const { data: activeUploads, error: uploadError } = await createAdminClient()
+        .from("video_thumbnail_uploads")
+        .select("id, owner_id, scope, library_video_id, community_post_id, community_video_uid, path, state, content_type, expected_size")
+        .eq("scope", "library")
+        .eq("state", "active")
+        .in("library_video_id", [...candidates.keys()]);
+      if (!uploadError) {
+        for (const row of (activeUploads ?? []) as unknown as StoredVideoThumbnailUpload[]) {
+          const videoId = row.library_video_id;
+          const candidate = videoId ? candidates.get(videoId) : undefined;
+          if (
+            !candidate ||
+            row.owner_id !== candidate.ownerId ||
+            row.path !== candidate.path ||
+            !isExactStoredVideoThumbnail(row)
+          ) continue;
+          thumbnailByVideo.set(videoId!, {
+            hasCustomThumbnail: true,
+            // A digest changes the card URL without sending a private storage path to the browser.
+            revision: createHash("sha256").update(row.path).digest("hex").slice(0, 16),
+          });
+        }
+      }
+    }
+  }
+  return {
+    videos,
+    thumbnailByVideo,
+    error,
+  };
 }
 
 export default async function LibraryPage() {
@@ -70,9 +124,9 @@ export default async function LibraryPage() {
   const canUpload = isCoach || profile.role === "admin";
   const t = (await getT()).library;
 
-  let { videos, error } = await loadVideos();
+  let { videos, thumbnailByVideo, error } = await loadVideos();
   if (canUpload && (await refreshUnfinishedVideos(videos, profile.id))) {
-    ({ videos, error } = await loadVideos());
+    ({ videos, thumbnailByVideo, error } = await loadVideos());
   }
   const cards: LibraryCard[] = videos.map((video) => ({
     id: video.id,
@@ -85,6 +139,8 @@ export default async function LibraryPage() {
     createdAt: video.created_at,
     coachId: video.coach_id,
     coachName: video.coach?.display_name ?? "",
+    hasCustomThumbnail: thumbnailByVideo.has(video.id),
+    thumbnailRevision: thumbnailByVideo.get(video.id)?.revision ?? null,
   }));
 
   return (

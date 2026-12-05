@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(),
   revalidatePath: vi.fn(),
   after: vi.fn(),
+  removeCommunityVideoThumbnail: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -17,6 +18,9 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: mocks.createAdminClient,
 }));
+vi.mock("@/lib/video-thumbnail-cleanup", () => ({
+  removeCommunityVideoThumbnail: mocks.removeCommunityVideoThumbnail,
+}));
 
 import { deletePost } from "./actions";
 
@@ -24,6 +28,7 @@ const authorId = "11111111-1111-4111-8111-111111111111";
 const postId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const storedUid = "synthetic-video-uid";
 const fetchMock = vi.fn<typeof fetch>();
+let thumbnailPath: string | null = null;
 
 function userClient() {
   return {
@@ -33,7 +38,7 @@ function userClient() {
           select: () => ({
             eq: () => ({
               eq: async () => ({
-                data: [{ path: null, video_uid: storedUid }],
+                data: [{ path: null, video_uid: storedUid, thumbnail_path: thumbnailPath }],
                 error: null,
               }),
             }),
@@ -59,6 +64,7 @@ function userClient() {
 describe("community post VOD deletion ownership", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    thumbnailPath = null;
     vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account");
     vi.stubEnv("CLOUDFLARE_STREAM_TOKEN", "test-token");
     vi.stubEnv("CLOUDFLARE_STREAM_CUSTOMER_CODE", "test-customer");
@@ -104,5 +110,21 @@ describe("community post VOD deletion ownership", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][1]?.method).not.toBe("DELETE");
     expect(fetchMock.mock.calls[1][1]?.method).toBe("DELETE");
+  });
+
+  it("cleans a custom private poster only after the exact author's post is deleted", async () => {
+    thumbnailPath = `${authorId}/community/${postId}/${storedUid}/${"33333333-3333-4333-8333-333333333333"}.webp`;
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ result: { creator: "22222222-2222-4222-8222-222222222222" } })),
+    );
+
+    await expect(deletePost(postId)).resolves.toEqual({});
+
+    expect(mocks.removeCommunityVideoThumbnail).toHaveBeenCalledWith(
+      authorId,
+      postId,
+      storedUid,
+      thumbnailPath,
+    );
   });
 });

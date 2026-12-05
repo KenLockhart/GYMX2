@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   isStreamConfigured: vi.fn(),
   getPlayerUrl: vi.fn(),
   getProgramPlayerUrl: vi.fn(),
+  getActiveVideoThumbnailUrl: vi.fn(),
   getT: vi.fn(),
   todayKey: vi.fn(),
   notFound: vi.fn(),
@@ -21,6 +22,9 @@ vi.mock("@/lib/stream", () => ({
   isStreamConfigured: mocks.isStreamConfigured,
   getPlayerUrl: mocks.getPlayerUrl,
   getProgramPlayerUrl: mocks.getProgramPlayerUrl,
+}));
+vi.mock("@/lib/video-thumbnail-read", () => ({
+  getActiveVideoThumbnailUrl: mocks.getActiveVideoThumbnailUrl,
 }));
 vi.mock("@/i18n/server", () => ({ getT: mocks.getT }));
 vi.mock("@/lib/reminders", () => ({ todayKey: mocks.todayKey }));
@@ -128,6 +132,7 @@ describe("program day playback route", () => {
     mocks.getProgramPlayerUrl.mockResolvedValue(
       "https://customer.example.test/program-token/iframe",
     );
+    mocks.getActiveVideoThumbnailUrl.mockResolvedValue(null);
     mocks.getT.mockResolvedValue({
       programs: {
         back: "Back to program",
@@ -191,6 +196,7 @@ describe("program day playback route", () => {
     await expect(callPage()).rejects.toThrow("NEXT_NOT_FOUND");
     expect(adminQueries).toHaveLength(0);
     expect(mocks.getPlayerUrl).not.toHaveBeenCalled();
+    expect(mocks.getActiveVideoThumbnailUrl).not.toHaveBeenCalled();
   });
 
   it("rejects programs hidden from this signed-in viewer", async () => {
@@ -281,6 +287,33 @@ describe("program day playback route", () => {
       viewerId: MEMBER_ID,
     });
     expect(mocks.getPlayerUrl).not.toHaveBeenCalled();
+  });
+
+  it("signs an exclusive paid poster only after the exact released-day token succeeds", async () => {
+    const posterPath = `${CREATOR_ID}/library/${VIDEO_ID}/70000000-0000-4000-8000-000000000007.webp`;
+    adminRows.set("videos", { ...VIDEO, paid_program_exclusive: true, thumbnail_path: posterPath });
+    userRows.set("programs", { ...PROGRAM, pricing_mode: "one_time" });
+    userRows.set("program_access_grants", [{
+      program_id: PROGRAM_ID,
+      member_id: MEMBER_ID,
+      source_type: "one_time",
+      status: "active",
+      paid_through: null,
+    }]);
+    mocks.getActiveVideoThumbnailUrl.mockResolvedValue("https://storage.example/private-poster");
+
+    await callPage();
+
+    expect(mocks.getProgramPlayerUrl).toHaveBeenCalledWith("cloudflare-uid", {
+      programId: PROGRAM_ID,
+      dayId: DAY_ID,
+      videoId: VIDEO_ID,
+      viewerId: MEMBER_ID,
+    });
+    expect(mocks.getActiveVideoThumbnailUrl).toHaveBeenCalledWith({
+      scope: { kind: "library", ownerId: CREATOR_ID, videoId: VIDEO_ID },
+      path: posterPath,
+    });
   });
 
   it("does not use the generic Library token for paid lessons with unverified media", async () => {

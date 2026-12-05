@@ -3,6 +3,33 @@ import { options } from "./options";
 // Spanish for messages the server sends back in English (form errors and confirmations). Exact
 // matches first, then patterns for messages with names or numbers in them.
 export const esServerText: Record<string, string> = {
+  "Only video owners can add a thumbnail.": "Solo el propietario del video puede añadir una miniatura.",
+  "Only the video's owner can change its thumbnail.": "Solo el propietario del video puede cambiar su miniatura.",
+  "Use a PNG, JPG or WebP thumbnail.": "Usa una miniatura PNG, JPG o WebP.",
+  "Choose a thumbnail under 5 MB.": "Elige una miniatura de menos de 5 MB.",
+  "Choose a valid thumbnail upload.": "Elige una subida de miniatura válida.",
+  "Choose a thumbnail file first.": "Primero elige un archivo de miniatura.",
+  "That thumbnail upload is invalid.": "Esa subida de miniatura no es válida.",
+  "That thumbnail upload is unavailable.": "Esa subida de miniatura no está disponible.",
+  "That thumbnail upload is no longer available.": "Esa subida de miniatura ya no está disponible.",
+  "That thumbnail isn't a valid PNG, JPG or WebP image under 5 MB.": "Esa miniatura no es una imagen PNG, JPG o WebP válida de menos de 5 MB.",
+  "That thumbnail is already attached or couldn't be cleared.": "Esa miniatura ya está adjunta o no se pudo quitar.",
+  "That video is unavailable for thumbnail changes.": "Ese video no está disponible para cambiar la miniatura.",
+  "We couldn't start that thumbnail upload.": "No pudimos iniciar la subida de esa miniatura.",
+  "We couldn't start the thumbnail upload. Please try again.": "No pudimos iniciar la subida de la miniatura. Inténtalo de nuevo.",
+  "We couldn't save that thumbnail. Please try again.": "No pudimos guardar esa miniatura. Inténtalo de nuevo.",
+  "We couldn't save that thumbnail. Please retry.": "No pudimos guardar esa miniatura. Inténtalo de nuevo.",
+  "We couldn't remove that thumbnail. Please try again.": "No pudimos quitar esa miniatura. Inténtalo de nuevo.",
+  "Use a JPG, PNG or WebP thumbnail up to 5 MB.": "Usa una miniatura JPG, PNG o WebP de hasta 5 MB.",
+  "That thumbnail upload didn't work. Please try again.": "La subida de la miniatura no funcionó. Inténtalo de nuevo.",
+  "A thumbnail needs an attached video.": "Una miniatura necesita un video adjunto.",
+  "That video upload didn't work.": "La subida del video no funcionó.",
+  "Choose a valid thumbnail image.": "Elige una imagen válida para la miniatura.",
+  "That post couldn't be created. Please try the video again.": "No se pudo crear esa publicación. Vuelve a intentar subir el video.",
+  "We couldn't prepare that post. Please try again.": "No pudimos preparar esa publicación. Inténtalo de nuevo.",
+  "We couldn't confirm the video attachment. Refresh the Community feed.": "No pudimos confirmar el video adjunto. Actualiza el feed de la comunidad.",
+  "We couldn't attach your video. Please try again.": "No pudimos adjuntar tu video. Inténtalo de nuevo.",
+  "We couldn't post that. Please try again.": "No pudimos publicar eso. Inténtalo de nuevo.",
   "That code didn't work or may have expired. Check the latest email, or request a new code.":
     "Ese código no funcionó o pudo haber vencido. Revisa el correo más reciente o pide otro código.",
   "If an account is waiting for email verification at that address, a new code is on its way.":
