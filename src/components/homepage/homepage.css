@@ -610,7 +610,7 @@
 
 .homepage-pathway-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 15px;
   margin-top: 22px;
 }
@@ -648,6 +648,11 @@
 .homepage-pathway-coach {
   border-color: #414932;
   background: linear-gradient(135deg, #1b2013, #151812 78%);
+}
+
+.homepage-pathway-nutritionist {
+  border-color: #3c4931;
+  background: linear-gradient(135deg, #171c14, #151812 78%);
 }
 
 .homepage-community {
@@ -849,6 +854,16 @@
   .homepage-role-card {
     padding-inline: 13px;
     gap: 12px;
+  }
+}
+
+@media (max-width: 980px) {
+  .homepage-pathway-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .homepage-pathway-nutritionist {
+    grid-column: 1 / -1;
   }
 }
 
@@ -1139,6 +1154,10 @@
   .homepage-pathway-grid,
   .homepage-benefit-grid {
     grid-template-columns: 1fr;
+  }
+
+  .homepage-pathway-nutritionist {
+    grid-column: auto;
   }
 
   .homepage-learning-grid {

@@ -17,6 +17,8 @@ const profile = {
   display_name: "Sam",
   bio: "",
   coach_requested: false,
+  requested_professional_classification: "fitness_trainer",
+  requested_professional_region: "",
   instagram_url: "",
   tiktok_url: "",
   youtube_url: "",
@@ -60,7 +62,58 @@ describe("signUpSchema", () => {
     const result = signUpSchema.parse(valid);
     expect(result.display_name).toBe("Sam");
     expect(result.email).toBe("sam@example.test");
+    expect(result.account_type).toBe("member");
+    expect(result.coach_requested).toBe(false);
   });
+
+  it.each([
+    ["member", false, null],
+    ["coach", true, null],
+    ["nutritionist", true, "NY"],
+    ["coach_nutritionist", true, "NY"],
+  ] as const)("normalizes the %s signup intent", (account_type, coach_requested, region) => {
+    const result = signUpSchema.safeParse({
+      ...valid,
+      account_type,
+      requested_professional_region: region ?? "",
+      coach_requested: !coach_requested,
+    });
+
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.account_type).toBe(account_type);
+      expect(result.data.coach_requested).toBe(coach_requested);
+      expect(result.data.requested_professional_region).toBe(region);
+    }
+  });
+
+  it("keeps legacy coach-only requests working", () => {
+    expect(signUpSchema.parse({ ...valid, coach_requested: true })).toMatchObject({
+      account_type: "coach",
+      coach_requested: true,
+    });
+  });
+
+  it.each(["nutritionist", "coach_nutritionist"] as const)(
+    "requires a US state for %s signup",
+    (account_type) => {
+      expect(signUpSchema.safeParse({ ...valid, account_type }).success).toBe(false);
+      expect(
+        signUpSchema.safeParse({
+          ...valid,
+          account_type,
+          requested_professional_region: "Ontario",
+        }).success,
+      ).toBe(false);
+    },
+  );
+
+  it.each(["moderator", "admin", "coach,nutritionist"])(
+    "rejects unknown signup intent %s",
+    (account_type) => {
+      expect(signUpSchema.safeParse({ ...valid, account_type }).success).toBe(false);
+    },
+  );
 
   it("rejects short passwords", () => {
     expect(signUpSchema.safeParse({ ...valid, password: "short" }).success).toBe(false);

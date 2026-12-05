@@ -118,9 +118,12 @@ describe("homepage", () => {
     const html = renderHomepage();
 
     expect(html).toContain('href="/signup?next=%2Fcoaches"');
-    expect(html).toContain('href="/signup?next=%2Fprofile"');
+    expect(html).toContain('href="/signup?as=coach&amp;next=%2Fprofile"');
+    expect(html).toContain('href="/signup?as=nutritionist&amp;next=%2Fprofile"');
     expect(html).toContain("I am a Coach");
+    expect(html).toContain("I am a Nutritionist");
     expect(html).toContain("administrator must approve coach access");
+    expect(html).toContain("does not claim or grant a professional license");
     expect(html).toContain("I’M HERE TO LEARN");
     expect(html).toContain("I’M HERE TO INSPIRE");
     expect(html).toContain("Share your coaching focus");

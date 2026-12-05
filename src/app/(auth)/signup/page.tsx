@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getT } from "@/i18n/server";
 import { getCurrentAccount } from "@/lib/auth";
 import { safeRedirectPath } from "@/lib/validation";
+import { isSignupAccountType } from "@/lib/signup";
 import { SignupForm } from "./signup-form";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -13,11 +14,20 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; verify?: string }>;
+  searchParams: Promise<{
+    as?: string | string[];
+    next?: string | string[];
+    verify?: string | string[];
+  }>;
 }) {
-  const { next, verify } = await searchParams;
+  const { as, next, verify } = await searchParams;
+  const initialAccountType = isSignupAccountType(as) ? as : "member";
+  const defaultNext = initialAccountType === "member" ? undefined : "/profile";
   // Came from a coach's public page? Go back to that coach after signing up.
-  const destination = next ? safeRedirectPath(next) : undefined;
+  const destination =
+    next === undefined
+      ? defaultNext
+      : safeRedirectPath(next, defaultNext ?? "/dashboard");
   if (await getCurrentAccount()) redirect(destination ?? "/dashboard");
   const t = await getT();
 
@@ -25,8 +35,9 @@ export default async function SignupPage({
     <>
       <h1 className="mb-6 text-4xl">{t.auth.signup.title}</h1>
       <SignupForm
-        key={verify === "1" ? "verify" : "details"}
+        key={`${verify === "1" ? "verify" : "details"}:${initialAccountType}`}
         next={destination}
+        initialAccountType={initialAccountType}
         startWithVerification={verify === "1"}
       />
       <p className="mt-6 text-sm text-muted">

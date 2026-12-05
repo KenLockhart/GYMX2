@@ -81,7 +81,12 @@ describe("signup email verification actions", () => {
     expect(client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({
       email: "jen@example.com",
       options: expect.objectContaining({
-        data: expect.objectContaining({ coach_requested: "true", locale: "es" }),
+        data: expect.objectContaining({
+          account_type: "coach",
+          coach_requested: "true",
+          requested_professional_region: "",
+          locale: "es",
+        }),
         emailRedirectTo: "https://gymx2.test/auth/confirm?next=%2Fmembership%3Fissue%3Drequired",
       }),
     }));
@@ -108,6 +113,72 @@ describe("signup email verification actions", () => {
       next: newAccount.verification?.next,
       resendAfter: expect.any(Number),
     });
+  });
+
+  it.each([
+    ["member", "", false],
+    ["coach", "", true],
+    ["nutritionist", "NY", true],
+    ["coach_nutritionist", "CA", true],
+  ] as const)("stores %s as validated pending signup intent", async (account_type, region, coach_requested) => {
+    const client = provider({});
+    await signUp({}, form({
+      display_name: "Jen",
+      email: "jen@example.com",
+      password: "not-returned-123",
+      account_type,
+      requested_professional_region: region,
+      coach_requested: coach_requested ? "" : "on",
+    }));
+
+    const defaultNext = account_type === "member" ? "/dashboard" : "/profile";
+    expect(client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({
+      options: expect.objectContaining({
+        data: expect.objectContaining({
+          account_type,
+          requested_professional_region: region,
+          coach_requested: String(coach_requested),
+        }),
+        emailRedirectTo: `https://gymx2.test/auth/confirm?next=${encodeURIComponent(defaultNext)}`,
+      }),
+    }));
+  });
+
+  it.each([
+    { account_type: "admin", requested_professional_region: "" },
+    { account_type: "nutritionist", requested_professional_region: "" },
+    { account_type: "coach_nutritionist", requested_professional_region: "Ontario" },
+  ])("rejects invalid signup intent before creating a provider client", async (extra) => {
+    const client = provider({});
+    const result = await signUp({}, form({
+      display_name: "Jen",
+      email: "jen@example.com",
+      password: "not-returned-123",
+      ...extra,
+    }));
+
+    expect(result.error).toBeTruthy();
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(client.auth.signUp).not.toHaveBeenCalled();
+    expect(mocks.rememberLocale).not.toHaveBeenCalled();
+  });
+
+  it("rejects duplicate account choices before creating a provider client", async () => {
+    const client = provider({});
+    const data = form({
+      display_name: "Jen",
+      email: "jen@example.com",
+      password: "not-returned-123",
+      account_type: "nutritionist",
+      requested_professional_region: "NY",
+    });
+    data.append("account_type", "coach");
+
+    const result = await signUp({}, data);
+
+    expect(result.error).toBeTruthy();
+    expect(mocks.createClient).not.toHaveBeenCalled();
+    expect(client.auth.signUp).not.toHaveBeenCalled();
   });
 
   it("keeps referral attribution on signup and does not repeat it during code verification", async () => {

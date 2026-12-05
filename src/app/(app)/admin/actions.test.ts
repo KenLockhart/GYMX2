@@ -25,9 +25,10 @@ function capabilityForm(classification: string, role = "coach") {
 
 describe("admin role action professional selection", () => {
   let profileResult: { data: { role: string; requested_professional_region: string | null } | null; error: unknown | null };
-  let capabilityResult: { data: { coach_id: string }[] | null; error: unknown | null };
+  let capabilityResult: { data: { coach_id: string; status: string }[] | null; error: unknown | null };
   let profileQuery: Record<string, ReturnType<typeof vi.fn>>;
   let capabilityQuery: Record<string, ReturnType<typeof vi.fn>>;
+  let capabilityStatuses: string[];
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -38,6 +39,7 @@ describe("admin role action professional selection", () => {
       error: null,
     };
     capabilityResult = { data: [], error: null };
+    capabilityStatuses = [];
     profileQuery = {};
     profileQuery.select = vi.fn(() => profileQuery);
     profileQuery.eq = vi.fn(() => profileQuery);
@@ -45,8 +47,16 @@ describe("admin role action professional selection", () => {
     capabilityQuery = {};
     capabilityQuery.select = vi.fn(() => capabilityQuery);
     capabilityQuery.eq = vi.fn(() => capabilityQuery);
-    capabilityQuery.in = vi.fn(() => capabilityQuery);
-    capabilityQuery.limit = vi.fn(async () => capabilityResult);
+    capabilityQuery.in = vi.fn((_field: string, statuses: string[]) => {
+      capabilityStatuses = statuses;
+      return capabilityQuery;
+    });
+    capabilityQuery.limit = vi.fn(async () => ({
+      data: capabilityResult.data
+        ? capabilityResult.data.filter((row) => capabilityStatuses.includes(row.status))
+        : null,
+      error: capabilityResult.error,
+    }));
 
     mocks.createClient.mockResolvedValue({
       from: vi.fn((table: string) =>
@@ -62,7 +72,7 @@ describe("admin role action professional selection", () => {
       error: null,
     };
     // The selected capability projection omits region; this row represents the active FL assignment.
-    capabilityResult = { data: [{ coach_id: USER_ID }], error: null };
+    capabilityResult = { data: [{ coach_id: USER_ID, status: "needs_info" }], error: null };
 
     const result = await setUserRole({}, capabilityForm("nutritionist"));
 
@@ -77,6 +87,37 @@ describe("admin role action professional selection", () => {
     expect(capabilityQuery.eq).not.toHaveBeenCalledWith("jurisdiction_region", "GA");
     expect(capabilityQuery.in).toHaveBeenCalledWith("status", ["requested", "approved", "needs_info"]);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  it.each(["requested", "needs_info"] as const)(
+    "keeps an explicit fitness selection actionable when fitness is %s",
+    async (status) => {
+      capabilityResult = { data: [{ coach_id: USER_ID, status }], error: null };
+
+      const result = await setUserRole({}, capabilityForm("fitness_trainer"));
+
+      expect(result).toEqual({ message: "Saved." });
+      expect(capabilityQuery.in).toHaveBeenCalledWith("status", ["approved"]);
+      expect(mocks.rpc).toHaveBeenCalledWith("admin_set_user_role_with_classification", {
+        target_user_id: USER_ID,
+        new_role: "coach",
+        requested_classification: "fitness_trainer",
+      });
+    },
+  );
+
+  it("keeps an already approved fitness capability unchanged", async () => {
+    capabilityResult = { data: [{ coach_id: USER_ID, status: "approved" }], error: null };
+
+    const result = await setUserRole({}, capabilityForm("fitness_trainer"));
+
+    expect(result).toEqual({ message: "Saved." });
+    expect(capabilityQuery.in).toHaveBeenCalledWith("status", ["approved"]);
+    expect(mocks.rpc).toHaveBeenCalledWith("admin_set_user_role_with_classification", {
+      target_user_id: USER_ID,
+      new_role: "coach",
+      requested_classification: "keep",
+    });
   });
 
   it("keeps a new nutrition selection additive so existing trainer capability is preserved", async () => {
