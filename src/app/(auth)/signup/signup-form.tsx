@@ -8,6 +8,8 @@ import { setLocale } from "@/i18n/actions";
 import { useLocale, useT } from "@/i18n/client";
 import { translateServerText } from "@/i18n/server-text";
 import { LOCALE_NAME, LOCALES } from "@/i18n/config";
+import { US_STATES } from "@/lib/credentials";
+import { isNutritionSignupType, type SignupAccountType } from "@/lib/signup";
 import {
   resendSignupCode,
   signUp,
@@ -18,9 +20,11 @@ import type { ActionState } from "@/lib/types";
 
 export function SignupForm({
   next,
+  initialAccountType = "member",
   startWithVerification = false,
 }: {
   next?: string;
+  initialAccountType?: SignupAccountType;
   startWithVerification?: boolean;
 }) {
   const t = useT();
@@ -28,6 +32,8 @@ export function SignupForm({
   const router = useRouter();
   const emailInput = useRef<HTMLInputElement>(null);
   const [switchingLocale, startLocaleTransition] = useTransition();
+  const [accountType, setAccountType] = useState<SignupAccountType>(initialAccountType);
+  const [professionalRegion, setProfessionalRegion] = useState("");
   const [signupState, signupAction, signupPending] = useActionState<SignupActionState, FormData>(signUp, {});
   const [verifyState, verifyAction, verifyPending] = useActionState<ActionState, FormData>(verifySignupEmail, {});
   const [resendState, resendAction, resendPending] = useActionState<
@@ -39,6 +45,7 @@ export function SignupForm({
   const [verificationAttempt, setVerificationAttempt] = useState<{ source: SignupActionState; email: string } | null>(null);
   const [resendAttempt, setResendAttempt] = useState<{ source: SignupActionState; email: string } | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const nutritionRequest = isNutritionSignupType(accountType);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -82,6 +89,9 @@ export function SignupForm({
     resendAttempt.email === verificationEmail &&
     resendState.message &&
     !resendPending;
+  const signupHref = next
+    ? `/signup?as=${accountType}&next=${encodeURIComponent(next)}`
+    : `/signup?as=${accountType}`;
 
   if (showingVerification) {
     return (
@@ -195,7 +205,7 @@ export function SignupForm({
           className="text-sm text-link"
           onClick={() => {
             if (startWithVerification) {
-              router.replace(next ? `/signup?next=${encodeURIComponent(next)}` : "/signup");
+              router.replace(signupHref);
               return;
             }
             setDismissedSignupState(signupState);
@@ -208,8 +218,8 @@ export function SignupForm({
   }
 
   const verifyHref = next
-    ? `/signup?verify=1&next=${encodeURIComponent(next)}`
-    : "/signup?verify=1";
+    ? `/signup?as=${accountType}&verify=1&next=${encodeURIComponent(next)}`
+    : `/signup?as=${accountType}&verify=1`;
 
   return (
     <div className="space-y-4">
@@ -243,17 +253,55 @@ export function SignupForm({
         <Field label={t.auth.name} name="display_name" autoComplete="name" maxLength={80} required />
         <Field label={t.auth.email} name="email" type="email" autoComplete="email" maxLength={254} required />
         <Field label={t.auth.password} name="password" type="password" autoComplete="new-password" minLength={8} hint={t.auth.passwordHint} required />
-        <label className="flex items-start gap-3 text-sm">
-          <input
-            type="checkbox"
-            name="coach_requested"
-            className="mt-0.5 size-4 accent-accent"
-          />
-          <span>
-            {t.auth.signup.coach}
-            <span className="block text-muted">{t.auth.signup.coachHint}</span>
-          </span>
-        </label>
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-medium">{t.auth.signup.accountTypeLabel}</legend>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {([
+              ["member", t.auth.signup.memberChoice, t.auth.signup.memberChoiceHint],
+              ["coach", t.auth.signup.coachChoice, t.auth.signup.coachChoiceHint],
+              ["nutritionist", t.auth.signup.nutritionistChoice, t.auth.signup.nutritionistChoiceHint],
+              ["coach_nutritionist", t.auth.signup.combinedChoice, t.auth.signup.combinedChoiceHint],
+            ] as const).map(([value, label, hint]) => (
+              <label
+                key={value}
+                className={`flex min-h-24 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${accountType === value ? "border-accent bg-surface" : "border-border"}`}
+              >
+                <input
+                  type="radio"
+                  name="account_type"
+                  value={value}
+                  checked={accountType === value}
+                  onChange={() => setAccountType(value)}
+                  className="mt-0.5 size-4 shrink-0 accent-accent"
+                />
+                <span>
+                  <span className="font-medium">{label}</span>
+                  <span className="mt-1 block text-muted">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {nutritionRequest && (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">{t.auth.signup.professionalRegion}</span>
+            <select
+              name="requested_professional_region"
+              value={professionalRegion}
+              onChange={(event) => setProfessionalRegion(event.target.value)}
+              className="field-input"
+              required
+            >
+              <option value="">{t.auth.signup.chooseProfessionalRegion}</option>
+              {US_STATES.map((state) => (
+                <option key={state.value} value={state.value}>{state.label}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
+          {t.auth.signup.professionalReviewNotice}
+        </p>
         <p className="text-sm text-muted">
           {t.auth.signup.agreeBefore}{" "}
           <Link href="/terms" className="text-link">

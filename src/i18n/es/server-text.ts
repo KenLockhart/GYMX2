@@ -539,6 +539,11 @@ export const esServerText: Record<string, string> = {
   "Enter your name.": "Escribe tu nombre.",
   "Use 80 characters or fewer for your name.":
     "Usa 80 caracteres o menos para tu nombre.",
+  "Choose how you would like to use GYMX2.":
+    "Elige cómo quieres usar GYMX2.",
+  "Choose a valid US state.": "Elige un estado válido de EE. UU.",
+  "Choose the US state where you expect to practice.":
+    "Elige el estado de EE. UU. donde esperas ejercer.",
   "Enter your password.": "Escribe tu contraseña.",
   "That email and password didn't match, or the email isn't confirmed yet.":
     "Ese correo y esa contraseña no coinciden, o el correo aún no está confirmado.",

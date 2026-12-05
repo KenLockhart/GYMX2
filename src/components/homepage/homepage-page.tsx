@@ -42,10 +42,16 @@ export function HomepagePage() {
                 Explore GymX2
               </Link>
               <Link
-                href="/signup?next=%2Fprofile"
+                href="/signup?as=coach&next=%2Fprofile"
                 className="homepage-button homepage-button-secondary"
               >
                 I am a Coach
+              </Link>
+              <Link
+                href="/signup?as=nutritionist&next=%2Fprofile"
+                className="homepage-button homepage-button-secondary"
+              >
+                I am a Nutritionist
               </Link>
             </div>
             <p className="homepage-hero-note">
@@ -208,10 +214,23 @@ export function HomepagePage() {
                 Create an account and request coach access during sign-up. An administrator must approve coach access before coach tools unlock.
               </p>
               <Link
-                href="/signup?next=%2Fprofile"
+                href="/signup?as=coach&next=%2Fprofile"
                 className="homepage-button homepage-button-secondary"
               >
                 I am a Coach
+              </Link>
+            </article>
+            <article className="homepage-pathway-card homepage-pathway-nutritionist" id="nutritionist-path">
+              <p className="homepage-eyebrow">I’M HERE TO EDUCATE</p>
+              <h3>Share practical nutrition education.</h3>
+              <p>
+                Request nutrition education tools and choose the U.S. state where you expect to practice. An administrator reviews requests; this option does not claim or grant a professional license.
+              </p>
+              <Link
+                href="/signup?as=nutritionist&next=%2Fprofile"
+                className="homepage-button homepage-button-secondary"
+              >
+                I am a Nutritionist
               </Link>
             </article>
           </div>

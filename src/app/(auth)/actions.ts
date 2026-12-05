@@ -22,6 +22,13 @@ function text(formData: FormData, name: string) {
   return typeof value === "string" ? value : "";
 }
 
+function singleOptionalText(formData: FormData, name: string) {
+  const values = formData.getAll(name);
+  if (values.length === 0) return undefined;
+  if (values.length !== 1 || typeof values[0] !== "string") return null;
+  return values[0];
+}
+
 export type SignupActionState = ActionState & {
   verification?: { email: string; next: string; resendAfter: number };
 };
@@ -69,11 +76,25 @@ export async function signUp(
     display_name: text(formData, "display_name"),
     email: text(formData, "email"),
     password: text(formData, "password"),
+    account_type: singleOptionalText(formData, "account_type"),
+    requested_professional_region: singleOptionalText(
+      formData,
+      "requested_professional_region",
+    ),
     coach_requested: formData.get("coach_requested") === "on",
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const { display_name, email, password, coach_requested } = parsed.data;
+  const {
+    display_name,
+    email,
+    password,
+    account_type,
+    coach_requested,
+    requested_professional_region,
+  } = parsed.data;
+  const defaultNext = account_type === "member" ? "/dashboard" : "/profile";
+  const next = safeRedirectPath(text(formData, "next"), defaultNext);
   const chosen = text(formData, "locale");
   const locale = isLocale(chosen) ? chosen : "en";
   await rememberLocale(locale);
@@ -82,8 +103,14 @@ export async function signUp(
     email,
     password,
     options: {
-      data: { display_name, coach_requested: String(coach_requested), locale },
-      emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(safeRedirectPath(text(formData, "next")))}`,
+      data: {
+        display_name,
+        account_type,
+        requested_professional_region: requested_professional_region ?? "",
+        coach_requested: String(coach_requested),
+        locale,
+      },
+      emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(next)}`,
     },
   });
   if (error)
@@ -105,7 +132,6 @@ export async function signUp(
     }
   }
 
-  const next = safeRedirectPath(text(formData, "next"));
   if (data.session && data.user?.email_confirmed_at) redirect(next);
   return { verification: { email, next, resendAfter: Date.now() + 60_000 } };
 }

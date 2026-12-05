@@ -39,13 +39,17 @@ export async function setUserRole(
         requestedClassification === "fitness_trainer"
           ? "fitness_training"
           : "nutrition_education";
+      const keepStatuses =
+        requestedClassification === "fitness_trainer"
+          ? ["approved"]
+          : ["requested", "approved", "needs_info"];
       const { data: existingCapabilities, error: capabilityError } = await supabase
         .from("coach_professional_capabilities")
-        .select("coach_id")
+        .select("status")
         .eq("coach_id", parsed.data.user_id)
         .eq("capability", capability)
         .eq("classification", requestedClassification)
-        .in("status", ["requested", "approved", "needs_info"])
+        .in("status", keepStatuses)
         .limit(1);
       if (capabilityError) {
         return {

@@ -1,6 +1,7 @@
 import { VIDEO_CATEGORIES } from "./video-library";
 import { PROFESSIONAL_CLASSIFICATIONS, US_STATES } from "./credentials";
 import { ARMORY_AUDIENCE_VALUES, ARMORY_CATEGORY_VALUES } from "./armory";
+import { isNutritionSignupType, SIGNUP_ACCOUNT_TYPES } from "./signup";
 import { z } from "zod";
 
 const email = z
@@ -41,12 +42,49 @@ export const signInSchema = z.object({
   password: z.string().min(1, "Enter your password."),
 });
 
-export const signUpSchema = z.object({
-  display_name: displayName,
-  email,
-  password,
-  coach_requested: z.boolean(),
-});
+const signupRegion = z
+  .union([
+    z.literal(""),
+    z.string().trim().toUpperCase().pipe(
+      z.enum(US_STATES.map((state) => state.value) as [string, ...string[]], {
+        error: "Choose a valid US state.",
+      }),
+    ),
+  ])
+  .transform((value) => value || null);
+
+export const signUpSchema = z
+  .object({
+    display_name: displayName,
+    email,
+    password,
+    account_type: z.enum(SIGNUP_ACCOUNT_TYPES, {
+      error: "Choose how you would like to use GYMX2.",
+    }).optional(),
+    requested_professional_region: signupRegion.optional(),
+    // Older signup forms only sent this checkbox. Keep those requests working.
+    coach_requested: z.boolean().optional().default(false),
+  })
+  .transform(({ account_type, coach_requested, ...values }) => {
+    const selectedAccountType = account_type ?? (coach_requested ? "coach" : "member");
+    return {
+      ...values,
+      account_type: selectedAccountType,
+      coach_requested: selectedAccountType !== "member",
+      requested_professional_region: isNutritionSignupType(selectedAccountType)
+        ? values.requested_professional_region ?? null
+        : null,
+    };
+  })
+  .refine(
+    (value) =>
+      !isNutritionSignupType(value.account_type) ||
+      Boolean(value.requested_professional_region),
+    {
+      message: "Choose the US state where you expect to practice.",
+      path: ["requested_professional_region"],
+    },
+  );
 
 export const emailSchema = z.object({ email });
 
