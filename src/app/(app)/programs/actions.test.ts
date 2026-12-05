@@ -37,7 +37,7 @@ vi.mock("@/lib/program-billing-server", () => ({
   cancelProgramSubscription: mocks.cancelProgramSubscription,
 }));
 
-import { cancelProgramSubscriptionAction, createProgram, saveProgramDay, setProgramDayDone, startProgram } from "./actions";
+import { cancelProgramSubscriptionAction, createProgram, saveProgramDay, setProgramDayDone, startProgram, updateProgram } from "./actions";
 
 const PROGRAM_ID = "10000000-0000-4000-8000-000000000001";
 const VIDEO_ID = "30000000-0000-4000-8000-000000000003";
@@ -143,6 +143,56 @@ describe("createProgram", () => {
 
     await expect(createProgram({}, data)).resolves.toEqual({ error: "Keep checkout on GYMX2. Remove outside payment instructions or payment links." });
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects a forged intro from a different Library category", async () => {
+    mocks.requireCoachOrAdmin.mockResolvedValue({ profile: { id: "coach-id", role: "coach" } });
+    mocks.from.mockReturnValue(selection({
+      id: VIDEO_ID,
+      coach_id: "coach-id",
+      status: "ready",
+      category: "Nutrition",
+      paid_program_exclusive: false,
+    }));
+    const data = form();
+    data.set("intro_video_id", VIDEO_ID);
+
+    await expect(createProgram({}, data)).resolves.toEqual({
+      error: "Choose a ready Program video you own.",
+    });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("preserves the exact ready legacy intro when saving other program fields", async () => {
+    mocks.requireCoachOrAdmin.mockResolvedValue({ profile: { id: "coach-id", role: "coach" } });
+    mocks.from.mockImplementation((table: string) =>
+      table === "programs"
+        ? selection({
+            coach_id: "coach-id",
+            platform_owned: false,
+            pricing_mode: "one_time",
+            published: false,
+            intro_video_id: VIDEO_ID,
+          })
+        : selection({
+            id: VIDEO_ID,
+            coach_id: "coach-id",
+            status: "ready",
+            category: "Nutrition",
+            paid_program_exclusive: false,
+          }),
+    );
+    const data = form();
+    data.set("program_id", PROGRAM_ID);
+    data.set("intro_video_id", VIDEO_ID);
+
+    await expect(updateProgram({}, data)).resolves.toEqual({
+      message: "Saved. New purchases will use the updated offer.",
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith("create_or_update_program_studio", expect.objectContaining({
+      target_program_id: PROGRAM_ID,
+      target_intro_video_id: VIDEO_ID,
+    }));
   });
 });
 

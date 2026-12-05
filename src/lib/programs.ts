@@ -69,6 +69,32 @@ export type ProgramIntroVideo = {
   status: string;
 };
 
+export type ProgramIntroCandidate = {
+  id: string;
+  coach_id: string;
+  status: string;
+  category: string;
+  paid_program_exclusive: boolean;
+  title: string;
+};
+
+// New introductions come from Program Videos. Keep a creator's exact current
+// ready intro selectable when it predates that category so editing other offer
+// fields doesn't silently clear a legacy reference.
+export function programIntroChoices(
+  videos: ProgramIntroCandidate[],
+  creatorId: string,
+  existingIntroVideoId: string | null = null,
+) {
+  return videos.filter(
+    (video) =>
+      video.coach_id === creatorId &&
+      video.status === "ready" &&
+      !video.paid_program_exclusive &&
+      (video.category === "Program Videos" || video.id === existingIntroVideoId),
+  );
+}
+
 export function canUseProgramIntroVideo(
   video: ProgramIntroVideo | null | undefined,
   creatorId: string,

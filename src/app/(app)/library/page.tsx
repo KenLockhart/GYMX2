@@ -112,9 +112,14 @@ export default async function LibraryPage() {
             </Link>
           )}
           {canUpload && (
-            <Link href="/library/upload" className="btn-primary">
-              {t.upload}
-            </Link>
+            <>
+              <Link href="/library/upload?category=Program%20Videos" className="btn-secondary">
+                {t.programVideosUpload}
+              </Link>
+              <Link href="/library/upload" className="btn-primary">
+                {t.upload}
+              </Link>
+            </>
           )}
         </div>
       </div>

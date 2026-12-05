@@ -11,6 +11,7 @@ export const VIDEO_CATEGORIES = [
   "Recovery",
   "Technique",
   "Nutrition",
+  "Program Videos",
   "Other",
 ] as const;
 export type VideoCategory = (typeof VIDEO_CATEGORIES)[number];

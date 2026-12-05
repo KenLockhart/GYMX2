@@ -32,13 +32,17 @@ function introVideoId(formData: FormData) {
 async function ownedReadyProgramVideo(
   profileId: string,
   videoId: string | null,
-  options: { exclusive?: boolean } = {},
+  options: {
+    exclusive?: boolean;
+    requireProgramCategory?: boolean;
+    legacyIntroVideoId?: string | null;
+  } = {},
 ) {
   if (!videoId) return true;
   const supabase = await createClient();
   const { data } = await supabase
     .from("videos")
-    .select("id, coach_id, status, paid_program_exclusive")
+    .select("id, coach_id, status, category, paid_program_exclusive")
     .eq("id", videoId)
     .eq("coach_id", profileId)
     .eq("status", "ready")
@@ -52,7 +56,11 @@ async function ownedReadyProgramVideo(
         }
       : null,
     profileId,
-  ) && (data?.paid_program_exclusive === true) === Boolean(options.exclusive);
+  ) &&
+    (!options.requireProgramCategory ||
+      data?.category === "Program Videos" ||
+      data?.id === options.legacyIntroVideoId) &&
+    (data?.paid_program_exclusive === true) === Boolean(options.exclusive);
 }
 
 function studioOffer(formData: FormData) {
@@ -99,8 +107,10 @@ export async function createProgram(
   const { profile } = await requireCoachOrAdmin();
   const offer = studioOffer(formData);
   if ("error" in offer) return offer;
-  if (!(await ownedReadyProgramVideo(profile.id, offer.introVideoId))) {
-    return { error: "Choose one of your videos that has finished processing" };
+  if (!(await ownedReadyProgramVideo(profile.id, offer.introVideoId, {
+    requireProgramCategory: true,
+  }))) {
+    return { error: "Choose a ready Program video you own." };
   }
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("create_or_update_program_studio", {
@@ -131,7 +141,7 @@ export async function updateProgram(
   const supabase = await createClient();
   const { data: program } = await supabase
     .from("programs")
-    .select("coach_id, platform_owned, pricing_mode, published")
+    .select("coach_id, platform_owned, pricing_mode, published, intro_video_id")
     .eq("id", id.data)
     .maybeSingle();
   if (!program || !ownsProgramForRole(profile, program))
@@ -140,8 +150,11 @@ export async function updateProgram(
   if (formData.has("pricing_mode")) {
     const offer = studioOffer(formData);
     if ("error" in offer) return offer;
-    if (!(await ownedReadyProgramVideo(profile.id, offer.introVideoId))) {
-      return { error: "Choose one of your videos that has finished processing" };
+    if (!(await ownedReadyProgramVideo(profile.id, offer.introVideoId, {
+      requireProgramCategory: true,
+      legacyIntroVideoId: program.intro_video_id,
+    }))) {
+      return { error: "Choose a ready Program video you own." };
     }
     const { error } = await supabase.rpc("create_or_update_program_studio", {
       target_program_id: id.data,
@@ -163,8 +176,11 @@ export async function updateProgram(
 
   const intro = introVideoId(formData);
   if (!intro.success) return { error: "Choose one of your videos." };
-  if (!(await ownedReadyProgramVideo(profile.id, intro.data))) {
-    return { error: "Choose one of your videos that has finished processing" };
+  if (!(await ownedReadyProgramVideo(profile.id, intro.data, {
+    requireProgramCategory: true,
+    legacyIntroVideoId: program.intro_video_id,
+  }))) {
+    return { error: "Choose a ready Program video you own." };
   }
   const publish = formData.get("published") === "on";
   const { error } = await supabase.rpc("update_legacy_program", {
