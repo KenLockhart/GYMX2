@@ -249,7 +249,7 @@ describe("video upload authorization", () => {
 
     expect(response.status).toBe(201);
     expect(response.headers.get("X-GYMX2-Video-Id")).toBe(videoId);
-    expect(mocks.insertLibraryVideo).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.insertLibraryVideo).toHaveBeenCalledWith("create_library_video_upload", expect.objectContaining({
       target_video_id: videoId,
       target_owner_id: "coach-id",
       target_thumbnail_upload_id: uploadId,

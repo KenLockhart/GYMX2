@@ -11,6 +11,7 @@ import { requireAccount } from "@/lib/auth";
 import { loadDailyFuelAssignmentOptions } from "@/lib/member-daily-fuel-data";
 import { isStreamConfigured } from "@/lib/stream";
 import { createClient } from "@/lib/supabase/server";
+import { VideoPlayer } from "@/components/video-player";
 import { DailyFuelAssignmentForm } from "@/components/daily-fuel-assignment-form";
 import VideoPage from "./page";
 

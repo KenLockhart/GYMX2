@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockCreateAdminClient, mockRows } = vi.hoisted(() => ({
+const { mockCreateAdminClient, mockRows, mockFilters } = vi.hoisted(() => ({
   mockCreateAdminClient: vi.fn(),
   mockRows: new Map<string, unknown[]>(),
+  mockFilters: new Map<string, Array<["eq" | "in", string, unknown]>>(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -45,17 +46,33 @@ function upload(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   mockRows.clear();
+  mockFilters.clear();
   mockCreateAdminClient.mockReturnValue({
     from: (table: string) => {
-      const result = { data: mockRows.get(table) ?? [], error: null };
+      const filters: Array<["eq" | "in", string, unknown]> = [];
+      mockFilters.set(table, filters);
       const builder: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "in"]) {
-        builder[method] = () => builder;
-      }
+      builder.select = () => builder;
+      builder.eq = (column: string, value: unknown) => {
+        filters.push(["eq", column, value]);
+        return builder;
+      };
+      builder.in = (column: string, value: unknown[]) => {
+        filters.push(["in", column, value]);
+        return builder;
+      };
       builder.then = (
-        resolve: (value: typeof result) => unknown,
+        resolve: (value: { data: unknown[]; error: null }) => unknown,
         reject?: (reason: unknown) => unknown,
-      ) => Promise.resolve(result).then(resolve, reject);
+      ) => {
+        const data = (mockRows.get(table) ?? []).filter((row) => filters.every(([kind, column, value]) => {
+          const rowValue = (row as Record<string, unknown>)[column];
+          return kind === "eq"
+            ? rowValue === value
+            : Array.isArray(value) && value.includes(rowValue);
+        }));
+        return Promise.resolve({ data, error: null }).then(resolve, reject);
+      };
       return builder;
     },
   });
@@ -68,6 +85,7 @@ describe("active Library thumbnail revisions", () => {
 
     const result = await getActiveLibraryThumbnailRevisions([{ ownerId, videoId }]);
 
+    expect(mockFilters.get("video_thumbnail_uploads")).toContainEqual(["eq", "state", "active"]);
     expect(result.get(videoId)).toBe(
       createHash("sha256").update(path).digest("hex").slice(0, 16),
     );

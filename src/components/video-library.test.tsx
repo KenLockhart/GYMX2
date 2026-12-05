@@ -1,4 +1,3 @@
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { en } from "@/i18n/en";
@@ -38,13 +37,12 @@ const libraryVideo = {
 
 function renderLibrary(thumbnailRevision: string | null) {
   return renderToStaticMarkup(
-    createElement(I18nProvider, {
-      locale: "en",
-      children: createElement(VideoLibrary, {
-        videos: [{ ...libraryVideo, hasCustomThumbnail: Boolean(thumbnailRevision), thumbnailRevision }],
-        viewer: { id: "11111111-1111-4111-8111-111111111111", role: "member" },
-      }),
-    }),
+    <I18nProvider locale="en">
+      <VideoLibrary
+        videos={[{ ...libraryVideo, hasCustomThumbnail: Boolean(thumbnailRevision), thumbnailRevision }]}
+        viewer={{ id: "11111111-1111-4111-8111-111111111111", role: "member" }}
+      />
+    </I18nProvider>,
   );
 }
 

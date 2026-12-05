@@ -9,7 +9,7 @@ import {
 const OWNER = "00000000-0000-4000-8000-000000000001";
 const VIDEO = "10000000-0000-4000-8000-000000000001";
 const POST = "20000000-0000-4000-8000-000000000001";
-const UPLOAD = "30000000-0000-4000-8000-000000000001";
+const UPLOAD = "3000000a-0000-4000-8000-000000000001";
 const UID = "aabbccddeeff00112233445566778899";
 
 describe("video thumbnail descriptors and exact paths", () => {
@@ -38,6 +38,7 @@ describe("video thumbnail descriptors and exact paths", () => {
     expect(isExactVideoThumbnailPath({ ...community, postId: VIDEO }, UPLOAD, "image/png", communityPath)).toBe(false);
     expect(isExactVideoThumbnailPath({ ...community, videoUid: "99887766554433221100ffeeddccbbaa" }, UPLOAD, "image/png", communityPath)).toBe(false);
     expect(isExactVideoThumbnailPath(community, UPLOAD, "image/jpeg", communityPath)).toBe(false);
+    expect(UPLOAD.toUpperCase()).not.toBe(UPLOAD);
     expect(isExactVideoThumbnailPath(community, UPLOAD.toUpperCase(), "image/png", communityPath)).toBe(false);
   });
 

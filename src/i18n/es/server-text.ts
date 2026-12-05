@@ -29,7 +29,6 @@ export const esServerText: Record<string, string> = {
   "We couldn't prepare that post. Please try again.": "No pudimos preparar esa publicación. Inténtalo de nuevo.",
   "We couldn't confirm the video attachment. Refresh the Community feed.": "No pudimos confirmar el video adjunto. Actualiza el feed de la comunidad.",
   "We couldn't attach your video. Please try again.": "No pudimos adjuntar tu video. Inténtalo de nuevo.",
-  "We couldn't post that. Please try again.": "No pudimos publicar eso. Inténtalo de nuevo.",
   "That code didn't work or may have expired. Check the latest email, or request a new code.":
     "Ese código no funcionó o pudo haber vencido. Revisa el correo más reciente o pide otro código.",
   "If an account is waiting for email verification at that address, a new code is on its way.":
