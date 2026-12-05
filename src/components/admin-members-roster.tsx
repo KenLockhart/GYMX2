@@ -2,9 +2,14 @@
 
 import { useState } from "react";
 import { RoleForm } from "@/app/(app)/admin/role-form";
-import type { AdminUser } from "@/lib/types";
+import {
+  getCapabilityChipLabel,
+  getProfessionalCapabilityKey,
+  getProfessionalRoleLabel,
+  type AdminProfessionalUser,
+} from "@/lib/admin-professional";
 
-type MemberRosterUser = AdminUser & { photoUrl: string | null };
+type MemberRosterUser = AdminProfessionalUser & { photoUrl: string | null };
 
 const joinedDateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -60,6 +65,7 @@ function MemberCard({ user }: { user: MemberRosterUser }) {
   const name = user.display_name.trim() || user.email;
   const requestedCoach = user.coach_requested && user.role === "member";
   const formattedJoinedDate = joinedDate(user.created_at);
+  const roleLabel = getProfessionalRoleLabel(user);
 
   return (
     <li className="member-roster-card-slot">
@@ -78,15 +84,29 @@ function MemberCard({ user }: { user: MemberRosterUser }) {
           </div>
 
           <div className="member-roster-meta">
-            <span className="member-roster-role">{user.role}</span>
+            <span className="member-roster-role">{roleLabel}</span>
             <span className="member-roster-joined">
               <span>Joined</span>
               <time dateTime={user.created_at}>{formattedJoinedDate}</time>
             </span>
           </div>
 
+          {user.professionalCapabilityStatus === "available" &&
+            user.professionalCapabilities.length > 0 && (
+              <ul aria-label="Professional classifications" className="flex flex-wrap gap-1.5">
+                {user.professionalCapabilities.map((capability) => (
+                  <li
+                    key={`${capability.capability}:${capability.classification}:${capability.jurisdiction_region ?? ""}`}
+                    className="rounded-full border border-border px-2 py-0.5 text-xs text-muted"
+                  >
+                    {getCapabilityChipLabel(capability)}
+                  </li>
+                ))}
+              </ul>
+            )}
+
           <div className="member-roster-role-controls">
-            <RoleForm user={user} />
+            <RoleForm key={getProfessionalCapabilityKey(user)} user={user} />
           </div>
         </div>
       </article>

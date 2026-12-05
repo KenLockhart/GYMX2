@@ -11,6 +11,12 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { AdminUser } from "@/lib/types";
+import {
+  getProfessionalFilterCounts,
+  matchesAdminRosterFilter,
+  readCompleteProfessionalCapabilities,
+  type AdminProfessionalUser,
+} from "@/lib/admin-professional";
 
 export const metadata: Metadata = { title: "Members and roles" };
 
@@ -19,6 +25,7 @@ const FILTERS = [
   { key: "requests", label: "Coach requests" },
   { key: "member", label: "Members" },
   { key: "coach", label: "Coaches" },
+  { key: "nutritionist", label: "Nutritionists" },
   { key: "moderator", label: "Moderators" },
   { key: "admin", label: "Admins" },
 ] as const;
@@ -43,24 +50,41 @@ export default async function UsersPage({
       Number(b.coach_requested) - Number(a.coach_requested) ||
       b.created_at.localeCompare(a.created_at),
   );
+  const capabilityRead = error
+    ? { status: "unavailable" as const, byUser: new Map() }
+    : await readCompleteProfessionalCapabilities(async (from, to) => {
+        const { data: capabilities, error: capabilityError, count } = await supabase
+          .from("coach_professional_capabilities")
+          .select(
+            "coach_id, capability, classification, status, jurisdiction_country, jurisdiction_region",
+            { count: "exact" },
+          )
+          .order("coach_id")
+          .order("capability")
+          .order("classification")
+          .order("jurisdiction_region")
+          .range(from, to);
+        return { data: capabilities, error: capabilityError, count };
+      });
+  const rosterUsers: AdminProfessionalUser[] = everyone.map((user) => ({
+    ...user,
+    professionalCapabilityStatus: capabilityRead.status,
+    professionalCapabilities: capabilityRead.byUser.get(user.id) ?? [],
+  }));
+  const professionalCounts = getProfessionalFilterCounts(rosterUsers);
   const isRequest = (u: AdminUser) => u.coach_requested && u.role === "member";
-  const counts: Record<Filter, number> = {
+  const counts: Record<Filter, number | null> = {
     all: everyone.length,
     requests: everyone.filter(isRequest).length,
     member: everyone.filter((u) => u.role === "member").length,
-    coach: everyone.filter((u) => u.role === "coach").length,
+    coach: professionalCounts.coach,
+    nutritionist: professionalCounts.nutritionist,
     moderator: everyone.filter((u) => u.role === "moderator").length,
     admin: everyone.filter((u) => u.role === "admin").length,
   };
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const users = everyone
-    .filter((u) =>
-      show === "all"
-        ? true
-        : show === "requests"
-          ? isRequest(u)
-          : u.role === show,
-    )
+  const users = rosterUsers
+    .filter((u) => matchesAdminRosterFilter(u, show))
     .filter((u) =>
       words.every((w) =>
         `${u.display_name} ${u.email}`.toLowerCase().includes(w),
@@ -143,6 +167,12 @@ export default async function UsersPage({
         </p>
       </div>
 
+      {capabilityRead.status === "unavailable" && !error && (
+        <p role="alert" className="text-danger">
+          Professional capability status could not be loaded. Professional filters are unavailable; refresh and try again.
+        </p>
+      )}
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <nav
           aria-label="Filter people"
@@ -159,7 +189,7 @@ export default async function UsersPage({
                   : "border-border text-muted hover:text-foreground"
               }`}
             >
-              {f.label} ({counts[f.key]})
+              {f.label} ({counts[f.key] ?? "unknown"})
             </Link>
           ))}
         </nav>
@@ -188,7 +218,10 @@ export default async function UsersPage({
         </p>
       ) : users.length === 0 ? (
         <p className="rounded-2xl border border-border bg-surface p-6 text-center text-muted">
-          {query
+          {capabilityRead.status === "unavailable" &&
+          (show === "coach" || show === "nutritionist")
+            ? "Professional capability status is unavailable. Refresh to try again."
+            : query
             ? `No one matches “${query}”.`
             : show === "requests"
               ? "No coach requests waiting."

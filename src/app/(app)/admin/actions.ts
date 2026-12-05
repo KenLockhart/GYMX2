@@ -20,10 +20,47 @@ export async function setUserRole(
   if (!parsed.success) return { error: "Choose a valid role." };
 
   const supabase = await createClient();
+  let requestedClassification = parsed.data.professional_classification;
+  if (parsed.data.role === "coach" && requestedClassification !== "keep") {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", parsed.data.user_id)
+      .maybeSingle();
+    if (profileError || !profile) {
+      return {
+        error:
+          "We couldn't check the saved professional classification. Please refresh and try again.",
+      };
+    }
+
+    if (profile.role === "coach") {
+      const capability =
+        requestedClassification === "fitness_trainer"
+          ? "fitness_training"
+          : "nutrition_education";
+      const { data: existingCapabilities, error: capabilityError } = await supabase
+        .from("coach_professional_capabilities")
+        .select("coach_id")
+        .eq("coach_id", parsed.data.user_id)
+        .eq("capability", capability)
+        .eq("classification", requestedClassification)
+        .in("status", ["requested", "approved"])
+        .limit(1);
+      if (capabilityError) {
+        return {
+          error:
+            "We couldn't check the saved professional classification. Please refresh and try again.",
+        };
+      }
+      if (existingCapabilities?.length) requestedClassification = "keep";
+    }
+  }
+
   const { error } = await supabase.rpc("admin_set_user_role_with_classification", {
     target_user_id: parsed.data.user_id,
     new_role: parsed.data.role,
-    requested_classification: parsed.data.professional_classification,
+    requested_classification: requestedClassification,
   });
   if (error) {
     return {

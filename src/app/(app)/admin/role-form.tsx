@@ -1,17 +1,26 @@
 "use client";
 
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
-import type { AdminUser } from "@/lib/types";
+import {
+  getKeepCapabilitiesLabel,
+  getRoleFormSelection,
+  type AdminProfessionalUser,
+} from "@/lib/admin-professional";
 import { setUserRole } from "./actions";
 import { PROFESSIONAL_CLASSIFICATIONS } from "@/lib/credentials";
 
-export function RoleForm({ user }: { user: AdminUser }) {
+export function RoleForm({ user }: { user: AdminProfessionalUser }) {
+  const professionalSelection = getRoleFormSelection(user);
+
   return (
     <ActionForm action={setUserRole} className="space-y-2">
       <input type="hidden" name="user_id" value={user.id} />
       {user.coach_requested && user.role === "member" && (
         <p className="text-xs text-muted">
-          Requested: {PROFESSIONAL_CLASSIFICATIONS.find((item) => item.value === user.requested_professional_classification)?.label ?? "Fitness trainer"}
+          Requested:{" "}
+          {PROFESSIONAL_CLASSIFICATIONS.find(
+            (item) => item.value === user.requested_professional_classification,
+          )?.label ?? "Fitness trainer"}
           {user.requested_professional_region ? ` · ${user.requested_professional_region}, US` : ""}
         </p>
       )}
@@ -29,17 +38,11 @@ export function RoleForm({ user }: { user: AdminUser }) {
         </select>
         <select
           name="professional_classification"
-          defaultValue={
-            user.role === "coach"
-              ? "keep"
-              : user.coach_requested
-                ? user.requested_professional_classification
-                : "fitness_trainer"
-          }
+          defaultValue={professionalSelection}
           aria-label={`Professional classification for ${user.display_name}`}
           className="field-input w-auto py-2 text-sm"
         >
-          <option value="keep">Keep current capabilities</option>
+          <option value="keep">{getKeepCapabilitiesLabel(user)}</option>
           {PROFESSIONAL_CLASSIFICATIONS.map((item) => (
             <option key={item.value} value={item.value}>{item.label}</option>
           ))}
