@@ -39,6 +39,10 @@ export const coachTools: Record<string, string> = {
   Commissions: "Comisiones",
   "None yet. Share your link to get started.":
     "Aún no hay. Comparte tu enlace para empezar.",
+  "Some commissions could not be verified. Pending amounts are held from the ready total until they can be checked.":
+    "No se pudieron verificar algunas comisiones. Los montos pendientes se retienen del total listo hasta que puedan revisarse.",
+  "Not payable: apparel or gear": "No pagable: ropa o equipo",
+  "Held for review; not payable": "Retenida para revisión; no pagable",
   Date: "Fecha",
   What: "Qué",
   Rate: "Tasa",
@@ -57,6 +61,8 @@ export const coachTools: Record<string, string> = {
   "Set up payouts": "Configurar pagos",
   "Cancelled (refunded)": "Cancelada (reembolsada)",
   "Ready to pay": "Lista para pagar",
+  Held: "Retenidas",
+  "Held (not payable)": "Retenidas (no pagables)",
   "Payable {p0}": "Pagadera el {p0}",
   "Back to the item": "Volver al artículo",
   "Edit item": "Editar artículo",

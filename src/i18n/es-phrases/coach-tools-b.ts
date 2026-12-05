@@ -1,11 +1,13 @@
 // More coach-tool phrases: affiliate terms, insights notes, editor steps and options.
 export const coachToolsB: Record<string, string> = {
-  "{percent}% of GYMX2's share of the sale on every Armory purchase by people you refer, for {months} months after they join":
-    "{percent}% de la parte de GYMX2 en cada compra en la Armory de las personas que refieras, durante {months} meses después de que se unan",
-  "{percent}% of the full item price on every Armory purchase by people you refer, for {months} months after they join":
-    "{percent}% del precio completo del artículo en cada compra en la Armory de las personas que refieras, durante {months} meses después de que se unan",
-  "{bonus} for each person you refer, paid once they make their first purchase":
-    "{bonus} por cada persona que refieras, pagado cuando haga su primera compra",
+  "{percent}% of GYMX2's share of the sale on eligible Armory purchases by people you refer, for {months} months after they join":
+    "{percent}% de la parte de GYMX2 en las compras elegibles en la Armory de las personas que refieras, durante {months} meses después de que se unan",
+  "{percent}% of the full item price on eligible Armory purchases by people you refer, for {months} months after they join":
+    "{percent}% del precio completo del artículo en las compras elegibles en la Armory de las personas que refieras, durante {months} meses después de que se unan",
+  "{bonus} for each person you refer, paid once they make their first eligible purchase":
+    "{bonus} por cada persona que refieras, pagado cuando haga su primera compra elegible",
+  "No affiliate commissions are paid on apparel or gear purchases":
+    "No se pagan comisiones de afiliado por compras de ropa ni equipo",
   "Commissions can be paid {days} days after the sale (after the return window), once you have at least {min}":
     "Las comisiones se pueden pagar {days} días después de la venta (después del periodo de devolución), cuando tengas al menos {min}",
   "Your link remembers visitors for {days} days":

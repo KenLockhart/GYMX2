@@ -6,10 +6,10 @@ export const emails: Record<string, string> = {
     "Puedes desactivar estos correos en tu página de Perfil en GYMX2.",
   "Choose which Community emails you get in Profile, Notifications on GYMX2.":
     "Elige qué correos de la Comunidad recibes en Perfil, Notificaciones en GYMX2.",
-  "You earn {percent}% of {base} on purchases by people you refer, for {months} months.":
-    "Ganas el {percent}% de {base} en las compras de las personas que refieras, durante {months} meses.",
-  "Plus {bonus} when someone you refer makes their first purchase.":
-    "Además, {bonus} cuando alguien que refieras haga su primera compra.",
+  "You earn {percent}% of {base} on eligible Armory purchases by people you refer, for {months} months. Apparel and gear purchases are excluded.":
+    "Ganas el {percent}% de {base} en las compras elegibles de Armory de las personas que refieras, durante {months} meses. Se excluyen las compras de ropa y equipo.",
+  "Plus {bonus} when someone you refer makes their first eligible purchase.":
+    "Además, {bonus} cuando alguien que refieras haga su primera compra elegible.",
   "Commissions can be paid {days} days after each sale.":
     "Las comisiones se pueden pagar {days} días después de cada venta.",
   "{name} checked in": "{name} hizo su check-in",

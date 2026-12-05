@@ -131,11 +131,13 @@ describe("earningsSummary", () => {
             amount_cents: 100,
             status: "pending",
             available_at: "2026-12-01T00:00:00Z",
+            eligibility: "eligible",
           },
           {
             amount_cents: 200,
             status: "pending",
             available_at: "2027-01-01T00:00:00Z",
+            eligibility: "eligible",
           },
           {
             amount_cents: 300,
@@ -153,8 +155,48 @@ describe("earningsSummary", () => {
     ).toEqual({
       waitingCents: 200,
       availableCents: 100,
+      heldCents: 0,
       paidCents: 300,
       voidCents: 400,
+    });
+  });
+
+  it("keeps excluded and unknown pending amounts out of payable totals", () => {
+    expect(
+      earningsSummary(
+        [
+          {
+            amount_cents: 100,
+            status: "pending",
+            available_at: "2026-12-01T00:00:00Z",
+            eligibility: "excluded_gear",
+          },
+          {
+            amount_cents: 200,
+            status: "pending",
+            available_at: "2026-12-01T00:00:00Z",
+            eligibility: "excluded_apparel",
+          },
+          {
+            amount_cents: 300,
+            status: "pending",
+            available_at: "2026-12-01T00:00:00Z",
+          },
+          {
+            amount_cents: 400,
+            status: "paid",
+            available_at: "2026-11-01T00:00:00Z",
+            eligibility: "excluded_gear",
+          },
+        ],
+        now,
+      ),
+    ).toEqual({
+      waitingCents: 0,
+      availableCents: 0,
+      heldCents: 600,
+      paidCents: 400,
+      voidCents: 0,
     });
   });
 });
