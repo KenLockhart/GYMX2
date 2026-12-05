@@ -44,6 +44,9 @@ describe("describeNotification", () => {
         count: 1,
       }),
     ).not.toContain("Coach Lee");
+    expect(
+      describeNotification({ type: "nutrition_review", actorName: "Admin", count: 1 }),
+    ).toBe("GYMX2 updated your nutrition education application");
   });
 });
 

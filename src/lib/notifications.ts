@@ -9,7 +9,8 @@ export type NotificationType =
   | "progress_reply"
   | "removed"
   | "message"
-  | "mention";
+  | "mention"
+  | "nutrition_review";
 
 export type NotificationDTO = {
   id: string;
@@ -31,6 +32,15 @@ export const NOTIFICATION_SETTINGS: {
   defaultPush: boolean;
   defaultEmail: boolean;
 }[] = [
+  {
+    type: "nutrition_review",
+    label: "Nutrition education application updates",
+    hint: "Administrative updates only; no push or email preferences are changed.",
+    inApp: true,
+    push: false,
+    defaultPush: false,
+    defaultEmail: false,
+  },
   {
     type: "comment",
     label: "Comments on your posts",
@@ -122,6 +132,8 @@ export function describeNotification(
       return `${who} mentioned you`;
     case "message":
       return `${who} sent you a message`;
+    case "nutrition_review":
+      return "GYMX2 updated your nutrition education application";
   }
 }
 

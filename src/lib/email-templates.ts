@@ -836,6 +836,24 @@ export function affiliateDecisionEmail(input: {
   );
 }
 
+export function nutritionEducationApprovalEmail(input: {
+  locale?: Locale;
+  siteUrl: string;
+  name: string;
+}): Email {
+  const tr = trFor(input.locale);
+  return build(input.locale, "nutrition.education.approved", { name: input.name }, {
+    subject: tr("Your nutrition education application was approved"),
+    heading: tr("Your education application was approved"),
+    blocks: [
+      { kind: "p", text: tr("Hi {name}, GYMX2 approved your application for general nutrition education.", { name: input.name }) },
+      { kind: "p", text: tr("This approval does not authorize individualized nutrition care, clinical services, member meal assignments, or access to member health records.") },
+    ],
+    button: { label: tr("Open your Nutritionist workspace"), url: `${input.siteUrl}/dashboard` },
+    footer: tr("You're getting this because you submitted a nutrition education application on GYMX2."),
+  });
+}
+
 export function affiliatePayoutEmail(input: {
   locale?: Locale;
   siteUrl: string;

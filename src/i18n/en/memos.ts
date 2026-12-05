@@ -49,4 +49,5 @@ export const notificationsPage = {
   removed: "A post of yours was removed for breaking the community guidelines",
   mention: (who: string) => `${who} mentioned you`,
   message: (who: string) => `${who} sent you a message`,
+  nutrition_review: (_who: string) => "GYMX2 updated your nutrition education application",
 };

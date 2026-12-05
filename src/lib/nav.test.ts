@@ -29,6 +29,24 @@ describe("primaryNav", () => {
     expect(primaryNav("member").some((i) => i.href === "/coaches")).toBe(true);
     expect(primaryNav("coach").some((i) => i.href === "/members")).toBe(true);
   });
+
+  it("uses the nutrition workspace links only for the explicitly classified nutrition-only coach", () => {
+    expect(primaryNav("coach", { trainerProfile: false, nutritionistOnly: true }).map(({ href, label }) => [href, label])).toEqual([
+      ["/dashboard", "Dashboard"],
+      ["/programs", "My programs"],
+      ["/nutrition-studio", "Food library"],
+      ["/community", "Community"],
+      ["/armory/payouts", "Earnings"],
+    ]);
+    expect(primaryNav("coach").map((entry) => entry.href)).toContain("/members");
+    expect(primaryNav("coach", { trainerProfile: true, nutritionistOnly: false }).map((entry) => entry.href)).toContain("/members");
+    expect(primaryNav("member", { trainerProfile: true, nutritionistOnly: true }).map((entry) => entry.href)).toEqual(
+      primaryNav("member").map((entry) => entry.href),
+    );
+    expect(primaryNav("admin", { trainerProfile: true, nutritionistOnly: true }).map((entry) => entry.href)).toEqual(
+      primaryNav("admin").map((entry) => entry.href),
+    );
+  });
 });
 
 describe("menus", () => {
@@ -59,7 +77,7 @@ describe("menus", () => {
   it("shows nutrition authoring only to an approved nutrition coach", () => {
     for (const role of roles) {
       expect(allDestinations(role).some((entry) => entry.href === "/nutrition-studio"), role).toBe(false);
-      const destinations = allDestinations(role, false, true, true);
+      const destinations = allDestinations(role, { trainerProfile: true, nutritionAuthor: true });
       expect(destinations.some((entry) => entry.href === "/nutrition-studio"), role).toBe(role === "coach");
       expect(destinations.some((entry) => entry.href === "/nutrition-templates"), role).toBe(role === "coach");
       expect(destinations.some((entry) => entry.href === "/admin/nutrition-templates"), role).toBe(role === "admin");
@@ -80,7 +98,7 @@ describe("menus", () => {
     }
     expect(allDestinations("member").find((entry) => entry.href === "/nutrition-journal")?.label)
       .toBe("Food and water journal");
-    expect(allDestinations("coach", false, true, true).some((entry) => entry.href === "/nutrition-journal")).toBe(false);
+    expect(allDestinations("coach", { trainerProfile: true, nutritionAuthor: true }).some((entry) => entry.href === "/nutrition-journal")).toBe(false);
   });
   it("keeps private plan and grocery access discoverable for every role", () => {
     for (const role of roles) {
@@ -89,20 +107,20 @@ describe("menus", () => {
   });
   it("adds Nutrition profile only for a coach with an application", () => {
     for (const role of roles) {
-      const hasNutrition = allDestinations(role, true).some(
+      const hasNutrition = allDestinations(role, { nutritionProfile: true }).some(
         (entry) => entry.href === "/nutrition",
       );
       expect(hasNutrition, role).toBe(role === "coach");
     }
     expect(
-      allDestinations("coach", false).some((entry) => entry.href === "/nutrition"),
+      allDestinations("coach").some((entry) => entry.href === "/nutrition"),
     ).toBe(false);
     expect(
-      allDestinations("coach", true).filter((entry) => entry.href === "/nutrition"),
+      allDestinations("coach", { nutritionProfile: true }).filter((entry) => entry.href === "/nutrition"),
     ).toHaveLength(1);
   });
   it("keeps nutrition-only coaches out of trainer and consultation destinations", () => {
-    const destinations = allDestinations("coach", true, false).map((item) => item.href);
+    const destinations = allDestinations("coach", { nutritionProfile: true, trainerProfile: false, nutritionistOnly: true }).map((item) => item.href);
     expect(destinations).toContain("/nutrition");
     expect(destinations).not.toContain("/members");
     expect(destinations).not.toContain("/tasks");
@@ -112,14 +130,54 @@ describe("menus", () => {
     expect(destinations).not.toContain("/insights");
     expect(destinations).not.toContain("/track");
     expect(destinations).toContain("/progress");
-    expect(allDestinations("coach", true, false).some((item) => item.href === "/programs")).toBe(true);
+    expect(allDestinations("coach", { nutritionProfile: true, trainerProfile: false, nutritionistOnly: true }).some((item) => item.href === "/programs")).toBe(true);
+  });
+  it("keeps existing library, Armory, community and account destinations reachable for Nutritionists", () => {
+    const options = { nutritionProfile: true, trainerProfile: false, nutritionistOnly: true };
+    const nutritionMenu = menuGroups("coach", options)
+      .flatMap((group) => group.items.map((entry) => entry.href));
+    expect(nutritionMenu).toEqual(expect.arrayContaining([
+      "/library",
+      "/armory",
+      "/profile/coach",
+      "/groups",
+      "/moderation",
+      "/memos",
+      "/progress",
+      "/profile",
+      "/notifications",
+      "/nutrition-meal-plans",
+      "/affiliate",
+      "/membership",
+      "/armory/purchases",
+      "/profile#notifications",
+    ]));
+    expect(menuGroups("coach", { nutritionProfile: true, trainerProfile: false }).flatMap((group) => group.items.map((entry) => entry.href)))
+      .toContain("/nutrition");
+    for (const role of ["member", "moderator", "admin"] as const) {
+      expect(allDestinations(role, { nutritionProfile: true, trainerProfile: false, nutritionAuthor: true, nutritionistOnly: true }).map((entry) => entry.href))
+        .toEqual(allDestinations(role).map((entry) => entry.href));
+    }
+    expect(allDestinations("coach", { nutritionProfile: true, trainerProfile: true, nutritionAuthor: true, nutritionistOnly: true })).not.toContainEqual(
+      expect.objectContaining({ href: "/nutrition-journal" }),
+    );
+    const all = allDestinations("coach", options).map((entry) => entry.href);
+    expect(all).toContain("/library");
+    expect(all).toContain("/armory");
+    expect(all).toContain("/groups");
+    expect(all).toContain("/memos");
+    expect(all).toContain("/progress");
+    expect(all).toContain("/notifications");
+    expect(all).toContain("/nutrition-meal-plans");
+    expect(allDestinations("coach", { ...options, nutritionAuthor: true }).map((entry) => entry.href))
+      .toContain("/nutrition-templates");
   });
   it("keeps Track for members but removes it from trainer and nutrition coach menus", () => {
     const has = (role: Role, href: string) =>
       allDestinations(role).some((i) => i.href === href);
     expect(has("coach", "/track")).toBe(false);
-    expect(allDestinations("coach", false, true).some((item) => item.href === "/track")).toBe(false);
-    expect(allDestinations("coach", true, false).some((item) => item.href === "/track")).toBe(false);
+    expect(allDestinations("coach", { trainerProfile: true }).some((item) => item.href === "/track")).toBe(false);
+    expect(allDestinations("coach", { nutritionProfile: true, trainerProfile: false, nutritionistOnly: true }).some((item) => item.href === "/track")).toBe(false);
     expect(has("coach", "/progress")).toBe(true);
     expect(has("member", "/track")).toBe(true);
     expect(has("member", "/progress")).toBe(true);
@@ -130,6 +188,27 @@ describe("menus", () => {
       ...ADMIN_NAV.groups.flatMap((g) => g.items),
     ].map((i) => i.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
+  });
+
+  it("keeps baseline Coach and dual-role navigation and gates member tools on active trainer eligibility", () => {
+    const activeCoach = allDestinations("coach", { trainerProfile: true, nutritionProfile: true, nutritionAuthor: true });
+    expect(primaryNav("coach", { trainerProfile: true }).map((item) => item.href)).toEqual([
+      "/dashboard", "/tasks", "/calendar", "/library", "/members", "/armory", "/community", "/programs",
+    ]);
+    expect(activeCoach.map((item) => item.href)).toContain("/library/daily-content");
+    expect(primaryNav("coach", { trainerProfile: false }).map((item) => item.href)).toEqual([
+      "/dashboard", "/library", "/armory", "/community", "/programs",
+    ]);
+    const inactiveDual = allDestinations("coach", {
+      trainerProfile: false,
+      nutritionProfile: true,
+      nutritionistOnly: false,
+    }).map((item) => item.href);
+    expect(inactiveDual).toContain("/nutrition");
+    expect(inactiveDual).toContain("/library");
+    expect(inactiveDual).toContain("/armory");
+    expect(inactiveDual).not.toContain("/members");
+    expect(inactiveDual).not.toContain("/library/daily-content");
   });
 });
 
@@ -144,9 +223,16 @@ describe("isActive", () => {
 });
 
 describe("initials", () => {
-  it("takes first and last initials and drops a Coach prefix", () => {
+  it("uses the first two word initials, drops Coach prefixes and role suffixes", () => {
     expect(initials("James Hart")).toBe("JH");
     expect(initials("Coach Jasmine")).toBe("J");
+    expect(initials("Nutritionist (Test)")).toBe("NT");
+    expect(initials("Nutritionist(Test)")).toBe("N");
+    expect(initials("Jasmine - Ai Coach")).toBe("J");
+    expect(initials("Jasmine — AI    Coach")).toBe("J");
+    expect(initials("Jasmine . — (Ai Coach)")).toBe("J");
+    expect(initials("Jasmine - (AI Coach)")).toBe("J");
+    expect(initials("Élodie García")).toBe("ÉG");
     expect(initials("  ")).toBe("?");
   });
 });

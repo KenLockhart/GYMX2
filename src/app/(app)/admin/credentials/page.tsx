@@ -15,6 +15,7 @@ import {
 } from "@/lib/credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { loadCompletePages } from "@/lib/complete-pages";
 
 export const metadata: Metadata = { title: "Credential verification" };
 
@@ -58,19 +59,39 @@ export default async function CredentialQueuePage() {
   ]);
   const pending = (pendingData ?? []) as unknown as Row[];
   const recent = (recentData ?? []) as unknown as Row[];
-  const { data: applicationData } = await supabase
-    .from("coach_professional_capabilities")
-    .select("id, coach_id, classification, jurisdiction_region, coach:profiles!coach_id(display_name)")
-    .eq("capability", "nutrition_education")
-    .eq("status", "requested")
-    .order("created_at");
-  const applications = (applicationData ?? []) as unknown as {
+  type ApplicationRow = {
     id: string;
     coach_id: string;
     classification: string;
     jurisdiction_region: string;
+    status: "requested" | "needs_info" | "approved" | "rejected" | "revoked";
+    review_note: string;
+    created_at: string;
     coach: { display_name: string } | null;
-  }[];
+  };
+  const applicationRead = await loadCompletePages<ApplicationRow>(async (from, to) => {
+    const result = await supabase
+      .from("coach_professional_capabilities")
+      .select("id, coach_id, classification, jurisdiction_region, status, review_note, created_at, coach:profiles!coach_id(display_name)", { count: "exact" })
+      .eq("capability", "nutrition_education")
+      .in("source", ["nutrition_application", "admin_role"])
+      .in("status", ["requested", "needs_info"])
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+    return {
+      data: result.data as unknown as ApplicationRow[] | null,
+      count: result.count,
+      error: result.error,
+    };
+  }, (application) => application.id);
+  const applicationRows = applicationRead.rows;
+  const latestApplications = new Map<string, (typeof applicationRows)[number]>();
+  for (const application of applicationRows) {
+    const reviewKey = `${application.coach_id}:${application.classification}:${application.jurisdiction_region}`;
+    if (!latestApplications.has(reviewKey)) latestApplications.set(reviewKey, application);
+  }
+  const applications = applicationRead.error ? [] : [...latestApplications.values()];
   const applicationCoachIds = [...new Set(applications.map((app) => app.coach_id))];
   const { data: candidateData } = applicationCoachIds.length
     ? await supabase
@@ -219,7 +240,11 @@ export default async function CredentialQueuePage() {
             Approving a credential alone does not authorize nutrition services. This separate review grants general education publication only, and requires the exact current qualification and state. Individualized coaching and clinical services remain unavailable.
           </p>
         </div>
-        {applications.length === 0 ? (
+        {applicationRead.error ? (
+          <p role="alert" className="rounded-lg border border-danger bg-surface p-4 text-danger">
+            Unable to load the complete nutrition education review queue. Refresh before reviewing applications.
+          </p>
+        ) : applications.length === 0 ? (
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">No nutrition applications waiting.</p>
         ) : (
           <ul className="space-y-4">
@@ -243,7 +268,8 @@ export default async function CredentialQueuePage() {
                 <li key={application.id} className="space-y-3 rounded-2xl border border-border bg-surface p-5">
                   <div>
                     <h3 className="text-lg font-semibold">{application.coach?.display_name ?? "Professional"}</h3>
-                    <p className="text-sm text-muted">{qualification} · {application.jurisdiction_region}, US · general education requested</p>
+                    <p className="text-sm text-muted">{qualification} · {application.jurisdiction_region}, US · general education requested · {application.status === "needs_info" ? "more information requested" : "waiting for review"}</p>
+                    {application.review_note && <p className="mt-2 whitespace-pre-line text-sm">Review note: {application.review_note}</p>}
                   </div>
                   <NutritionCapabilityDecision capabilityId={application.id} credentials={matchingCredentials} />
                 </li>

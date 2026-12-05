@@ -405,6 +405,8 @@ export async function setProgramPublished(
     target_program_id: id.data,
     target_published: published,
   });
+  if (error?.code === "42501")
+    return { error: "Current nutrition education approval is required to publish from a Nutritionist-only workspace." };
   if (error) return { error: "Add verified paid lessons before publishing this program." };
   revalidatePath(`/programs/${id.data}`);
   revalidatePath("/programs");

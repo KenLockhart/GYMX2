@@ -128,6 +128,10 @@ export const options = {
     spirit: "Purpose, motivation and inner growth",
   } as Record<string, string>,
   notificationTypes: {
+    nutrition_review: {
+      label: "Nutrition education application updates",
+      hint: "Administrative updates only.",
+    },
     comment: { label: "Comments on your posts", hint: "" },
     reply: { label: "Replies to your comments", hint: "" },
     progress_reply: { label: "Comments on your progress posts", hint: "" },
