@@ -14,10 +14,21 @@ import {
   newSaleEmail,
   orderShippedEmail,
   sessionEmail,
+  nutritionEducationApprovalEmail,
   trackingUrl,
 } from "./email-templates";
 
 const siteUrl = "https://gymx2.com";
+
+describe("nutritionEducationApprovalEmail", () => {
+  it("confirms general education approval without suggesting clinical authority", () => {
+    const email = nutritionEducationApprovalEmail({ siteUrl, name: "Jasmine" });
+    expect(email.key).toBe("nutrition.education.approved");
+    expect(email.text).toContain("general nutrition education");
+    expect(email.text).toContain("does not authorize individualized nutrition care");
+    expect(email.text).toContain(`${siteUrl}/dashboard`);
+  });
+});
 
 describe("escapeHtml", () => {
   it("escapes markup", () => {

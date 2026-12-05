@@ -15,6 +15,8 @@ import { weekStart } from "@/lib/checkins";
 import { todayKey } from "@/lib/reminders";
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/i18n/t";
+import { NutritionistWorkspaceDashboard } from "@/components/nutritionist-workspace-dashboard";
+import { loadNutritionistWorkspaceDashboard } from "@/lib/nutritionist-workspace-server";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).dashboard.title };
@@ -28,6 +30,16 @@ export default async function DashboardPage() {
   if (profile.role === "member" && !profile.onboarded_at) redirect("/welcome");
   if (profile.role === "coach") {
     if (!(await hasTrainerCapability(profile.id))) {
+      const workspace = await loadNutritionistWorkspaceDashboard(profile.id);
+      if (workspace) {
+        return (
+          <NutritionistWorkspaceDashboard
+            profile={profile}
+            data={workspace}
+            locale={await getLocale()}
+          />
+        );
+      }
       return (
         <div className="mx-auto max-w-3xl space-y-6">
           <header className="space-y-2">

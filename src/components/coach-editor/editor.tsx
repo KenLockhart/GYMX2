@@ -80,6 +80,8 @@ export function CoachProfileEditor({
   reviewNote,
   published,
   initialCredentials,
+  hideCredentialStep = false,
+  title = "Your coach profile",
 }: {
   coachId: string;
   coachName: string;
@@ -89,11 +91,16 @@ export function CoachProfileEditor({
   reviewNote: string;
   published: boolean;
   initialCredentials: OwnCredential[];
+  hideCredentialStep?: boolean;
+  title?: string;
 }) {
   const tr = useTr();
   const [credentials, setCredentials] = useState(initialCredentials);
   const [draft, setDraft] = useState(initial);
   const [step, setStep] = useState<StepKey>("basics");
+  const visibleSteps = hideCredentialStep
+    ? STEPS.filter((item) => item.key !== "credentials")
+    : STEPS;
   const [status, setStatus] = useState<Status>(initialStatus);
   const [photoUrl, setPhotoUrl] = useState(initialPhotoUrl);
   const [save, setSave] = useState<{
@@ -143,7 +150,7 @@ export function CoachProfileEditor({
 
   const completion = profileCompletion(draft, Boolean(photoUrl));
   const warnings = profileWarnings(draft, credentials);
-  const index = STEPS.findIndex((s) => s.key === step);
+  const index = visibleSteps.findIndex((s) => s.key === step);
   const stepDone = (key: StepKey) => {
     const checks = PROFILE_CHECKS.filter((c) => c.step === key);
     return (
@@ -160,7 +167,7 @@ export function CoachProfileEditor({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-5xl">
-            <T>Your coach profile</T>
+            <T>{title}</T>
           </h1>
           <p className="mt-2 max-w-xl text-muted">
             <T>
@@ -218,7 +225,7 @@ export function CoachProfileEditor({
             </T>
           </span>
           <span className="text-muted">
-            <T vars={{ n: index + 1, total: STEPS.length }}>
+            <T vars={{ n: index + 1, total: visibleSteps.length }}>
               {"Step {n} of {total}"}
             </T>
           </span>
@@ -252,7 +259,7 @@ export function CoachProfileEditor({
             onChange={(event) => go(event.target.value as StepKey)}
             className="field-input md:hidden"
           >
-            {STEPS.map((s, i) => (
+            {visibleSteps.map((s, i) => (
               <option key={s.key} value={s.key}>
                 {i + 1}. <T>{s.label}</T>
                 {stepDone(s.key) ? " ✓" : ""}
@@ -260,7 +267,7 @@ export function CoachProfileEditor({
             ))}
           </select>
           <ol className="hidden space-y-1 md:block">
-            {STEPS.map((s, i) => (
+            {visibleSteps.map((s, i) => (
               <li key={s.key}>
                 <button
                   type="button"
@@ -283,11 +290,11 @@ export function CoachProfileEditor({
         </nav>
 
         <section
-          aria-label={STEPS[index].label}
+          aria-label={visibleSteps[index].label}
           className="min-w-0 space-y-6 rounded-2xl border border-border bg-surface p-5 sm:p-6"
         >
           <h2 className="text-3xl">
-            <T>{STEPS[index].label}</T>
+            <T>{visibleSteps[index].label}</T>
           </h2>
 
           {step === "basics" && (
@@ -1032,19 +1039,19 @@ export function CoachProfileEditor({
           <div className="flex justify-between gap-3 border-t border-border pt-5">
             <button
               type="button"
-              onClick={() => go(STEPS[Math.max(0, index - 1)].key)}
+              onClick={() => go(visibleSteps[Math.max(0, index - 1)].key)}
               disabled={index === 0}
               className="btn-secondary"
             >
               <T>Back</T>
             </button>
-            {index < STEPS.length - 1 && (
+            {index < visibleSteps.length - 1 && (
               <button
                 type="button"
-                onClick={() => go(STEPS[index + 1].key)}
+                onClick={() => go(visibleSteps[index + 1].key)}
                 className="btn-primary"
               >
-                <T vars={{ step: tr(STEPS[index + 1].label) }}>
+                <T vars={{ step: tr(visibleSteps[index + 1].label) }}>
                   {"Next: {step}"}
                 </T>
               </button>

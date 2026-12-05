@@ -8,7 +8,7 @@ import type { NutritionFoodRecord } from "@/components/nutrition-studio/food-ent
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/i18n/t";
 import { deletePrivateNutritionRecipe, refreshPrivateNutritionRecipeFacts, savePrivateNutritionRecipe } from "../../recipe-actions";
-import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
+import { canManagePrivateNutritionDrafts } from "@/lib/nutrition-authoring-server";
 
 export const metadata: Metadata = { title: "Edit private recipe" };
 export const dynamic = "force-dynamic";
@@ -42,7 +42,7 @@ export default async function EditPrivateNutritionRecipePage({
   params: Promise<{ id: string }>;
 }) {
   const { profile } = await requireAccount();
-  const canAuthor = await canAuthorPrivateNutritionContent(profile.role);
+  const canDraft = await canManagePrivateNutritionDrafts(profile.role);
   const { id } = await params;
   const supabase = await createClient();
   const [{ data: row }, foodResult] = await Promise.all([
@@ -51,7 +51,7 @@ export default async function EditPrivateNutritionRecipePage({
       .eq("id", id)
       .eq("owner_id", profile.id)
       .maybeSingle(),
-    canAuthor ? supabase.from("nutrition_foods")
+    canDraft ? supabase.from("nutrition_foods")
       .select("id,name,brand,basis_kind,basis_amount,basis_unit,serving_label,serving_mass_g,serving_volume_ml,nutrients,allergen_statement,dietary_tags,is_favorite")
       .eq("owner_id", profile.id)
       .order("name")
@@ -70,14 +70,14 @@ export default async function EditPrivateNutritionRecipePage({
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/nutrition-studio" className="text-link text-sm"><T>Back to my food and recipes</T></Link>
+        <Link href="/nutrition-studio?tab=recipes" className="text-link text-sm"><T>Back to my recipes</T></Link>
         <Link href={`/nutrition-studio/recipes/${id}/print`} className="text-link text-sm"><T>Printable view</T></Link>
       </div>
       <header className="space-y-2">
         <p className="text-xs font-bold uppercase tracking-widest text-accent">GYMX2 · Recipe Studio</p>
-        <h1 className="text-3xl sm:text-4xl">{canAuthor ? <T>Edit private recipe</T> : <T>View private recipe</T>}</h1>
+        <h1 className="text-3xl sm:text-4xl">{canDraft ? <T>Edit private recipe draft</T> : <T>View private recipe</T>}</h1>
       </header>
-      {canAuthor ? <>
+      {canDraft ? <>
         <section className="rounded-2xl border border-border bg-surface p-5">
           <RecipeForm key={recipe.updated_at} action={savePrivateNutritionRecipe} foods={foods} initial={recipe} />
         </section>
@@ -97,7 +97,7 @@ export default async function EditPrivateNutritionRecipePage({
         </ActionForm>
         </section>
       </> : <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
-        <p role="status" className="text-sm text-muted"><T>This saved recipe is read-only. Editing or refreshing recipes requires approved, current nutrition authoring access.</T></p>
+        <p role="status" className="text-sm text-muted"><T>This saved recipe is read-only. Private draft editing is unavailable while your nutrition authorization is revoked or unavailable.</T></p>
         <h2 className="text-2xl font-semibold">{recipe.title}</h2>
         {recipe.description && <p className="text-muted">{recipe.description}</p>}
         <p className="text-sm">{recipe.servings} <T>servings</T>{recipe.prep_minutes !== null ? ` · ${recipe.prep_minutes} min prep` : ""}{recipe.cook_minutes !== null ? ` · ${recipe.cook_minutes} min cook` : ""}</p>

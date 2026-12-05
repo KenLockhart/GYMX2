@@ -2,7 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { reviewNutritionEducationCapability } from "@/app/(app)/admin/credentials/actions";
+import {
+  requestNutritionEducationInfo,
+  reviewNutritionEducationCapability,
+} from "@/app/(app)/admin/credentials/actions";
 
 export type NutritionCredentialCandidate = {
   id: string;
@@ -34,6 +37,15 @@ export function NutritionCapabilityDecision({
         approve,
         note,
       });
+      if (result.error) return setError(result.error);
+      router.refresh();
+    });
+  }
+
+  function requestInfo() {
+    setError(null);
+    start(async () => {
+      const result = await requestNutritionEducationInfo({ capabilityId, note });
       if (result.error) return setError(result.error);
       router.refresh();
     });
@@ -82,6 +94,14 @@ export function NutritionCapabilityDecision({
           className="btn-secondary px-4 py-2 text-sm"
         >
           Decline application
+        </button>
+        <button
+          type="button"
+          disabled={pending || !note.trim()}
+          onClick={requestInfo}
+          className="btn-secondary px-4 py-2 text-sm"
+        >
+          Request more information
         </button>
       </div>
       {credentials.length === 0 && (

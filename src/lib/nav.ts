@@ -42,6 +42,12 @@ export type IconName =
 
 export type NavItem = { href: string; label: string; icon: IconName };
 export type NavGroup = { title: string; items: NavItem[] };
+export type NavOptions = {
+  nutritionProfile?: boolean;
+  trainerProfile?: boolean;
+  nutritionAuthor?: boolean;
+  nutritionistOnly?: boolean;
+};
 
 const item = (href: string, label: string, icon: IconName): NavItem => ({
   href,
@@ -50,7 +56,12 @@ const item = (href: string, label: string, icon: IconName): NavItem => ({
 });
 
 // The top bar: the handful of places each role visits most.
-export function primaryNav(role: Role, trainerProfile = true): NavItem[] {
+export function primaryNav(
+  role: Role,
+  options: Pick<NavOptions, "trainerProfile" | "nutritionistOnly"> = {},
+): NavItem[] {
+  const trainerProfile = options.trainerProfile ?? true;
+  const nutritionistOnly = options.nutritionistOnly ?? false;
   const start = [
     item("/dashboard", "Dashboard", "dashboard"),
     item("/tasks", "Tasks", "tasks"),
@@ -61,6 +72,14 @@ export function primaryNav(role: Role, trainerProfile = true): NavItem[] {
     item("/community", "Community", "community"),
     item("/programs", "Programs", "programs"),
   ];
+  if (role === "coach" && nutritionistOnly)
+    return [
+      start[0],
+      item("/programs", "My programs", "programs"),
+      item("/nutrition-studio", "Food library", "library"),
+      end[0],
+      item("/armory/payouts", "Earnings", "sales"),
+    ];
   if (role === "coach" && !trainerProfile)
     return [
       start[0],
@@ -88,10 +107,54 @@ export function primaryNav(role: Role, trainerProfile = true): NavItem[] {
 // Everything else, grouped in the profile menu.
 export function menuGroups(
   role: Role,
-  nutritionProfile = false,
-  trainerProfile = true,
-  nutritionAuthor = false,
+  options: NavOptions = {},
 ): NavGroup[] {
+  const nutritionProfile = options.nutritionProfile ?? false;
+  const trainerProfile = options.trainerProfile ?? true;
+  const nutritionAuthor = options.nutritionAuthor ?? false;
+  const nutritionistOnly = options.nutritionistOnly ?? false;
+  if (role === "coach" && nutritionistOnly)
+    return [
+      ...(nutritionAuthor ? [{
+        title: "Nutrition tools",
+        items: [item("/nutrition-templates", "Template workspace", "programs")],
+      }] : []),
+      {
+        title: "Content",
+        items: [
+          item("/library", "Library", "library"),
+          item("/armory", "Armory", "armory"),
+        ],
+      },
+      {
+        title: "Professional",
+        items: [
+          item("/profile/coach", "My profile", "coachProfile"),
+          ...(nutritionProfile ? [item("/nutrition", "Nutrition profile", "coachProfile")] : []),
+          item("/groups", "My community", "groups"),
+          item("/moderation", "Reports", "reports"),
+        ],
+      },
+      {
+        title: "More",
+        items: [
+          item("/memos", "Memos", "memos"),
+          item("/progress", "Progress", "progress"),
+        ],
+      },
+      {
+        title: "Account",
+        items: [
+          item("/profile", "Profile and settings", "profile"),
+          item("/notifications", "Notifications", "notifications"),
+          item("/nutrition-meal-plans", "Meal plans and groceries", "library"),
+          item("/affiliate", "Affiliate program", "affiliate"),
+          item("/membership", "Platform membership", "memberships"),
+          item("/armory/purchases", "My purchases", "purchases"),
+          item("/profile#notifications", "Settings and notifications", "profile"),
+        ],
+      },
+    ];
   const showNutritionAuthoring = role === "coach" && nutritionAuthor;
   const account: NavGroup = {
     title: "Account",
@@ -249,19 +312,17 @@ export function isActive(pathname: string, href: string) {
 // Every destination for a role, for search.
 export function allDestinations(
   role: Role,
-  nutritionProfile = false,
-  trainerProfile = true,
-  nutritionAuthor = false,
+  options: NavOptions = {},
 ): NavItem[] {
   const seen = new Set<string>();
   const list = [
-    ...primaryNav(role, trainerProfile),
+    ...primaryNav(role, options),
     item(
       messagesHref(role),
       role === "admin" ? "Review conversations" : "Messages",
       "messages",
     ),
-    ...menuGroups(role, nutritionProfile, trainerProfile, nutritionAuthor).flatMap((g) => g.items),
+    ...menuGroups(role, options).flatMap((g) => g.items),
     ...(role === "admin"
       ? [ADMIN_NAV.overview, ...ADMIN_NAV.groups.flatMap((g) => g.items)]
       : []),
@@ -272,15 +333,15 @@ export function allDestinations(
 }
 
 export function initials(name: string) {
-  const words = name
+  const withoutRoleSuffix = name.replace(
+    /\s*[-–—]\s*\(?\s*ai\s+coach\s*\)?\s*$/i,
+    "",
+  );
+  const words = withoutRoleSuffix
     .replace(/^Coach\s+/i, "")
     .trim()
     .split(/\s+/)
+    .map((word) => word.match(/\p{L}/u)?.[0] ?? "")
     .filter(Boolean);
-  return (
-    (
-      (words[0]?.[0] ?? "") +
-      (words.length > 1 ? words[words.length - 1][0] : "")
-    ).toUpperCase() || "?"
-  );
+  return ((words[0] ?? "") + (words[1] ?? "")).toLocaleUpperCase() || "?";
 }
