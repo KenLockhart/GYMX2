@@ -79,6 +79,16 @@ async function insertOnce(row: Record<string, unknown>) {
 export async function recordAffiliateCommissions(purchaseId: string) {
   try {
     const db = createAdminClient();
+    const { data: eligibility, error: eligibilityError } = await db.rpc(
+      "affiliate_purchase_eligibility",
+      { target_purchase_id: purchaseId },
+    );
+    if (eligibilityError) {
+      console.error("Affiliate purchase eligibility unavailable", eligibilityError);
+      return;
+    }
+    if (eligibility !== "eligible") return;
+
     const { data: purchase } = await db
       .from("purchases")
       .select(

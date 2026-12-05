@@ -8,6 +8,11 @@ import {
 } from "@/components/form-parts";
 import { loadProgramSettings } from "@/lib/affiliate-server";
 import {
+  loadAffiliateCommissionEligibility,
+  loadCompleteAffiliateCommissionRows,
+  type AffiliateCommissionEligibility,
+} from "@/lib/affiliate-eligibility";
+import {
   AFFILIATE_STATUS_LABELS,
   BASE_LABELS,
   earningsSummary,
@@ -29,6 +34,12 @@ import {
 } from "./actions";
 
 export const metadata: Metadata = { title: "Affiliates" };
+
+type AffiliateCommission = CommissionRow & {
+  id: string;
+  affiliate_id: string;
+  kind: string;
+};
 
 type Affiliate = {
   user_id: string;
@@ -92,7 +103,7 @@ export default async function AdminAffiliatesPage() {
     { data: users },
     { data: clicks },
     { data: referrals },
-    { data: commissionData },
+    commissionHistory,
   ] = await Promise.all([
     loadProgramSettings(),
     supabase
@@ -102,10 +113,17 @@ export default async function AdminAffiliatesPage() {
     supabase.rpc("admin_list_users"),
     supabase.from("affiliate_clicks").select("affiliate_id").limit(50000),
     supabase.from("referrals").select("affiliate_id").limit(50000),
-    supabase
-      .from("commissions")
-      .select("affiliate_id, kind, amount_cents, status, available_at")
-      .limit(50000),
+    loadCompleteAffiliateCommissionRows<AffiliateCommission>((offset, pageSize) =>
+      supabase
+        .from("commissions")
+        .select(
+          "id, affiliate_id, kind, amount_cents, status, available_at",
+          { count: "exact" },
+        )
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+        .range(offset, offset + pageSize - 1),
+    ),
   ]);
 
   const affiliates = (affiliateData ?? []) as Affiliate[];
@@ -120,17 +138,35 @@ export default async function AdminAffiliatesPage() {
     (referrals ?? []) as { affiliate_id: string }[],
     (row) => row.affiliate_id,
   );
-  const commissions = (commissionData ?? []) as (CommissionRow & {
-    affiliate_id: string;
-    kind: string;
-  })[];
+  const checkedEligibility = await loadAffiliateCommissionEligibility(
+    commissionHistory.rows.map((row) => row.id),
+    (batch) =>
+      supabase.rpc("affiliate_commission_eligibility", {
+        target_commission_ids: batch,
+      }),
+    new Map(commissionHistory.rows.map((row) => [row.id, row.status])),
+  );
+  const historyComplete = commissionHistory.complete;
+  const commissions = commissionHistory.rows.map(
+    (row): AffiliateCommission => ({
+      ...row,
+      eligibility:
+        row.status === "pending" &&
+        (!historyComplete || !checkedEligibility.complete)
+          ? "unknown"
+          : ((checkedEligibility.eligibility.get(row.id) ??
+              (row.status === "pending" ? "unknown" : "eligible")) as
+              AffiliateCommissionEligibility),
+    }),
+  );
   const byAffiliate = new Map<string, typeof commissions>();
   for (const row of commissions)
     byAffiliate.set(row.affiliate_id, [
       ...(byAffiliate.get(row.affiliate_id) ?? []),
       row,
     ]);
-  const totals = earningsSummary(commissions);
+  const totalsAvailable = historyComplete && checkedEligibility.complete;
+  const totals = totalsAvailable ? earningsSummary(commissions) : null;
 
   const pending = affiliates.filter(
     (affiliate) => affiliate.status === "pending",
@@ -149,17 +185,26 @@ export default async function AdminAffiliatesPage() {
       <div>
         <h1 className="text-5xl">Affiliates</h1>
         <p className="mt-2 max-w-2xl text-muted">
-          Approve affiliates, set what they earn, and pay them through Stripe.
+          Approve affiliates, set what they earn, and pay eligible commissions
+          through Stripe. Apparel and gear purchases are excluded.
         </p>
       </div>
 
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {(!historyComplete || !checkedEligibility.complete) && (
+        <p className="max-w-3xl rounded-lg border border-border bg-surface p-4 text-sm text-muted">
+          Commission history could not be fully verified. Totals are unavailable
+          until every row can be checked.
+        </p>
+      )}
+
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         {[
           ["Affiliates", String(active.length)],
           ["Applications", String(pending.length)],
-          ["Waiting (in hold)", formatMoney(totals.waitingCents)],
-          ["Ready to pay", formatMoney(totals.availableCents)],
-          ["Paid out", formatMoney(totals.paidCents)],
+          ["Waiting (in hold)", totals ? formatMoney(totals.waitingCents) : "Unavailable"],
+          ["Ready to pay", totals ? formatMoney(totals.availableCents) : "Unavailable"],
+          ["Held (not payable)", totals ? formatMoney(totals.heldCents) : "Unavailable"],
+          ["Paid out", totals ? formatMoney(totals.paidCents) : "Unavailable"],
         ].map(([label, value]) => (
           <div
             key={label}
@@ -249,13 +294,20 @@ export default async function AdminAffiliatesPage() {
             {active.map((affiliate) => {
               const person = people.get(affiliate.user_id);
               const rows = byAffiliate.get(affiliate.user_id) ?? [];
-              const earned = earningsSummary(rows);
+              const earned = totalsAvailable ? earningsSummary(rows) : null;
               const rates = effectiveRates(settings, affiliate);
-              const buyers = rows.filter(
-                (row) => row.kind === "signup" && row.status !== "void",
-              ).length;
+              const buyers = totalsAvailable
+                ? rows.filter(
+                    (row) =>
+                      row.kind === "signup" &&
+                      row.status !== "void" &&
+                      row.eligibility === "eligible",
+                  ).length
+                : null;
               const canPay =
                 affiliate.payouts_enabled &&
+                earned !== null &&
+                earned.availableCents > 0 &&
                 earned.availableCents >= settings.min_payout_cents;
               return (
                 <li
@@ -300,20 +352,24 @@ export default async function AdminAffiliatesPage() {
                           pendingText="Paying..."
                           className="btn-primary px-4 py-2 text-sm"
                         >
-                          Pay {formatMoney(earned.availableCents)}
+                          Pay {formatMoney(earned?.availableCents ?? 0)}
                         </SubmitButton>
                       ) : (
                         <p className="text-xs text-muted">
-                          {affiliate.payouts_enabled
-                            ? `${formatMoney(earned.availableCents)} ready · minimum ${formatMoney(settings.min_payout_cents)}`
-                            : "Can't pay until they set up payouts"}
+                          {!earned
+                            ? "Totals unavailable until commissions are verified"
+                            : !affiliate.payouts_enabled
+                              ? "Can't pay until they set up payouts"
+                              : earned.availableCents === 0
+                                ? "No eligible commissions ready to pay"
+                                : `${formatMoney(earned.availableCents)} ready · minimum ${formatMoney(settings.min_payout_cents)}`}
                         </p>
                       )}
                       <FormStatus />
                     </ActionForm>
                   </div>
 
-                  <dl className="grid grid-cols-3 gap-2 text-sm sm:grid-cols-6">
+                  <dl className="grid grid-cols-3 gap-2 text-sm sm:grid-cols-7">
                     {[
                       [
                         "Clicks",
@@ -323,10 +379,11 @@ export default async function AdminAffiliatesPage() {
                         "Sign-ups",
                         String(referralCounts.get(affiliate.user_id) ?? 0),
                       ],
-                      ["Buyers", String(buyers)],
-                      ["Waiting", formatMoney(earned.waitingCents)],
-                      ["Ready", formatMoney(earned.availableCents)],
-                      ["Paid", formatMoney(earned.paidCents)],
+                      ["Buyers", buyers === null ? "Unavailable" : String(buyers)],
+                      ["Waiting", earned ? formatMoney(earned.waitingCents) : "Unavailable"],
+                      ["Ready", earned ? formatMoney(earned.availableCents) : "Unavailable"],
+                      ["Held", earned ? formatMoney(earned.heldCents) : "Unavailable"],
+                      ["Paid", earned ? formatMoney(earned.paidCents) : "Unavailable"],
                     ].map(([label, value]) => (
                       <div key={label}>
                         <dt className="text-xs text-muted">{label}</dt>
@@ -432,7 +489,7 @@ export default async function AdminAffiliatesPage() {
             name="signup_bonus"
             inputMode="decimal"
             defaultValue={dollars(settings.signup_bonus_cents)}
-            hint="Paid once a referred person makes their first purchase. 0 to turn off."
+            hint="Paid with a referred person's first eligible purchase. Apparel and gear are excluded. 0 to turn off."
             required
           />
           <Field
@@ -442,7 +499,7 @@ export default async function AdminAffiliatesPage() {
             min={1}
             max={120}
             defaultValue={String(settings.attribution_months)}
-            hint="How long purchases by a referred person earn commission."
+            hint="How long eligible purchases by a referred person earn commission; apparel and gear are excluded."
             required
           />
           <Field

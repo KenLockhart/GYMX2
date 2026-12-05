@@ -1,5 +1,7 @@
 // Affiliate program rules, shared by the server and the pages.
 
+import type { AffiliateCommissionEligibility } from "./affiliate-eligibility";
+
 export type CommissionBase = "platform_share" | "sale_price";
 
 export type ProgramSettings = {
@@ -108,19 +110,23 @@ export type CommissionRow = {
   amount_cents: number;
   status: "pending" | "paid" | "void";
   available_at: string;
+  eligibility?: AffiliateCommissionEligibility;
 };
 
-// Splits commissions into waiting (still in the hold period), available (ready to pay) and paid.
+// Pending rows without a complete, positive eligibility result stay held.
 export function earningsSummary(rows: CommissionRow[], now = new Date()) {
   const summary = {
     waitingCents: 0,
     availableCents: 0,
+    heldCents: 0,
     paidCents: 0,
     voidCents: 0,
   };
   for (const row of rows) {
     if (row.status === "paid") summary.paidCents += row.amount_cents;
     else if (row.status === "void") summary.voidCents += row.amount_cents;
+    else if (row.eligibility !== "eligible")
+      summary.heldCents += row.amount_cents;
     else if (new Date(row.available_at) <= now)
       summary.availableCents += row.amount_cents;
     else summary.waitingCents += row.amount_cents;

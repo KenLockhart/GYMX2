@@ -4,6 +4,10 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { refreshAffiliatePayouts } from "@/lib/affiliate-payouts";
+import {
+  COMMISSION_HISTORY_PAGE_SIZE,
+  loadAffiliateCommissionEligibility,
+} from "@/lib/affiliate-eligibility";
 import { loadProgramSettings } from "@/lib/affiliate-server";
 import { BASE_LABELS, effectiveRates, referralLink } from "@/lib/affiliates";
 import { formatMoney } from "@/lib/armory";
@@ -108,7 +112,7 @@ export async function decideApplication(
           link: referralLink(getSiteUrl(), data.code as string),
           terms: [
             translate(
-              "You earn {percent}% of {base} on purchases by people you refer, for {months} months.",
+              "You earn {percent}% of {base} on eligible Armory purchases by people you refer, for {months} months. Apparel and gear purchases are excluded.",
               person.locale,
               {
                 percent: rates.salePercent,
@@ -117,7 +121,7 @@ export async function decideApplication(
               },
             ),
             translate(
-              "Plus {bonus} when someone you refer makes their first purchase.",
+              "Plus {bonus} when someone you refer makes their first eligible purchase.",
               person.locale,
               { bonus: formatMoney(rates.signupBonusCents) },
             ),
@@ -196,23 +200,75 @@ export async function payAffiliate(
   if (!isStripeConfigured()) return { error: "Stripe isn't set up." };
 
   const db = createAdminClient();
-  const [{ data: affiliate }, settings, { data: ready }] = await Promise.all([
+  const [{ data: affiliate, error: affiliateError }, settings] = await Promise.all([
     db
       .from("affiliates")
       .select("stripe_account_id")
       .eq("user_id", userId.data)
       .maybeSingle(),
     loadProgramSettings(),
-    db
+  ]);
+  if (affiliateError)
+    return { error: "We couldn't verify this affiliate's payout details." };
+
+  const eligibleAt = new Date().toISOString();
+  const rows: { id: string; amount_cents: number }[] = [];
+  const maxReadyRows = 50_000;
+  const pageSize = COMMISSION_HISTORY_PAGE_SIZE;
+  let expectedCount: number | null = null;
+  for (let offset = 0; ; ) {
+    const page = await db
       .from("commissions")
-      .select("id, amount_cents")
+      .select("id, amount_cents", { count: "exact" })
       .eq("affiliate_id", userId.data)
       .eq("status", "pending")
-      .lte("available_at", new Date().toISOString())
-      .order("id"),
-  ]);
-  const rows = (ready ?? []) as { id: string; amount_cents: number }[];
-  const total = rows.reduce((sum, row) => sum + row.amount_cents, 0);
+      .lte("available_at", eligibleAt)
+      .order("id")
+      .range(offset, offset + pageSize - 1);
+    if (page.error || page.count === null) {
+      return {
+        error: "We couldn't verify all ready commissions. No payout was sent.",
+      };
+    }
+    if (expectedCount !== null && expectedCount !== page.count) {
+      return { error: "Ready commissions changed while they were checked. Try again." };
+    }
+    expectedCount = page.count;
+    if (expectedCount > maxReadyRows) {
+      return { error: "There are too many ready commissions to verify safely." };
+    }
+    const batch = (page.data ?? []) as { id: string; amount_cents: number }[];
+    const expectedPageLength = Math.min(pageSize, expectedCount - offset);
+    if (batch.length !== expectedPageLength) {
+      return {
+        error: "We couldn't verify all ready commissions. No payout was sent.",
+      };
+    }
+    rows.push(...batch);
+    if (rows.length === expectedCount) break;
+    offset += batch.length;
+  }
+
+  const checked = await loadAffiliateCommissionEligibility(
+    rows.map((row) => row.id),
+    (batch) =>
+      db.rpc("affiliate_commission_eligibility", {
+        target_commission_ids: batch,
+      }),
+    "pending",
+  );
+  if (!checked.complete) {
+    return {
+      error: "We couldn't verify all ready commissions. No payout was sent.",
+    };
+  }
+  const payableRows = rows.filter(
+    (row) => checked.eligibility.get(row.id) === "eligible",
+  );
+  const total = payableRows.reduce((sum, row) => sum + row.amount_cents, 0);
+  if (payableRows.length === 0 || total <= 0) {
+    return { error: "There are no eligible commissions ready to pay." };
+  }
   if (!affiliate?.stripe_account_id)
     return { error: "They haven't set up payouts yet." };
   if (total < settings.min_payout_cents) {
@@ -232,7 +288,7 @@ export async function payAffiliate(
 
   // The same set of commissions always makes the same transfer, so a double click can't pay twice.
   const key = createHash("sha256")
-    .update(rows.map((row) => row.id).join(","))
+    .update(payableRows.map((row) => row.id).join(","))
     .digest("hex")
     .slice(0, 40);
   let transferId: string;
@@ -242,7 +298,7 @@ export async function payAffiliate(
         amount: total,
         currency: "usd",
         destination: affiliate.stripe_account_id as string,
-        description: `GYMX2 affiliate commissions (${rows.length})`,
+        description: `GYMX2 affiliate commissions (${payableRows.length})`,
         metadata: { affiliate_id: userId.data },
       },
       { idempotencyKey: `gymx2-affiliate-${key}` },
@@ -275,13 +331,24 @@ export async function payAffiliate(
       error: `Stripe sent the money (${transferId}), but we couldn't record it. Tell support before paying again.`,
     };
   }
-  await db
+  const { data: paidRows, error: paidRowsError } = await db
     .from("commissions")
     .update({ status: "paid", payout_id: payout.id })
+    .eq("status", "pending")
     .in(
       "id",
-      rows.map((row) => row.id),
-    );
+      payableRows.map((row) => row.id),
+    )
+    .select("id");
+  if (paidRowsError || paidRows?.length !== payableRows.length) {
+    console.error("Affiliate transfer sent but commissions were not fully marked paid", {
+      transferId,
+      paidRowsError,
+    });
+    return {
+      error: `Stripe sent the money (${transferId}), but we couldn't mark every commission paid. Tell support before paying again.`,
+    };
+  }
 
   after(async () => {
     const person = await loadRecipient(userId.data);
@@ -293,7 +360,7 @@ export async function payAffiliate(
           siteUrl: getSiteUrl(),
           name: person.name,
           amountCents: total,
-          count: rows.length,
+          count: payableRows.length,
         }),
       );
     }

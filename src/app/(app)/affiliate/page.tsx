@@ -8,6 +8,10 @@ import {
 } from "@/components/form-parts";
 import { CopyField } from "@/components/copy-field";
 import { refreshAffiliatePayouts } from "@/lib/affiliate-payouts";
+import {
+  loadAffiliateCommissionEligibility,
+  loadCompleteAffiliateCommissionRows,
+} from "@/lib/affiliate-eligibility";
 import { loadProgramSettings } from "@/lib/affiliate-server";
 import {
   AFFILIATE_STATUS_LABELS,
@@ -86,14 +90,15 @@ export default async function AffiliatePage({
   const terms = [
     tr(
       settings.sale_base === "platform_share"
-        ? "{percent}% of GYMX2's share of the sale on every Armory purchase by people you refer, for {months} months after they join"
-        : "{percent}% of the full item price on every Armory purchase by people you refer, for {months} months after they join",
+        ? "{percent}% of GYMX2's share of the sale on eligible Armory purchases by people you refer, for {months} months after they join"
+        : "{percent}% of the full item price on eligible Armory purchases by people you refer, for {months} months after they join",
       { percent: rates.salePercent, months: settings.attribution_months },
     ),
     tr(
-      "{bonus} for each person you refer, paid once they make their first purchase",
+      "{bonus} for each person you refer, paid once they make their first eligible purchase",
       { bonus: formatMoney(rates.signupBonusCents) },
     ),
+    tr("No affiliate commissions are paid on apparel or gear purchases"),
     tr(
       "Commissions can be paid {days} days after the sale (after the return window), once you have at least {min}",
       { days: settings.hold_days, min: formatMoney(settings.min_payout_cents) },
@@ -184,7 +189,7 @@ export default async function AffiliatePage({
   const [
     { count: clicks },
     { count: signups },
-    { data: commissionData },
+    commissionHistory,
     { data: payoutData },
   ] = await Promise.all([
     supabase
@@ -193,24 +198,52 @@ export default async function AffiliatePage({
     supabase
       .from("referrals")
       .select("referred_user_id", { count: "exact", head: true }),
-    supabase
-      .from("commissions")
-      .select(
-        "id, kind, description, rate, amount_cents, status, available_at, created_at",
-      )
-      .order("created_at", { ascending: false })
-      .limit(500),
+    loadCompleteAffiliateCommissionRows<Commission>((offset, pageSize) =>
+      supabase
+        .from("commissions")
+        .select(
+          "id, kind, description, rate, amount_cents, status, available_at, created_at",
+          { count: "exact" },
+        )
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + pageSize - 1),
+    ),
     supabase
       .from("affiliate_payouts")
       .select("id, amount_cents, created_at")
       .order("created_at", { ascending: false }),
   ]);
-  const commissions = (commissionData ?? []) as Commission[];
-  const earnings = earningsSummary(commissions);
-  // Each referred person earns one sign-up bonus, on their first purchase.
-  const buyers = commissions.filter(
-    (row) => row.kind === "signup" && row.status !== "void",
-  ).length;
+  const rawCommissions = commissionHistory.rows;
+  const checkedEligibility = await loadAffiliateCommissionEligibility(
+    rawCommissions.map((row) => row.id),
+    (batch) =>
+      supabase.rpc("affiliate_commission_eligibility", {
+        target_commission_ids: batch,
+      }),
+    new Map(rawCommissions.map((row) => [row.id, row.status])),
+  );
+  const historyComplete = commissionHistory.complete;
+  const commissions = rawCommissions.map((row) => ({
+    ...row,
+    eligibility:
+      row.status === "pending" &&
+      (!historyComplete || !checkedEligibility.complete)
+        ? "unknown"
+        : (checkedEligibility.eligibility.get(row.id) ??
+          (row.status === "pending" ? "unknown" : "eligible")),
+  })) as Commission[];
+  const totalsAvailable = historyComplete && checkedEligibility.complete;
+  const earnings = totalsAvailable ? earningsSummary(commissions) : null;
+  // Only an eligible first purchase can earn the one-time bonus.
+  const buyers = totalsAvailable
+    ? commissions.filter(
+        (row) =>
+          row.kind === "signup" &&
+          row.status !== "void" &&
+          row.eligibility === "eligible",
+      ).length
+    : null;
   const site = getSiteUrl();
 
   return (
@@ -249,14 +282,15 @@ export default async function AffiliatePage({
         </p>
       </section>
 
-      <dl className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7">
         {[
           ["Clicks", String(clicks ?? 0)],
           ["Sign-ups", String(signups ?? 0)],
-          ["Became buyers", String(buyers)],
-          ["Waiting", formatMoney(earnings.waitingCents)],
-          ["Ready to pay", formatMoney(earnings.availableCents)],
-          ["Paid to you", formatMoney(earnings.paidCents)],
+          ["Became buyers", buyers === null ? "Unavailable" : String(buyers)],
+          ["Waiting", earnings ? formatMoney(earnings.waitingCents) : "Unavailable"],
+          ["Ready to pay", earnings ? formatMoney(earnings.availableCents) : "Unavailable"],
+          ["Held (not payable)", earnings ? formatMoney(earnings.heldCents) : "Unavailable"],
+          ["Paid to you", earnings ? formatMoney(earnings.paidCents) : "Unavailable"],
         ].map(([label, value]) => (
           <div
             key={label}
@@ -331,6 +365,14 @@ export default async function AffiliatePage({
         <h2 className="text-2xl">
           <T>Commissions</T>
         </h2>
+        {(!historyComplete || !checkedEligibility.complete) && (
+          <p className="max-w-2xl rounded-lg border border-border bg-surface p-4 text-sm text-muted">
+            <T>
+              Commission history could not be fully verified. Totals are
+              unavailable until every row can be checked.
+            </T>
+          </p>
+        )}
         {commissions.length === 0 ? (
           <p className="rounded-lg border border-border bg-surface p-4 text-sm text-muted">
             <T>None yet. Share your link to get started.</T>
@@ -358,7 +400,7 @@ export default async function AffiliatePage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {commissions.map((row) => {
+                {commissions.slice(0, 500).map((row) => {
                   const ready = new Date(row.available_at) <= new Date();
                   return (
                     <tr key={row.id}>
@@ -374,6 +416,11 @@ export default async function AffiliatePage({
                           ? tr("Paid")
                           : row.status === "void"
                             ? tr("Cancelled (refunded)")
+                            : row.eligibility === "excluded_gear" ||
+                                row.eligibility === "excluded_apparel"
+                              ? tr("Not payable: apparel or gear")
+                              : row.eligibility !== "eligible"
+                                ? tr("Held for review; not payable")
                             : ready
                               ? tr("Ready to pay")
                               : tr("Payable {p0}", {

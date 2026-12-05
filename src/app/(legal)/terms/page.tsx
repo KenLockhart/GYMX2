@@ -287,18 +287,20 @@ export default function TermsPage() {
           <strong>How you earn.</strong> When someone opens your affiliate link
           and creates a new GYMX2 account within the period shown on your
           Affiliate page, they become your referral. You earn the commission
-          shown on your Affiliate page on their Armory purchases for the
-          referral period shown there, and a one-time bonus when they make their
-          first purchase. Rates are those in effect when the purchase is made.
-          We may change rates for future purchases at any time; we&rsquo;ll show
-          the current rates on your Affiliate page.
+          shown on your Affiliate page on eligible Armory purchases for the
+          referral period shown there. No Affiliate commissions are paid out on
+          apparel or gear purchases. A one-time sign-up bonus may be paid with
+          your referral&rsquo;s first eligible purchase. Rates are those in
+          effect when the purchase is made. We may change rates for future
+          purchases at any time; we&rsquo;ll show the current rates on your
+          Affiliate page.
         </li>
         <li>
           <strong>What doesn&rsquo;t count.</strong> You don&rsquo;t earn on
           your own purchases, on sales of your own items, on shipping, on people
-          who already had an account, or on orders that are refunded or
-          disputed. Our records of clicks, sign-ups and purchases decide who
-          referred whom.
+          who already had an account, on apparel or gear purchases, or on orders
+          that are refunded or disputed. Our records of clicks, sign-ups and
+          purchases decide who referred whom.
         </li>
         <li>
           <strong>Holds and payouts.</strong> Commissions become payable after
