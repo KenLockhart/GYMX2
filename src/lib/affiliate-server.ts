@@ -39,6 +39,7 @@ export async function findApprovedAffiliate(code: string) {
     .select("user_id, code")
     .eq("code", code)
     .eq("status", "approved")
+    .is("removed_at", null)
     .maybeSingle();
   return data as { user_id: string; code: string } | null;
 }
@@ -68,12 +69,6 @@ export async function attributeSignup(newUserId: string, code: string) {
     console.error("Referral not saved", error);
 }
 
-async function insertOnce(row: Record<string, unknown>) {
-  const { error } = await createAdminClient().from("commissions").insert(row);
-  // 23505: this purchase or sign-up was already credited.
-  if (error && error.code !== "23505") throw error;
-}
-
 // Credits the referring affiliate for a new purchase: a share of the sale, plus the one-off
 // sign-up bonus on the referred person's first purchase.
 export async function recordAffiliateCommissions(purchaseId: string) {
@@ -101,7 +96,7 @@ export async function recordAffiliateCommissions(purchaseId: string) {
     const { data: referral } = await db
       .from("referrals")
       .select(
-        "affiliate_id, expires_at, affiliate:affiliates(status, sale_percent, signup_bonus_cents)",
+        "affiliate_id, expires_at, affiliate:affiliates(status, removed_at, sale_percent, signup_bonus_cents)",
       )
       .eq("referred_user_id", purchase.member_id)
       .maybeSingle();
@@ -109,12 +104,18 @@ export async function recordAffiliateCommissions(purchaseId: string) {
       referral as unknown as {
         affiliate: {
           status: string;
+          removed_at: string | null;
           sale_percent: string | null;
           signup_bonus_cents: number | null;
         } | null;
       } | null
     )?.affiliate;
-    if (!referral || !affiliate || affiliate.status !== "approved") return;
+    if (
+      !referral ||
+      !affiliate ||
+      affiliate.status !== "approved" ||
+      affiliate.removed_at
+    ) return;
     if (new Date(purchase.created_at) > new Date(referral.expires_at)) return;
     // Affiliates don't earn on their own sales.
     if (purchase.seller_id === referral.affiliate_id) return;
@@ -140,9 +141,9 @@ export async function recordAffiliateCommissions(purchaseId: string) {
     );
     const availableAt = addDays(new Date(), settings.hold_days).toISOString();
 
+    const commissionRows: Record<string, unknown>[] = [];
     if (sale.amountCents > 0) {
-      await insertOnce({
-        affiliate_id: referral.affiliate_id,
+      commissionRows.push({
         kind: "sale",
         purchase_id: purchase.id,
         referred_user_id: purchase.member_id,
@@ -154,8 +155,7 @@ export async function recordAffiliateCommissions(purchaseId: string) {
       });
     }
     if (rates.signupBonusCents > 0) {
-      await insertOnce({
-        affiliate_id: referral.affiliate_id,
+      commissionRows.push({
         kind: "signup",
         purchase_id: purchase.id,
         referred_user_id: purchase.member_id,
@@ -165,6 +165,16 @@ export async function recordAffiliateCommissions(purchaseId: string) {
         amount_cents: rates.signupBonusCents,
         available_at: availableAt,
       });
+    }
+    if (commissionRows.length > 0) {
+      const { error: commissionError } = await db.rpc(
+        "record_affiliate_commissions",
+        {
+          target_affiliate_id: referral.affiliate_id,
+          target_rows: commissionRows,
+        },
+      );
+      if (commissionError) throw commissionError;
     }
   } catch (error) {
     console.error("Affiliate commission failed", error);

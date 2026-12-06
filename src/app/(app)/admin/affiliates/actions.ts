@@ -20,6 +20,7 @@ import {
 } from "@/lib/email-templates";
 import { getStripe, isStripeConfigured } from "@/lib/stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { getSiteUrl } from "@/lib/supabase/env";
 import type { ActionState } from "@/lib/types";
 import {
@@ -87,6 +88,7 @@ export async function decideApplication(
     })
     .eq("user_id", parsed.data.user_id)
     .eq("status", "pending")
+    .is("removed_at", null)
     .select("code, sale_percent, signup_bonus_cents")
     .maybeSingle();
   if (error || !data)
@@ -101,6 +103,16 @@ export async function decideApplication(
         loadProgramSettings(),
       ]);
       if (!person) return;
+      const { data: current } = await createAdminClient()
+        .from("affiliates")
+        .select("status, removed_at")
+        .eq("user_id", parsed.data.user_id)
+        .maybeSingle();
+      if (
+        !current ||
+        current.removed_at ||
+        current.status !== (approve ? "approved" : "rejected")
+      ) return;
       const rates = effectiveRates(settings, data);
       await sendEmail(
         person.email,
@@ -155,15 +167,20 @@ export async function saveAffiliateRates(
     signup_bonus: formData.get("signup_bonus") ?? "",
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
-  const { error } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from("affiliates")
     .update({
       sale_percent: parsed.data.sale_percent,
       signup_bonus_cents: parsed.data.signup_bonus,
     })
-    .eq("user_id", parsed.data.user_id);
+    .eq("user_id", parsed.data.user_id)
+    .is("removed_at", null)
+    .select("user_id")
+    .maybeSingle();
   if (error)
     return { error: "We couldn't save those rates. Please try again." };
+  if (!data)
+    return { error: "That affiliate was removed or no longer exists." };
   return done("Rates saved. They apply to new commissions.");
 }
 
@@ -175,18 +192,49 @@ export async function setAffiliatePaused(
   const userId = idSchema.safeParse(formData.get("user_id"));
   if (!userId.success) return { error: "Choose an affiliate." };
   const pause = formData.get("pause") === "true";
-  const { error } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from("affiliates")
     .update({ status: pause ? "paused" : "approved" })
     .eq("user_id", userId.data)
-    .in("status", ["approved", "paused"]);
+    .in("status", ["approved", "paused"])
+    .is("removed_at", null)
+    .select("user_id")
+    .maybeSingle();
   if (error)
     return { error: "We couldn't change that affiliate. Please try again." };
+  if (!data)
+    return { error: "That affiliate was removed or no longer exists." };
   return done(
     pause
       ? "Paused. Their link stops earning until you resume it."
       : "Resumed.",
   );
+}
+
+export async function removeAffiliate(
+  _: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  await requireAdmin();
+  const userId = idSchema.safeParse(formData.get("user_id"));
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!userId.success) return { error: "Choose an affiliate." };
+  if (reason.length < 8 || reason.length > 1000) {
+    return { error: "Enter a removal reason between 8 and 1,000 characters." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc(
+    "admin_remove_affiliate",
+    { target_user_id: userId.data, target_reason: reason },
+  );
+  if (error || !idSchema.safeParse(data).success) {
+    return {
+      error: "We couldn't remove that affiliate. Refresh and try again.",
+    };
+  }
+  revalidatePath("/affiliate");
+  return done("Affiliate removed. Existing referrals, earnings, and payout history are preserved.");
 }
 
 // Pays an affiliate everything that's ready, through a Stripe transfer to their account.

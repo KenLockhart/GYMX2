@@ -28,6 +28,7 @@ import type { AdminUser } from "@/lib/types";
 import {
   decideApplication,
   payAffiliate,
+  removeAffiliate,
   saveAffiliateRates,
   saveProgramSettings,
   setAffiliatePaused,
@@ -41,6 +42,13 @@ type AffiliateCommission = CommissionRow & {
   kind: string;
 };
 
+type AffiliatePayout = {
+  id: string;
+  affiliate_id: string;
+  amount_cents: number;
+  created_at: string;
+};
+
 type Affiliate = {
   user_id: string;
   code: string;
@@ -51,6 +59,9 @@ type Affiliate = {
   stripe_account_id: string | null;
   payouts_enabled: boolean;
   created_at: string;
+  removed_at: string | null;
+  removed_by: string | null;
+  removal_reason: string | null;
 };
 
 function count<T>(rows: T[], key: (row: T) => string) {
@@ -104,6 +115,7 @@ export default async function AdminAffiliatesPage() {
     { data: clicks },
     { data: referrals },
     commissionHistory,
+    payoutHistory,
   ] = await Promise.all([
     loadProgramSettings(),
     supabase
@@ -122,6 +134,14 @@ export default async function AdminAffiliatesPage() {
         )
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
+        .range(offset, offset + pageSize - 1),
+    ),
+    loadCompleteAffiliateCommissionRows<AffiliatePayout>((offset, pageSize) =>
+      supabase
+        .from("affiliate_payouts")
+        .select("id, affiliate_id, amount_cents, created_at", { count: "exact" })
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .range(offset, offset + pageSize - 1),
     ),
   ]);
@@ -167,14 +187,25 @@ export default async function AdminAffiliatesPage() {
     ]);
   const totalsAvailable = historyComplete && checkedEligibility.complete;
   const totals = totalsAvailable ? earningsSummary(commissions) : null;
+  const payoutsByAffiliate = new Map<string, AffiliatePayout[]>();
+  if (payoutHistory.complete) {
+    for (const payout of payoutHistory.rows) {
+      payoutsByAffiliate.set(payout.affiliate_id, [
+        ...(payoutsByAffiliate.get(payout.affiliate_id) ?? []),
+        payout,
+      ]);
+    }
+  }
 
   const pending = affiliates.filter(
-    (affiliate) => affiliate.status === "pending",
+    (affiliate) => affiliate.status === "pending" && !affiliate.removed_at,
   );
   const active = affiliates.filter(
     (affiliate) =>
-      affiliate.status === "approved" || affiliate.status === "paused",
+      !affiliate.removed_at &&
+      (affiliate.status === "approved" || affiliate.status === "paused"),
   );
+  const removed = affiliates.filter((affiliate) => Boolean(affiliate.removed_at));
   const site = getSiteUrl();
 
   return (
@@ -276,6 +307,35 @@ export default async function AdminAffiliatesPage() {
                       </p>
                     </div>
                   </ActionForm>
+                  <ActionForm
+                    action={removeAffiliate}
+                    className="flex flex-wrap items-end gap-3 border-t border-border pt-3"
+                    confirmMessage={`Permanently remove ${person?.display_name ?? "this affiliate"} from the affiliate program? Existing earnings and payout history will remain.`}
+                  >
+                    <input
+                      type="hidden"
+                      name="user_id"
+                      value={affiliate.user_id}
+                    />
+                    <label className="min-w-64 flex-1 space-y-1.5">
+                      <span className="text-sm font-medium">Removal reason</span>
+                      <textarea
+                        name="reason"
+                        minLength={8}
+                        maxLength={1000}
+                        required
+                        rows={2}
+                        className="field-input"
+                      />
+                    </label>
+                    <SubmitButton
+                      pendingText="Removing..."
+                      className="btn-secondary px-4 py-2 text-sm"
+                    >
+                      Remove affiliate
+                    </SubmitButton>
+                    <FormStatus />
+                  </ActionForm>
                 </li>
               );
             })}
@@ -305,7 +365,7 @@ export default async function AdminAffiliatesPage() {
                   ).length
                 : null;
               const canPay =
-                affiliate.payouts_enabled &&
+                Boolean(affiliate.stripe_account_id) &&
                 earned !== null &&
                 earned.availableCents > 0 &&
                 earned.availableCents >= settings.min_payout_cents;
@@ -439,7 +499,135 @@ export default async function AdminAffiliatesPage() {
                       </SubmitButton>
                       <FormStatus />
                     </ActionForm>
+                    <ActionForm
+                      action={removeAffiliate}
+                      className="flex flex-wrap items-end gap-3"
+                      confirmMessage={`Permanently remove ${person?.display_name ?? "this affiliate"} from the affiliate program? Existing earnings and payout history will remain.`}
+                    >
+                      <input
+                        type="hidden"
+                        name="user_id"
+                        value={affiliate.user_id}
+                      />
+                      <label className="space-y-1.5">
+                        <span className="block text-xs font-medium">
+                          Removal reason
+                        </span>
+                        <textarea
+                          name="reason"
+                          minLength={8}
+                          maxLength={1000}
+                          required
+                          rows={2}
+                          className="field-input w-64"
+                        />
+                      </label>
+                      <SubmitButton
+                        pendingText="Removing..."
+                        className="btn-secondary px-4 py-2 text-sm"
+                      >
+                        Remove affiliate
+                      </SubmitButton>
+                      <FormStatus />
+                    </ActionForm>
                   </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-2xl">Removed affiliates</h2>
+        {removed.length === 0 ? (
+          <p className="rounded-lg border border-border bg-surface p-4 text-sm text-muted">
+            No affiliates have been removed.
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {removed.map((affiliate) => {
+              const person = people.get(affiliate.user_id);
+              const removedBy = affiliate.removed_by
+                ? people.get(affiliate.removed_by)
+                : undefined;
+              const rows = byAffiliate.get(affiliate.user_id) ?? [];
+              const payouts = payoutHistory.complete
+                ? payoutsByAffiliate.get(affiliate.user_id) ?? []
+                : null;
+              const earned = totalsAvailable ? earningsSummary(rows) : null;
+              const canPay = Boolean(
+                affiliate.stripe_account_id &&
+                  earned &&
+                  earned.availableCents >= settings.min_payout_cents &&
+                  earned.availableCents > 0,
+              );
+              return (
+                <li
+                  key={affiliate.user_id}
+                  className="flex flex-wrap items-start justify-between gap-4 rounded-lg border border-border bg-surface p-4"
+                >
+                  <div>
+                    <p className="font-semibold">
+                      {person?.display_name ?? "Unknown"}{" "}
+                      <span className="text-sm font-normal text-muted">
+                        · /r/{affiliate.code}
+                      </span>
+                    </p>
+                    <p className="mt-1 text-sm text-muted">
+                      Removed{" "}
+                      {affiliate.removed_at
+                        ? new Date(affiliate.removed_at).toLocaleDateString()
+                        : ""}
+                      {removedBy ? ` by ${removedBy.display_name}` : ""} ·{" "}
+                      {affiliate.removal_reason}
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      Existing referrals, commissions, Stripe account, and
+                      payout records are retained.
+                    </p>
+                    {earned && (
+                      <p className="mt-2 text-sm">
+                        Ready: {formatMoney(earned.availableCents)} · Paid:{" "}
+                        {formatMoney(earned.paidCents)}
+                      </p>
+                    )}
+                    <p className="mt-1 text-sm text-muted">
+                      Clicks: {clickCounts.get(affiliate.user_id) ?? 0} ·
+                      Referrals: {referralCounts.get(affiliate.user_id) ?? 0} ·
+                      Payout history:{" "}
+                      {payouts
+                        ? `${payouts.length} · ${formatMoney(payouts.reduce((sum, row) => sum + row.amount_cents, 0))}`
+                        : "Unavailable"}
+                    </p>
+                  </div>
+                  <ActionForm
+                    action={payAffiliate}
+                    className="space-y-1 text-right"
+                  >
+                    <input
+                      type="hidden"
+                      name="user_id"
+                      value={affiliate.user_id}
+                    />
+                    {canPay ? (
+                      <SubmitButton
+                        pendingText="Paying..."
+                        className="btn-primary px-4 py-2 text-sm"
+                      >
+                        Pay {formatMoney(earned?.availableCents ?? 0)}
+                      </SubmitButton>
+                    ) : (
+                      <p className="text-xs text-muted">
+                        {!earned
+                          ? "Totals unavailable until commissions are verified"
+                          : !affiliate.stripe_account_id
+                            ? "Historical balance is retained; payout account is not enabled"
+                            : `${formatMoney(earned.availableCents)} ready · minimum ${formatMoney(settings.min_payout_cents)}`}
+                      </p>
+                    )}
+                    <FormStatus />
+                  </ActionForm>
                 </li>
               );
             })}
