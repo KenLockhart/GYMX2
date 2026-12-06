@@ -69,10 +69,11 @@ export default async function AffiliatePage({
   const { data: affiliate } = await supabase
     .from("affiliates")
     .select(
-      "code, status, application, sale_percent, signup_bonus_cents, stripe_account_id, payouts_enabled",
+      "code, status, application, sale_percent, signup_bonus_cents, stripe_account_id, payouts_enabled, removed_at, removal_reason",
     )
     .eq("user_id", profile.id)
     .maybeSingle();
+  const removed = Boolean(affiliate?.removed_at);
 
   // Back from Stripe: check straight away whether payouts are ready.
   let payoutsEnabled = Boolean(affiliate?.payouts_enabled);
@@ -108,7 +109,7 @@ export default async function AffiliatePage({
     }),
   ];
 
-  if (!affiliate || affiliate.status === "rejected") {
+  if (!affiliate || (affiliate.status === "rejected" && !removed)) {
     return (
       <div className="max-w-2xl space-y-6">
         <div>
@@ -124,7 +125,7 @@ export default async function AffiliatePage({
             <li key={term}>{term}</li>
           ))}
         </ul>
-        {affiliate?.status === "rejected" && (
+        {affiliate?.status === "rejected" && !removed && (
           <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
             <T>
               Your last application wasn&apos;t approved. You&apos;re welcome to
@@ -166,7 +167,7 @@ export default async function AffiliatePage({
     );
   }
 
-  if (affiliate.status !== "approved") {
+  if (affiliate.status !== "approved" && !removed) {
     return (
       <div className="max-w-2xl space-y-4">
         <h1 className="text-5xl">
@@ -235,6 +236,14 @@ export default async function AffiliatePage({
   })) as Commission[];
   const totalsAvailable = historyComplete && checkedEligibility.complete;
   const earnings = totalsAvailable ? earningsSummary(commissions) : null;
+  const hasRecordedUnpaidEligibleCommissions =
+    totalsAvailable &&
+    commissions.some(
+      (row) =>
+        row.status === "pending" &&
+        row.amount_cents > 0 &&
+        row.eligibility === "eligible",
+    );
   // Only an eligible first purchase can earn the one-time bonus.
   const buyers = totalsAvailable
     ? commissions.filter(
@@ -257,30 +266,47 @@ export default async function AffiliatePage({
         </h1>
       </div>
 
-      <section className="max-w-2xl space-y-3">
-        <h2 className="text-2xl">
-          <T>Your links</T>
-        </h2>
-        <CopyField
-          label={tr("Sign-up link")}
-          value={referralLink(site, affiliate.code)}
-        />
-        <CopyField
-          label={tr("Homepage")}
-          value={referralLink(site, affiliate.code, "/")}
-        />
-        <CopyField
-          label={tr("The Armory")}
-          value={referralLink(site, affiliate.code, "/armory")}
-        />
-        <p className="text-xs text-muted">
-          Link to any GYMX2 page by adding{" "}
-          <code>
-            <T>?to=/the-page</T>
-          </code>{" "}
-          to your link. Visitors are remembered for {settings.cookie_days} days.
+      {removed && (
+        <p className="max-w-3xl rounded-lg border border-border bg-surface p-4 text-sm">
+          <T>
+            Your affiliate access has been removed. Your GYMX2 account,
+            recorded earnings, and payout history remain available here;
+            referral links no longer earn.
+          </T>
+          {affiliate.removal_reason && (
+            <span className="mt-2 block text-muted">
+              <T>Reason</T>: {affiliate.removal_reason}
+            </span>
+          )}
         </p>
-      </section>
+      )}
+
+      {!removed && (
+        <section className="max-w-2xl space-y-3">
+          <h2 className="text-2xl">
+            <T>Your links</T>
+          </h2>
+          <CopyField
+            label={tr("Sign-up link")}
+            value={referralLink(site, affiliate.code)}
+          />
+          <CopyField
+            label={tr("Homepage")}
+            value={referralLink(site, affiliate.code, "/")}
+          />
+          <CopyField
+            label={tr("The Armory")}
+            value={referralLink(site, affiliate.code, "/armory")}
+          />
+          <p className="text-xs text-muted">
+            Link to any GYMX2 page by adding{" "}
+            <code>
+              <T>?to=/the-page</T>
+            </code>{" "}
+            to your link. Visitors are remembered for {settings.cookie_days} days.
+          </p>
+        </section>
+      )}
 
       <dl className="grid gap-3 sm:grid-cols-3 lg:grid-cols-7">
         {[
@@ -308,7 +334,57 @@ export default async function AffiliatePage({
         <h2 className="text-2xl">
           <T>Getting paid</T>
         </h2>
-        {payoutsEnabled ? (
+        {removed ? (
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              <T>
+                Future affiliate earnings are disabled. Recorded eligible
+                commissions remain available for payout.
+              </T>
+            </p>
+            {affiliate.stripe_account_id && (
+              <ActionForm action={openAffiliateStripe}>
+                <SubmitButton
+                  pendingText={tr("Opening Stripe...")}
+                  className="btn-secondary"
+                >
+                  <T>View payout and tax history</T>
+                </SubmitButton>
+                <FormStatus />
+              </ActionForm>
+            )}
+            {hasRecordedUnpaidEligibleCommissions && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted">
+                  <T>
+                    Connect or finish your payout account to receive your
+                    recorded eligible commissions.
+                  </T>
+                </p>
+                <ActionForm action={startAffiliatePayoutSetup}>
+                  <SubmitButton
+                    pendingText={tr("Opening Stripe...")}
+                    className="btn-primary"
+                  >
+                    {affiliate.stripe_account_id
+                      ? tr("Finish payout setup")
+                      : tr("Set up payouts for recorded earnings")}
+                  </SubmitButton>
+                  <FormStatus />
+                </ActionForm>
+              </div>
+            )}
+            {!affiliate.stripe_account_id &&
+              !hasRecordedUnpaidEligibleCommissions && (
+                <p className="text-sm text-muted">
+                  <T>
+                    Payout setup is available after removal only when recorded
+                    eligible earnings remain unpaid.
+                  </T>
+                </p>
+              )}
+          </div>
+        ) : payoutsEnabled ? (
           <>
             <p className="text-sm">
               <T>
@@ -350,16 +426,18 @@ export default async function AffiliatePage({
         )}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-2xl">
-          <T>Your terms</T>
-        </h2>
-        <ul className="max-w-2xl list-disc space-y-1 pl-5 text-sm text-muted">
-          {terms.map((term) => (
-            <li key={term}>{term}</li>
-          ))}
-        </ul>
-      </section>
+      {!removed && (
+        <section className="space-y-3">
+          <h2 className="text-2xl">
+            <T>Your terms</T>
+          </h2>
+          <ul className="max-w-2xl list-disc space-y-1 pl-5 text-sm text-muted">
+            {terms.map((term) => (
+              <li key={term}>{term}</li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className="text-2xl">

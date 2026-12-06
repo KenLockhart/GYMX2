@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
   after: vi.fn(),
   updateIds: [] as string[],
+  authenticatedRemovalRpc: vi.fn(),
+  createClient: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -40,6 +42,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       const query = {
         select: vi.fn(() => query),
         eq: vi.fn(() => query),
+        is: vi.fn(() => query),
         lte: vi.fn(() => query),
         order: vi.fn(() => query),
         range: vi.fn(() => query),
@@ -80,19 +83,24 @@ vi.mock("@/lib/supabase/admin", () => ({
       };
       return query;
     },
-    rpc: async (name: string, args: { target_commission_ids: string[] }) => {
-      if (name !== "affiliate_commission_eligibility")
-        throw new Error(`Unexpected RPC: ${name}`);
-      return {
-        error: null,
-        data: args.target_commission_ids.map((commission_id) => ({
-          commission_id,
-          status: "pending",
-          eligibility: mocks.eligibility.get(commission_id) ?? "unknown",
-        })),
-      };
+    rpc: (name: string, args: { target_commission_ids: string[] } | unknown) => {
+      if (name === "affiliate_commission_eligibility") {
+        const ids = (args as { target_commission_ids: string[] }).target_commission_ids;
+        return Promise.resolve({
+          error: null,
+          data: ids.map((commission_id) => ({
+            commission_id,
+            status: "pending",
+            eligibility: mocks.eligibility.get(commission_id) ?? "unknown",
+          })),
+        });
+      }
+      throw new Error(`Unexpected Admin-client RPC: ${name}`);
     },
   }),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: mocks.createClient,
 }));
 
 vi.mock("@/lib/email", () => ({
@@ -106,7 +114,7 @@ vi.mock("@/lib/email-templates", () => ({
 vi.mock("@/i18n/phrases", () => ({ translate: vi.fn() }));
 vi.mock("@/lib/supabase/env", () => ({ getSiteUrl: () => "https://example.test" }));
 
-import { payAffiliate } from "./actions";
+import { payAffiliate, removeAffiliate } from "./actions";
 
 function payoutForm() {
   const data = new FormData();
@@ -132,6 +140,51 @@ beforeEach(() => {
   mocks.readyRows = [];
   mocks.eligibility.clear();
   mocks.updateIds = [];
+  mocks.authenticatedRemovalRpc.mockResolvedValue({
+    data: "e1000000-0000-4000-8000-000000000009",
+    error: null,
+  });
+  mocks.createClient.mockResolvedValue({ rpc: mocks.authenticatedRemovalRpc });
+});
+
+describe("removeAffiliate", () => {
+  it("requires a valid reason and records removal through the Admin RPC", async () => {
+    const data = payoutForm();
+    data.set("reason", "Repeated policy violations");
+
+    const result = await removeAffiliate({}, data);
+
+    expect(result.message).toContain("earnings, and payout history are preserved");
+    expect(mocks.requireAdmin).toHaveBeenCalledOnce();
+    expect(mocks.createClient).toHaveBeenCalledOnce();
+    expect(mocks.authenticatedRemovalRpc).toHaveBeenCalledWith(
+      "admin_remove_affiliate",
+      {
+        target_user_id: AFFILIATE_ID,
+        target_reason: "Repeated policy violations",
+      },
+    );
+  });
+
+  it("does not call the RPC for a missing or short reason", async () => {
+    const data = payoutForm();
+    data.set("reason", "  no  ");
+
+    const result = await removeAffiliate({}, data);
+
+    expect(result.error).toContain("between 8 and 1,000 characters");
+    expect(mocks.authenticatedRemovalRpc).not.toHaveBeenCalled();
+  });
+
+  it("does not report success when the RPC fails or returns no audit ID", async () => {
+    const data = payoutForm();
+    data.set("reason", "Policy violation confirmed");
+    mocks.authenticatedRemovalRpc.mockResolvedValueOnce({ data: null, error: null });
+
+    const result = await removeAffiliate({}, data);
+
+    expect(result.error).toContain("couldn't remove");
+  });
 });
 
 describe("payAffiliate eligibility filter", () => {
@@ -182,6 +235,7 @@ describe("payAffiliate eligibility filter", () => {
 
     await payAffiliate({}, payoutForm());
 
+    expect(mocks.refreshPayouts).toHaveBeenCalledOnce();
     expect(mocks.transferCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         amount: 3000,
