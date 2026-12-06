@@ -11,6 +11,12 @@ This rollout uses an expand/contract sequence so an older server version can con
 
 Do not remove affiliates during the schema/application cutover. Use synthetic affiliates for rehearsal and race tests.
 
+## Normalize Admin RPC access: migration 20261205120200
+
+Hosted ACL inspection found `service_role` could execute `admin_remove_affiliate(...)` after 1200, even though the RPC is Admin-only. Apply the forward 1202 migration to revoke only that service-role EXECUTE grant; authenticated Admin access and the function's actor/admin checks remain in place. This does not revoke the guarded commission INSERT compatibility grant.
+
+Keep 1201 unapplied until every old direct commission writer has been positively drained. The 1202 rollout must not bundle or implicitly apply 1201. Its preflight expects 87 migrations with 1200 applied once and 1201/1202 absent; its postflight expects 88 with 1200 and 1202 applied once and 1201 still absent. Verify the migration tooling can preserve that staged order before applying the migration.
+
 ## Drain old writers before contraction
 
 Before considering migration `20261205120100_affiliate_commission_insert_contraction.sql`, positively establish that every old writer has drained: old application instances, workers, scheduled jobs, queued/retried work, and in-flight requests. Confirm the deployed version and all writer paths use the RPC. A quiet interval or elapsed time alone is not evidence of drain.
@@ -30,4 +36,4 @@ Before production cutover, use two independent sessions and synthetic rows to ve
 - **Insert locks first:** session A begins a direct service-role INSERT for an approved affiliate and holds the transaction open. Session B starts affiliate removal and waits on the affiliate row. Commit A; B must then complete removal. The commission predates removal.
 - **Removal locks first:** session B begins removal and holds the transaction open. Session A starts a direct INSERT and waits on the same affiliate row. Commit B; A must fail with the trigger's check-violation code and leave no commission row.
 
-Repeat the ordering against the RPC as needed to verify its row lock composes with the trigger. These are planned QA cases, not evidence that this source checkpoint has run them. Legacy sale and signup writes remain separate statements until every writer uses the batch RPC.
+Local synthetic QA completed the 42-assertion expand TAP, the 9-assertion contraction TAP, and both direct INSERT/removal lock orderings with observed blocking transaction IDs. It did not test a two-session RPC race or use real affiliate records. Legacy sale and signup writes remain separate statements until every writer uses the batch RPC.
