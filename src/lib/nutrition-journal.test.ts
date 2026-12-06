@@ -7,6 +7,7 @@ import {
   formatJournalQuantity,
   isCurrentJournalDay,
   journalEditorIdentity,
+  journalEntryHasConvertiblePortion,
   journalEntryCountsMatch,
   JOURNAL_MAX_WATER_ML,
   readStableJournalSnapshot,
@@ -56,9 +57,12 @@ describe("private nutrition journal helpers", () => {
     expect(isCurrentJournalDay("2026-11-01", new Date("2026-11-02T05:00:00.000Z"))).toBe(false);
   });
 
-  it("converts only mL and L exactly and enforces the entry cap", () => {
+  it("converts metric and U.S. water measures to canonical millilitres and enforces the entry cap", () => {
     expect(waterToMillilitres("0.75", "L")).toBe(750);
     expect(waterToMillilitres("250", "mL")).toBe(250);
+    expect(waterToMillilitres("1", "cup_us")).toBeCloseTo(236.5882365);
+    expect(waterToMillilitres("1", "cup_label")).toBe(240);
+    expect(waterToMillilitres("1", "fl_oz")).toBeCloseTo(236.5882365 / 8);
     expect(waterToMillilitres("11", "L")).toBeNull();
     expect(waterToMillilitres("1", "cup")).toBeNull();
     expect(waterToMillilitres("0", "mL")).toBeNull();
@@ -76,6 +80,17 @@ describe("private nutrition journal helpers", () => {
   it("does not convert incompatible units using an assumed density", () => {
     const entry = manualEntry({ amount: 200, amount_unit: "ml" });
     expect(calculateJournalEntryNutrition(entry)?.energy_kcal).toEqual({ amount: null, complete: false });
+    expect(journalEntryHasConvertiblePortion(entry)).toBe(false);
+    expect(journalEntryHasConvertiblePortion(manualEntry())).toBe(true);
+    expect(journalEntryHasConvertiblePortion(manualEntry({
+      amount: 1,
+      amount_unit: "ml",
+      food_snapshot: {
+        ...manualEntry().food_snapshot!,
+        servingMassG: 240,
+        servingVolumeMl: 240,
+      },
+    }))).toBe(true);
   });
 
   it("sums water snapshots without reading any aggregate tracking data", () => {

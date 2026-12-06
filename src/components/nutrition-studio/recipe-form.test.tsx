@@ -103,8 +103,10 @@ describe("RecipeForm saved snapshot flow", () => {
     expect(html).toContain('name="recipe_id" value="recipe-oats"');
     expect(html).toContain("ingredient-oats");
     expect(html).toContain("Rolled oats");
+    expect(html).toContain('value="1.76"');
+    expect(html).toContain("&quot;amount&quot;:50");
     expect(html).toContain("2 g");
-    expect(html).not.toContain("5 g");
+    expect(html).not.toMatch(/>\s*5 g(?:<|$)/);
   });
 
   it("uses a refreshed server snapshot while keeping its ingredient identity", () => {

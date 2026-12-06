@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   errorByTable: {} as Record<string, unknown>,
   queryLog: [] as { table: string; filters: unknown[][]; ranges: [number, number][] }[],
   redirect: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireAccount: mocks.requireAccount }));
@@ -35,6 +36,9 @@ vi.mock("@/components/nutrition-studio/food-entry-form", () => ({
 }));
 vi.mock("@/components/nutrition-studio/recipe-form", () => ({
   RecipeForm: ({ foods }: { foods: Array<{ name: string }> }) => <div data-testid="recipe-form">Recipe editor: {foods.length}:{foods[foods.length - 1]?.name ?? "none"}</div>,
+}));
+vi.mock("@/components/nutrition-studio/private-whole-food-form", () => ({
+  PrivateWholeFoodForm: () => <div data-testid="private-whole-food-form">Whole-food entry</div>,
 }));
 vi.mock("@/components/form-parts", () => ({
   ActionForm: ({ children }: { children?: ReactNode }) => <form>{children}</form>,
@@ -113,9 +117,10 @@ describe("Nutrition Studio workspace route", () => {
     mocks.queryLog.length = 0;
     mocks.rowsByTable = {};
     mocks.errorByTable = {};
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
     mocks.requireAccount.mockResolvedValue({ profile: { id: ownerId, role: "coach" } });
     mocks.canDraft.mockResolvedValue(true);
-    mocks.createClient.mockImplementation(async () => ({ from: (table: string) => makeQuery(table) }));
+    mocks.createClient.mockImplementation(async () => ({ from: (table: string) => makeQuery(table), rpc: mocks.rpc }));
     mocks.redirect.mockImplementation((path: string) => { throw new Error(`redirect:${path}`); });
   });
 
@@ -126,6 +131,8 @@ describe("Nutrition Studio workspace route", () => {
     expect(html).toContain("My food library");
     expect(html).toContain("Add a label-based food");
     expect(html).toContain('data-testid="food-entry-form"');
+    expect(html).toContain("Add a whole food");
+    expect(html).toContain('data-testid="private-whole-food-form"');
     expect(html).toContain("Create a recipe");
     expect(html).toContain('href="/nutrition-studio?tab=recipes"');
     expect(html).toContain('href="/nutrition-meal-plans"');
@@ -189,6 +196,7 @@ describe("Nutrition Studio workspace route", () => {
     const html = await render({ tab: "recipes" });
 
     expect(html).toContain("Unable to load your nutrition workspace.");
+    expect(html).toContain("Your complete food list could not be loaded");
     expect(html).toContain("Recipe creation is disabled");
     expect(html).not.toContain('data-testid="recipe-form"');
   });
@@ -206,5 +214,115 @@ describe("Nutrition Studio workspace route", () => {
 
   it("routes the legacy plans tab to the canonical plans page", async () => {
     await expect(render({ tab: "plans" })).rejects.toThrow("redirect:/nutrition-meal-plans");
+  });
+
+  it("searches the shared catalog only through the bounded RPC and keeps the exact revision", async () => {
+    mocks.rpc.mockResolvedValue({ data: [{
+      food_id: "a4300000-0000-4000-8000-000000000707",
+      name: "Rolled oats",
+      category: "whole_grains",
+      subcategory: null,
+      allergens: [],
+      allergen_review_status: "reviewed",
+      is_single_ingredient_confirmed: true,
+      nutrients_per_100g: { protein_g: 13.15 },
+      full_nutrients: {},
+      portions_grams: [],
+      source: "usda",
+      status: "approved",
+      revision: 3,
+      facts_revision: 3,
+    }], error: null });
+
+    const html = await render({ catalog_q: "oats", catalog_category: "whole_grains", catalog_allergen: "milk", catalog_offset: "50" });
+
+    expect(mocks.rpc).toHaveBeenCalledWith("search_whole_food_catalog", {
+      p_query: "oats",
+      p_category: "whole_grains",
+      p_allergen: "milk",
+      p_limit: 50,
+      p_offset: 50,
+    });
+    expect(html).toContain("USDA catalog · Approved · Revision 3");
+    expect(html).toContain('name="expected_revision" value="3"');
+    expect(mocks.queryLog.some((query) => /whole_food|catalog/i.test(query.table))).toBe(false);
+  });
+
+  it("keeps the private food library visible when catalog search fails", async () => {
+    mocks.rowsByTable.nutrition_foods = [foodFixture()];
+    mocks.rpc.mockResolvedValue({ data: null, error: new Error("injected catalog error") });
+
+    const html = await render({ catalog_q: "oats" });
+
+    expect(html).not.toContain("Unable to load your nutrition workspace.");
+    expect(html).toContain("Rolled oats");
+    expect(html).toContain("Catalog search is temporarily unavailable");
+    expect(html).not.toContain("No whole foods matched this page");
+  });
+
+  it("renders a copied catalog revision from the private owner food list for recipe use", async () => {
+    mocks.rowsByTable.nutrition_foods = [{
+      ...foodFixture(),
+      id: "a4300000-0000-4000-8000-000000000708",
+      name: "USDA oats snapshot",
+      category: "whole_grains",
+      subcategory: null,
+      allergens: [],
+      allergen_review_status: "reviewed",
+      is_single_ingredient_confirmed: true,
+      nutrients_per_100g: { protein_g: 13.15 },
+      full_nutrients: {},
+      portions_grams: [],
+      catalog_source: "nutritionist",
+      catalog_status: "private",
+      catalog_revision: 1,
+      catalog_facts_revision: 1,
+      copied_from_food_id: "a4300000-0000-4000-8000-000000000709",
+      copied_from_revision: 5,
+    }];
+
+    const html = await render();
+
+    expect(html).toContain("My food · Private whole food");
+    expect(html).toContain("USDA source snapshot, catalog revision 5");
+    expect(html).toContain("Single ingredient confirmed");
+    expect(mocks.queryLog.some((query) => query.table === "nutrition_food_catalog")).toBe(false);
+  });
+
+  it("does not query shared catalog data when private authoring access is unavailable", async () => {
+    mocks.canDraft.mockResolvedValue(false);
+
+    const html = await render({ catalog_q: "oats" });
+
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(html).toContain("Catalog search and food drafting are available");
+  });
+
+  it("clamps catalog pagination to the RPC maximum and omits Next at the bound", async () => {
+    const template = {
+      food_id: "catalog-food",
+      name: "Oats",
+      category: "whole_grains",
+      subcategory: null,
+      allergens: [],
+      allergen_review_status: "reviewed",
+      is_single_ingredient_confirmed: true,
+      nutrients_per_100g: {},
+      full_nutrients: {},
+      portions_grams: [],
+      source: "usda",
+      status: "approved",
+      revision: 1,
+      facts_revision: 1,
+    };
+    mocks.rpc.mockResolvedValue({
+      data: Array.from({ length: 50 }, (_, index) => ({ ...template, food_id: `catalog-food-${index}` })),
+      error: null,
+    });
+
+    const html = await render({ catalog_q: "oats", catalog_offset: "100001" });
+
+    expect(mocks.rpc).toHaveBeenCalledWith("search_whole_food_catalog", expect.objectContaining({ p_offset: 100000, p_limit: 50 }));
+    expect(html).not.toContain("Next results");
   });
 });

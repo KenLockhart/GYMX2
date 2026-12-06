@@ -17,7 +17,9 @@ type CalculatorDraft = {
   age: string;
   sex: string;
   weight: string;
+  weightKg: number | null;
   heightCm: string;
+  heightCentimeters: number | null;
   heightFeet: string;
   heightInches: string;
   attestsHealthyAdult: boolean;
@@ -30,11 +32,13 @@ type CalculatorDraft = {
 };
 
 const EMPTY_DRAFT: CalculatorDraft = {
-  units: "metric",
+  units: "us",
   age: "",
   sex: "",
   weight: "",
+  weightKg: null,
   heightCm: "",
+  heightCentimeters: null,
   heightFeet: "",
   heightInches: "",
   attestsHealthyAdult: false,
@@ -90,27 +94,6 @@ export function NutritionCalculator() {
   const [draft, setDraft] = useState<CalculatorDraft>(EMPTY_DRAFT);
   const [outputsHidden, setOutputsHidden] = useState(false);
   const estimates = useMemo(() => {
-    const weightInput = numericValue(draft.weight);
-    const weightKg = weightInput === null
-      ? undefined
-      : draft.units === "metric"
-        ? weightInput
-        : poundsToKilograms(weightInput);
-
-    let heightCm: number | undefined;
-    if (draft.units === "metric") {
-      const value = numericValue(draft.heightCm);
-      heightCm = value === null ? undefined : value;
-    } else {
-      const feet = numericValue(draft.heightFeet);
-      const inches = numericValue(draft.heightInches);
-      const totalInches = feet === null || inches === null ||
-        !Number.isSafeInteger(feet) || !Number.isSafeInteger(inches)
-        ? null
-        : feetAndInchesToInches(feet, inches);
-      heightCm = totalInches === null ? undefined : inchesToCentimeters(totalInches);
-    }
-
     const age = numericValue(draft.age);
     const sex = draft.sex === "male" || draft.sex === "female" ? draft.sex : null;
     const manualRestingKcal = numericValue(draft.manualRestingKcal);
@@ -122,8 +105,8 @@ export function NutritionCalculator() {
     return calculateNutritionEstimates({
       age: age === null ? undefined : age,
       sex,
-      weightKg,
-      heightCm,
+      weightKg: draft.weightKg ?? undefined,
+      heightCm: draft.heightCentimeters ?? undefined,
       attestsHealthyAdult: draft.attestsHealthyAdult,
       notPregnantOrBreastfeeding: draft.notPregnantOrBreastfeeding,
       manualRestingKcal,
@@ -140,16 +123,14 @@ export function NutritionCalculator() {
   function switchUnits(units: UnitSystem) {
     if (units === draft.units) return;
     if (units === "us") {
-      const weight = numericValue(draft.weight);
-      const heightCm = numericValue(draft.heightCm);
-      const totalInches = heightCm !== null && Number.isFinite(heightCm) && heightCm > 0
-        ? Math.round(centimetersToInches(heightCm))
+      const totalInches = draft.heightCentimeters !== null
+        ? Math.round(centimetersToInches(draft.heightCentimeters))
         : null;
       setDraft((current) => ({
         ...current,
         units,
-        weight: weight !== null && Number.isFinite(weight) && weight > 0
-          ? String(Math.round(kilogramsToPounds(weight) * 10) / 10)
+        weight: current.weightKg !== null
+          ? String(Math.round(kilogramsToPounds(current.weightKg) * 10) / 10)
           : "",
         heightCm: "",
         heightFeet: totalInches === null ? "" : String(Math.floor(totalInches / 12)),
@@ -158,22 +139,15 @@ export function NutritionCalculator() {
       return;
     }
 
-    const weight = numericValue(draft.weight);
-    const feet = numericValue(draft.heightFeet);
-    const inches = numericValue(draft.heightInches);
-    const totalInches = feet === null || inches === null ||
-      !Number.isSafeInteger(feet) || !Number.isSafeInteger(inches)
-      ? null
-      : feetAndInchesToInches(feet, inches);
     setDraft((current) => ({
       ...current,
       units,
-      weight: weight !== null && Number.isFinite(weight) && weight > 0
-        ? String(Math.round(poundsToKilograms(weight) * 10) / 10)
+      weight: current.weightKg !== null
+        ? String(Math.round(current.weightKg * 10) / 10)
         : "",
       heightFeet: "",
       heightInches: "",
-      heightCm: totalInches === null ? "" : String(Math.round(inchesToCentimeters(totalInches) * 10) / 10),
+      heightCm: current.heightCentimeters === null ? "" : String(Math.round(current.heightCentimeters * 10) / 10),
     }));
   }
 
@@ -230,14 +204,42 @@ export function NutritionCalculator() {
             value={draft.weight}
             min={draft.units === "metric" ? 1 : 1}
             max={draft.units === "metric" ? 700 : 1543}
-            onChange={(weight) => setDraft((current) => ({ ...current, weight }))}
+            onChange={(weight) => setDraft((current) => {
+              const value = numericValue(weight);
+              const weightKg = value === null || !Number.isFinite(value) || value <= 0
+                ? null
+                : current.units === "metric" ? value : poundsToKilograms(value);
+              return { ...current, weight, weightKg };
+            })}
           />
           {draft.units === "metric" ? (
-            <NumberField id="calculator-height-cm" label="Height (cm)" value={draft.heightCm} min={1} max={300} onChange={(heightCm) => setDraft((current) => ({ ...current, heightCm }))} />
+            <NumberField id="calculator-height-cm" label="Height (cm)" value={draft.heightCm} min={1} max={300} onChange={(heightCm) => setDraft((current) => {
+              const value = numericValue(heightCm);
+              const heightCentimeters = value === null || !Number.isFinite(value) || value <= 0 ? null : value;
+              return { ...current, heightCm, heightCentimeters };
+            })} />
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              <NumberField id="calculator-height-ft" label="Height (ft)" value={draft.heightFeet} min={1} max={10} step="1" onChange={(heightFeet) => setDraft((current) => ({ ...current, heightFeet }))} />
-              <NumberField id="calculator-height-in" label="Height (in)" value={draft.heightInches} min={0} max={11} step="1" onChange={(heightInches) => setDraft((current) => ({ ...current, heightInches }))} />
+              <NumberField id="calculator-height-ft" label="Height (ft)" value={draft.heightFeet} min={1} max={10} step="1" onChange={(heightFeet) => setDraft((current) => {
+                const feet = numericValue(heightFeet);
+                const inches = numericValue(current.heightInches);
+                const totalInches = feet === null || inches === null ||
+                  !Number.isSafeInteger(feet) || !Number.isSafeInteger(inches)
+                  ? null
+                  : feetAndInchesToInches(feet, inches);
+                const heightCentimeters = totalInches === null ? null : inchesToCentimeters(totalInches);
+                return { ...current, heightFeet, heightCentimeters };
+              })} />
+              <NumberField id="calculator-height-in" label="Height (in)" value={draft.heightInches} min={0} max={11} step="1" onChange={(heightInches) => setDraft((current) => {
+                const feet = numericValue(current.heightFeet);
+                const inches = numericValue(heightInches);
+                const totalInches = feet === null || inches === null ||
+                  !Number.isSafeInteger(feet) || !Number.isSafeInteger(inches)
+                  ? null
+                  : feetAndInchesToInches(feet, inches);
+                const heightCentimeters = totalInches === null ? null : inchesToCentimeters(totalInches);
+                return { ...current, heightInches, heightCentimeters };
+              })} />
             </div>
           )}
         </div>

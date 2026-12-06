@@ -49,9 +49,11 @@ describe("private nutrition meal plan grocery math", () => {
     expect(scalePlanIngredientAmount(50, 3, 0)).toBeNull();
   });
 
-  it("formats fractional quantities without rounding a supported positive amount to zero", () => {
-    expect(formatPlanQuantity(0.0001, "g")).toBe("0.0001 g");
+  it("formats U.S. and metric equivalents without rounding a supported positive amount to zero", () => {
+    expect(formatPlanQuantity(100, "g")).toBe("3.53 oz (100 g)");
+    expect(formatPlanQuantity(0.0001, "g")).toBe("0.00000353 oz (0.0001 g)");
     expect(formatPlanQuantity(0.000000001, "g")).toBe("0.000000001 g");
+    expect(formatPlanQuantity(1, "serving")).toBe("1 serving");
     expect(formatPlanQuantity(null, "g")).toBe("Amount not specified");
   });
 

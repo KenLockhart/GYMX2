@@ -188,6 +188,7 @@ describe("menus", () => {
       ...ADMIN_NAV.groups.flatMap((g) => g.items),
     ].map((i) => i.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(hrefs).toContain("/admin/food-catalog");
   });
 
   it("keeps baseline Coach and dual-role navigation and gates member tools on active trainer eligibility", () => {
