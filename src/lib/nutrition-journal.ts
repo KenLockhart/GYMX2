@@ -8,6 +8,7 @@ import {
   type NutritionUnit,
   type RecipeIngredientAmount,
 } from "@/lib/nutrition-studio";
+import { convertNutritionInputToCanonical, type NutritionDisplayUnit } from "@/lib/nutrition-us-measurements";
 
 export const JOURNAL_MAX_ENTRIES_PER_DAY = 200;
 export const JOURNAL_HISTORY_PAGE_SIZE = 20;
@@ -157,9 +158,28 @@ export function parsePositiveJournalAmount(value: unknown, maximum = JOURNAL_MAX
 
 export function waterToMillilitres(value: unknown, unit: unknown): number | null {
   const amount = parsePositiveJournalAmount(value, JOURNAL_MAX_WATER_ML);
-  if (amount === null || (unit !== "mL" && unit !== "L")) return null;
-  const millilitres = amount * (unit === "L" ? 1000 : 1);
+  if (amount === null) return null;
+  let millilitres: number;
+  if (unit === "L") {
+    millilitres = amount * 1000;
+  } else if (unit === "mL") {
+    millilitres = amount;
+  } else if (typeof unit === "string") {
+    const converted = convertNutritionInputToCanonical(amount, unit as NutritionDisplayUnit);
+    if (!converted.ok || converted.value.unit !== "ml") return null;
+    millilitres = converted.value.amount;
+  } else {
+    return null;
+  }
   return Number.isFinite(millilitres) && millilitres <= JOURNAL_MAX_WATER_ML ? millilitres : null;
+}
+
+export function journalEntryHasConvertiblePortion(entry: NutritionJournalEntry): boolean | null {
+  if (
+    (entry.entry_type !== "food" && entry.entry_type !== "manual_food") ||
+    !entry.food_snapshot || entry.amount === null || !entry.amount_unit
+  ) return null;
+  return convertAmountToBasis(entry.food_snapshot, Number(entry.amount), entry.amount_unit) !== null;
 }
 
 export function formatJournalDay(day: string, locale = "en-US"): string {

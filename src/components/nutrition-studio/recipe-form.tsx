@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionForm, Field, FormStatus, SubmitButton } from "@/components/form-parts";
 import {
   calculateRecipeNutrition,
@@ -12,6 +12,16 @@ import {
   type NutritionUnit,
   type RecipeIngredientAmount,
 } from "@/lib/nutrition-studio";
+import {
+  convertCanonicalNutritionAmountToDisplay,
+  convertNutritionInputToCanonical,
+  formatNutritionInputAmount,
+  formatNutritionUnitEquivalents,
+  NUTRITION_DISPLAY_UNITS,
+  nutritionInputDisplayBounds,
+  preferredUsNutritionUnit,
+  type NutritionDisplayUnit,
+} from "@/lib/nutrition-us-measurements";
 import type { ActionState } from "@/lib/types";
 import type { NutritionFoodRecord } from "./food-entry-form";
 import { T } from "@/i18n/t";
@@ -49,10 +59,30 @@ type DraftIngredient = {
   key: string;
   id: string | null;
   foodId: string | null;
+  // `amount` and `unit` are the exact canonical values posted to the action.
   amount: string;
   unit: NutritionUnit;
+  inputAmount: string;
+  inputUnit: NutritionDisplayUnit;
+  amountError: string;
   foodSnapshot: FoodNutritionSnapshot;
 };
+
+function unitLabel(unit: NutritionDisplayUnit): string {
+  return NUTRITION_DISPLAY_UNITS.find((item) => item.value === unit)?.label ?? unit;
+}
+
+function displayAmount(
+  amount: string,
+  unit: NutritionUnit,
+  inputUnit: NutritionDisplayUnit,
+  food: FoodNutritionSnapshot,
+): string {
+  return formatNutritionInputAmount(amount, unit, inputUnit, 2, {
+    servingMassG: food.servingMassG,
+    servingVolumeMl: food.servingVolumeMl,
+  });
+}
 
 export function resolveSelectedRecipeFoodId(
   foods: readonly { id: string }[],
@@ -107,8 +137,16 @@ export function RecipeForm({
   const [scaleTarget, setScaleTarget] = useState(String(initial?.servings ?? 2));
   const [selectedFoodId, setSelectedFoodId] = useState(foods[0]?.id ?? "");
   const effectiveSelectedFoodId = resolveSelectedRecipeFoodId(foods, selectedFoodId);
+  const initialNewAmount = convertNutritionInputToCanonical("1", "oz");
   const [newAmount, setNewAmount] = useState("1");
-  const [newUnit, setNewUnit] = useState<NutritionUnit>("serving");
+  const [newUnit, setNewUnit] = useState<NutritionDisplayUnit>("oz");
+  const [newCanonicalAmount, setNewCanonicalAmount] = useState<number | null>(
+    initialNewAmount.ok ? initialNewAmount.value.amount : null,
+  );
+  const [newCanonicalUnit, setNewCanonicalUnit] = useState<NutritionUnit>(
+    initialNewAmount.ok ? initialNewAmount.value.unit : "g",
+  );
+  const [newAmountError, setNewAmountError] = useState("");
   const [scaleError, setScaleError] = useState("");
   const [lines, setLines] = useState<DraftIngredient[]>(() =>
     (initial?.ingredients ?? []).map((item) => ({
@@ -117,14 +155,23 @@ export function RecipeForm({
       foodId: item.food_id,
       amount: String(item.amount),
       unit: item.amount_unit,
+      inputAmount: formatNutritionInputAmount(String(item.amount), item.amount_unit, preferredUsNutritionUnit(item.amount_unit)),
+      inputUnit: preferredUsNutritionUnit(item.amount_unit),
+      amountError: "",
       foodSnapshot: snapshotFromSavedIngredient(item),
     })),
   );
+  const lineAmountInputs = useRef(new Map<string, HTMLInputElement>());
+  useEffect(() => {
+    for (const line of lines) {
+      lineAmountInputs.current.get(line.key)?.setCustomValidity(line.amountError);
+    }
+  }, [lines]);
   const foodsById = useMemo(() => new Map(foods.map((item) => [item.id, item])), [foods]);
 
   const previewIngredients = useMemo<RecipeIngredientAmount[]>(() =>
     lines.flatMap((line) => {
-      const amount = parsePositivePortion(line.amount);
+      const amount = line.amountError ? null : parsePositivePortion(line.amount);
       const food = line.foodId === line.foodSnapshot.foodId
         ? line.foodSnapshot
         : line.foodId ? foodsById.get(line.foodId) ? snapshotFromFood(foodsById.get(line.foodId)!) : null : null;
@@ -136,35 +183,131 @@ export function RecipeForm({
   const hiddenIngredients = JSON.stringify(lines.map((line) => ({
     id: line.id,
     food_id: line.foodId,
-    amount: line.amount,
+    amount: line.amountError ? null : parsePositivePortion(line.amount),
     unit: line.unit,
   })));
+  const newAmountCanonical = newCanonicalAmount === null || newAmountError
+    ? { ok: false as const, error: newAmountError || "Enter a finite positive amount before adding this ingredient." }
+    : { ok: true as const, value: { amount: newCanonicalAmount, unit: newCanonicalUnit } };
+  const newAmountBounds = nutritionInputDisplayBounds(newUnit, 0);
 
   function updateLine(key: string, updates: Partial<DraftIngredient>) {
     setLines((current) => current.map((line) => {
       if (line.key !== key) return line;
       if (updates.foodId !== undefined && updates.foodId !== line.foodId) {
         const food = updates.foodId ? foodsById.get(updates.foodId) : undefined;
+        const foodSnapshot = food ? snapshotFromFood(food) : line.foodSnapshot;
+        const measurement = {
+          servingMassG: foodSnapshot.servingMassG,
+          servingVolumeMl: foodSnapshot.servingVolumeMl,
+        };
+        const converted = convertCanonicalNutritionAmountToDisplay(line.amount, line.unit, line.inputUnit, measurement);
         return {
           ...line,
           ...updates,
-          foodSnapshot: food ? snapshotFromFood(food) : line.foodSnapshot,
+          foodSnapshot,
+          amount: line.amount,
+          inputAmount: converted === null ? "" : displayAmount(line.amount, line.unit, line.inputUnit, foodSnapshot),
+          amountError: converted === null
+            ? "This unit cannot represent the saved amount without an explicit food measurement. Enter a new amount or choose a compatible unit."
+            : "",
         };
       }
       return { ...line, ...updates };
     }));
   }
 
+  function updateLineAmount(key: string, inputAmount: string, input: HTMLInputElement) {
+    const line = lines.find((item) => item.key === key);
+    if (!line) return;
+    if (inputAmount === "") {
+      input.setCustomValidity("");
+      setLines((current) => current.map((item) => item.key === key
+       ? { ...item, inputAmount, amountError: "Enter a finite positive amount." }
+        : item));
+      return;
+    }
+    const conversion = convertNutritionInputToCanonical(inputAmount, line.inputUnit);
+    input.setCustomValidity(conversion.ok ? "" : conversion.error);
+    setLines((current) => current.map((item) => item.key === key
+      ? conversion.ok
+        ? {
+          ...item,
+          inputAmount,
+          amount: String(conversion.value.amount),
+          unit: conversion.value.unit,
+          amountError: "",
+        }
+        : { ...item, inputAmount, amountError: conversion.error }
+      : item));
+  }
+
+  function updateLineUnit(key: string, inputUnit: NutritionDisplayUnit) {
+    setLines((current) => current.map((line) => {
+      if (line.key !== key) return line;
+      const measurement = {
+        servingMassG: line.foodSnapshot.servingMassG,
+        servingVolumeMl: line.foodSnapshot.servingVolumeMl,
+      };
+      const converted = convertCanonicalNutritionAmountToDisplay(line.amount, line.unit, inputUnit, measurement);
+      return {
+        ...line,
+        inputUnit,
+        inputAmount: converted === null ? "" : displayAmount(line.amount, line.unit, inputUnit, line.foodSnapshot),
+        amount: line.amount,
+        amountError: converted === null
+          ? "This unit cannot represent the saved amount without an explicit food measurement. Enter a new amount or choose a compatible unit."
+          : "",
+      };
+    }));
+  }
+
+  function updateNewAmount(value: string, input: HTMLInputElement) {
+    setNewAmount(value);
+    if (value === "") {
+      setNewCanonicalAmount(null);
+      setNewAmountError("Enter a finite positive amount before adding this ingredient.");
+      input.setCustomValidity("");
+      return;
+    }
+    const converted = convertNutritionInputToCanonical(value, newUnit);
+    setNewCanonicalAmount(converted.ok ? converted.value.amount : null);
+    setNewCanonicalUnit(converted.ok ? converted.value.unit : newCanonicalUnit);
+    setNewAmountError(converted.ok ? "" : converted.error);
+    input.setCustomValidity(converted.ok ? "" : converted.error);
+  }
+
+  function updateNewUnit(unit: NutritionDisplayUnit) {
+    const food = foodsById.get(effectiveSelectedFoodId);
+    const measurement = food ? {
+      servingMassG: food.serving_mass_g,
+      servingVolumeMl: food.serving_volume_ml,
+    } : undefined;
+    const displayed = newCanonicalAmount === null
+      ? null
+      : convertCanonicalNutritionAmountToDisplay(newCanonicalAmount, newCanonicalUnit, unit, measurement);
+    setNewUnit(unit);
+    if (displayed === null) {
+      setNewAmount("");
+      setNewAmountError("This unit cannot represent the saved amount without an explicit food measurement. Enter a new amount or choose a compatible unit.");
+      return;
+    }
+    setNewAmount(formatNutritionInputAmount(newCanonicalAmount, newCanonicalUnit, unit, 2, measurement));
+    setNewAmountError("");
+  }
+
   function addIngredient() {
     const food = foodsById.get(effectiveSelectedFoodId);
-    const amount = parsePositivePortion(newAmount);
-    if (!food || amount === null) return;
+    if (!food || !newAmountCanonical.ok) return;
     setLines((current) => [...current, {
       key: crypto.randomUUID(),
       id: null,
       foodId: food.id,
-      amount: String(amount),
-      unit: newUnit,
+      amount: String(newAmountCanonical.value.amount),
+      unit: newAmountCanonical.value.unit,
+      inputAmount: newAmount,
+      inputUnit: newUnit,
+      amountError: "",
       foodSnapshot: snapshotFromFood(food),
     }]);
   }
@@ -179,10 +322,23 @@ export function RecipeForm({
       return;
     }
     const amountByKey = new Map(scaled.map((item) => [item.id, item.amount]));
-    setLines((current) => current.map((line) => ({
-      ...line,
-      amount: String(amountByKey.get(line.key) ?? line.amount),
-    })));
+    setLines((current) => current.map((line) => {
+      const amount = amountByKey.get(line.key) ?? Number(line.amount);
+      const canonicalAmount = String(amount);
+      const measurement = {
+        servingMassG: line.foodSnapshot.servingMassG,
+        servingVolumeMl: line.foodSnapshot.servingVolumeMl,
+      };
+      const converted = convertCanonicalNutritionAmountToDisplay(canonicalAmount, line.unit, line.inputUnit, measurement);
+      return {
+        ...line,
+        amount: canonicalAmount,
+        inputAmount: converted === null ? "" : displayAmount(canonicalAmount, line.unit, line.inputUnit, line.foodSnapshot),
+        amountError: converted === null
+          ? "This unit cannot represent the saved amount without an explicit food measurement. Enter a new amount or choose a compatible unit."
+          : "",
+      };
+    }));
     setServings(String(target));
   }
 
@@ -233,11 +389,18 @@ export function RecipeForm({
                     {foods.map((food) => <option key={food.id} value={food.id}>{food.name}{food.brand ? ` · ${food.brand}` : ""}</option>)}
                   </select>
                 </label>
-                <Field label="Amount" type="number" min="0.0001" max="1000000" step="any" value={line.amount} onChange={(event) => updateLine(line.key, { amount: event.target.value })} />
+                <div>
+                  <Field ref={(input: HTMLInputElement | null) => {
+                    if (input) lineAmountInputs.current.set(line.key, input);
+                    else lineAmountInputs.current.delete(line.key);
+                  }} label="Amount" type="number" min={nutritionInputDisplayBounds(line.inputUnit, 0)?.min} max={nutritionInputDisplayBounds(line.inputUnit, 0)?.max} step="any" required value={line.inputAmount} onChange={(event) => updateLineAmount(line.key, event.target.value, event.currentTarget)} />
+                  <p className="mt-1 text-xs text-muted">{formatNutritionUnitEquivalents(line.amount, line.unit) ?? ""}</p>
+                  {line.amountError && <p role="alert" className="mt-1 text-xs text-danger">{line.amountError}</p>}
+                </div>
                 <label className="block space-y-1.5">
                   <span className="text-sm font-medium"><T>Unit</T></span>
-                  <select value={line.unit} onChange={(event) => updateLine(line.key, { unit: event.target.value as NutritionUnit })} className="field-input">
-                    <option value="g">g</option><option value="ml">ml</option><option value="serving"><T>serving</T></option>
+                  <select value={line.inputUnit} onChange={(event) => updateLineUnit(line.key, event.target.value as NutritionDisplayUnit)} className="field-input">
+                    {NUTRITION_DISPLAY_UNITS.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}
                   </select>
                 </label>
                 <button type="button" className="btn-secondary px-3 py-2 text-sm" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))}>
@@ -255,14 +418,20 @@ export function RecipeForm({
                 {foods.map((food) => <option key={food.id} value={food.id}>{food.name}{food.brand ? ` · ${food.brand}` : ""}</option>)}
               </select>
             </label>
-            <Field label="Amount" type="number" min="0.0001" max="1000000" step="any" value={newAmount} onChange={(event) => setNewAmount(event.target.value)} />
+            <div>
+              <Field label="Amount" type="number" min={newAmountBounds?.min} max={newAmountBounds?.max} step="any" value={newAmount} onChange={(event) => updateNewAmount(event.target.value, event.currentTarget)} />
+              <p className="mt-1 text-xs text-muted">{newAmountCanonical.ok
+                ? formatNutritionUnitEquivalents(newAmountCanonical.value.amount, newAmountCanonical.value.unit) ?? unitLabel(newUnit)
+                : unitLabel(newUnit)}</p>
+              {!newAmountCanonical.ok && <p role="alert" className="text-xs text-danger">{newAmountCanonical.error}</p>}
+            </div>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium"><T>Unit</T></span>
-              <select value={newUnit} onChange={(event) => setNewUnit(event.target.value as NutritionUnit)} className="field-input">
-                <option value="g">g</option><option value="ml">ml</option><option value="serving"><T>serving</T></option>
+              <select value={newUnit} onChange={(event) => updateNewUnit(event.target.value as NutritionDisplayUnit)} className="field-input">
+                {NUTRITION_DISPLAY_UNITS.map((unit) => <option key={unit.value} value={unit.value}>{unit.label}</option>)}
               </select>
             </label>
-            <button type="button" className="btn-secondary px-3 py-2 text-sm" onClick={addIngredient}>
+            <button type="button" className="btn-secondary px-3 py-2 text-sm" onClick={addIngredient} disabled={!newAmountCanonical.ok || !effectiveSelectedFoodId}>
               <T>Add ingredient</T>
             </button>
           </div>

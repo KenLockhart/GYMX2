@@ -207,7 +207,7 @@ export async function addNutritionJournalWater(
   const waterMl = waterToMillilitres(text(formData, "water_amount"), text(formData, "water_unit"));
   const notes = text(formData, "personal_notes");
   if (expectedRevision === null || waterMl === null || notes.length > 500) {
-    return { error: "Enter a positive water amount in mL or L, up to 10 L per entry." };
+    return { error: "Enter a positive water amount in mL, L, or a supported U.S. volume unit, up to 10 L per entry." };
   }
   const { error } = await context.supabase.rpc("add_private_nutrition_journal_entry", {
     p_entry_date: context.today,
@@ -244,7 +244,7 @@ export async function updateNutritionJournalEntry(
   let waterMl: number | null = null;
   if (mode === "water") {
     waterMl = waterToMillilitres(text(formData, "water_amount"), text(formData, "water_unit"));
-    if (waterMl === null) return { error: "Enter a positive water amount in mL or L, up to 10 L per entry." };
+    if (waterMl === null) return { error: "Enter a positive water amount in mL, L, or a supported U.S. volume unit, up to 10 L per entry." };
   } else if (mode === "food" || mode === "manual_food" || mode === "recipe") {
     mealSlot = text(formData, "meal_slot");
     amount = parsePositiveJournalAmount(text(formData, "amount"), mode === "recipe" ? JOURNAL_MAX_RECIPE_PORTIONS : JOURNAL_MAX_AMOUNT);
