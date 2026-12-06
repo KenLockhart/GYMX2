@@ -13,6 +13,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mock
 import {
   addNutritionJournalFoodOrRecipe,
   addNutritionJournalManualFood,
+  addNutritionJournalWater,
   saveNutritionJournalDay,
 } from "./actions";
 
@@ -37,6 +38,24 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("private journal server actions", () => {
+  it("normalizes an explicit label cup to canonical water millilitres", async () => {
+    const result = await addNutritionJournalWater({}, form({
+      entry_date: today,
+      revision: "3",
+      water_amount: "1",
+      water_unit: "cup_label",
+      personal_notes: "",
+    }));
+
+    expect(result.message).toMatch(/water entry added/i);
+    expect(mocks.rpc).toHaveBeenCalledWith("add_private_nutrition_journal_entry", expect.objectContaining({
+      p_entry_type: "water",
+      p_water_ml: 240,
+      p_amount: null,
+      p_amount_unit: null,
+    }));
+  });
+
   it("rejects forged prior and future days before making an RPC call", async () => {
     for (const entry_date of ["2026-03-07", "2026-03-09"]) {
       const result = await addNutritionJournalManualFood({}, form({

@@ -1,4 +1,5 @@
 import type { NutrientValues, NutritionUnit } from "@/lib/nutrition-studio";
+import { formatNutritionUnitEquivalents } from "@/lib/nutrition-us-measurements";
 
 export const MEAL_PLAN_MAX_DAYS = 366;
 export const MEAL_PLAN_MAX_MEALS = 1000;
@@ -184,6 +185,10 @@ export function scalePlanIngredientAmount(
 export function formatPlanQuantity(amount: number | null, unit: string): string {
   if (amount === null || !Number.isFinite(amount) || amount <= 0) {
     return "Amount not specified";
+  }
+  if (unit.toLowerCase() === "g" || unit.toLowerCase() === "ml") {
+    const canonicalUnit = unit.toLowerCase() as "g" | "ml";
+    return formatNutritionUnitEquivalents(amount, canonicalUnit) ?? `${amount} ${unit}`;
   }
   // Database amounts and serving ratios can be fractional. Preserve values down to the
   // smallest supported source amount and portion scale instead of rounding them to zero.

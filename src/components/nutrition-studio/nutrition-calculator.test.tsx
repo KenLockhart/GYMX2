@@ -10,6 +10,9 @@ describe("NutritionCalculator privacy and controls", () => {
     expect(html).toContain("not saved, sent, or filled from your profile");
     expect(html).toContain('id="calculator-sex"');
     expect(html).toContain('value=""');
+    expect(html).toContain("Weight (lb)");
+    expect(html).toContain("Height (ft)");
+    expect(html).toContain('aria-pressed="true"');
     expect(html).toContain("Hide energy results");
     expect(html).toContain("Clear all inputs and results");
     expect(html).toContain("available only for adults age 18 or older");

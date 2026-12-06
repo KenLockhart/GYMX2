@@ -110,6 +110,54 @@ describe("nutrition authoring server actions", () => {
     expect(mocks.canDraft).toHaveBeenCalledWith("coach");
   });
 
+  it("persists converted food-form measurements as canonical grams and millilitres", async () => {
+    mocks.canDraft.mockResolvedValue(true);
+    const insert = vi.fn().mockResolvedValue({ error: null });
+    mocks.createClient.mockResolvedValue({ from: vi.fn(() => ({ insert })) });
+
+    await expect(createNutritionFood({}, form({
+      name: "Test drink",
+      basis_kind: "per_label_serving",
+      basis_amount: "240",
+      basis_unit: "ml",
+      serving_mass_g: "28.349523125",
+      serving_volume_ml: "240",
+    }))).resolves.toEqual({ message: "Food saved to your private library." });
+
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({
+      basis_kind: "per_label_serving",
+      basis_amount: 240,
+      basis_unit: "ml",
+      serving_mass_g: 28.349523125,
+      serving_volume_ml: 240,
+    }));
+  });
+
+  it("rejects display-only units if a client bypasses food-form canonical normalization", async () => {
+    mocks.canDraft.mockResolvedValue(true);
+
+    await expect(createNutritionFood({}, form({
+      name: "Invalid label unit",
+      basis_kind: "per_label_serving",
+      basis_amount: "1",
+      basis_unit: "cup_label",
+    }))).resolves.toEqual({ error: "Choose grams, milliliters, or servings for the label basis." });
+
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
+  it("rejects display-only recipe units before database persistence", async () => {
+    mocks.canDraft.mockResolvedValue(true);
+
+    await expect(savePrivateNutritionRecipe({}, form({
+      title: "Private breakfast",
+      servings: "1",
+      ingredients_json: JSON.stringify([{ food_id: foodId, amount: 1, unit: "oz" }]),
+    }))).resolves.toEqual({ error: "Ingredient portions must be finite positive amounts with a selected unit." });
+
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
   it("allows a pending Nutritionist to save a private recipe draft through the guarded RPC", async () => {
     mocks.canDraft.mockResolvedValue(true);
     const rpc = vi.fn().mockResolvedValue({ data: recipeId, error: null });
