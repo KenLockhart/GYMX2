@@ -2,7 +2,7 @@ begin;
 -- Let the restricted service-role assertion resolve pgTAP helpers inside this
 -- transaction; the rollback below restores the original schema privilege.
 grant usage on schema extensions to service_role;
-select plan(39);
+select plan(42);
 
 insert into auth.users (id, email, raw_user_meta_data) values
   ('d9000000-0000-4000-8000-000000000001', 'remove-admin@example.test', '{"display_name":"Removal Admin"}'),
@@ -42,6 +42,14 @@ insert into public.purchases (
   'dc000000-0000-4000-8000-000000000004',
   'd9000000-0000-4000-8000-000000000006',
   'Later rate-change purchase', 10000, 1000, 'cs_affiliate_rate_member_0004', 'membership'
+), (
+  'dc000000-0000-4000-8000-000000000005',
+  'd9000000-0000-4000-8000-000000000006',
+  'Legacy direct-write compatibility purchase', 10000, 1000, 'cs_affiliate_legacy_0005', 'membership'
+), (
+  'dc000000-0000-4000-8000-000000000006',
+  'd9000000-0000-4000-8000-000000000006',
+  'Guard rejection test purchase', 10000, 1000, 'cs_affiliate_guard_0006', 'membership'
 );
 insert into public.commissions (
   id, affiliate_id, kind, purchase_id, referred_user_id, description,
@@ -68,6 +76,52 @@ insert into public.commissions (
   1000, 'pending', now() - interval '60 days'
 );
 
+-- Expand-phase compatibility: old service writers may insert one row only for an active approved affiliate.
+-- This does not make separate legacy sale/signup writes atomic.
+set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
+select lives_ok(
+  $$insert into public.commissions (
+      id,affiliate_id,kind,purchase_id,referred_user_id,description,base_cents,rate,amount_cents,available_at
+    ) values (
+      'db000000-0000-4000-8000-000000000005',
+      'd9000000-0000-4000-8000-000000000005','sale',
+      'dc000000-0000-4000-8000-000000000005',
+      'd9000000-0000-4000-8000-000000000006',
+      'Legacy direct sale',10000,'10%',1000,now() - interval '60 days'
+    )$$,
+  'legacy service INSERT remains compatible for an approved affiliate during expand'
+);
+reset role;
+update public.affiliates set status='paused' where user_id='d9000000-0000-4000-8000-000000000005';
+set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
+select throws_ok(
+  $$insert into public.commissions (
+      id,affiliate_id,kind,purchase_id,referred_user_id,description,base_cents,rate,amount_cents,available_at
+    ) values (
+      'db000000-0000-4000-8000-000000000006',
+      'd9000000-0000-4000-8000-000000000005','sale',
+      'dc000000-0000-4000-8000-000000000006',
+      'd9000000-0000-4000-8000-000000000006',
+      'Paused affiliate direct sale',10000,'10%',1000,now()
+    )$$,
+  '23514',null,'legacy INSERT is rejected for a paused affiliate'
+);
+select throws_ok(
+  $$insert into public.commissions (
+      id,affiliate_id,kind,purchase_id,referred_user_id,description,base_cents,rate,amount_cents,available_at
+    ) values (
+      'db000000-0000-4000-8000-000000000007',
+      'd9000000-0000-4000-8000-000000000099','sale',
+      'dc000000-0000-4000-8000-000000000006',
+      'd9000000-0000-4000-8000-000000000006',
+      'Missing affiliate direct sale',10000,'10%',1000,now()
+    )$$,
+  '23514',null,'legacy INSERT is rejected for a missing affiliate'
+);
+reset role;
+update public.affiliates set status='approved' where user_id='d9000000-0000-4000-8000-000000000005';
 select throws_ok(
   $$select public.admin_remove_affiliate('d9000000-0000-4000-8000-000000000002', 'Admin removal reason')$$,
   '42501', null, 'unauthenticated callers cannot remove affiliates'
@@ -174,7 +228,7 @@ select is(
 );
 select throws_ok(
   $$insert into public.commissions (affiliate_id, kind, referred_user_id, description, base_cents, rate, amount_cents, available_at) values ('d9000000-0000-4000-8000-000000000002', 'signup', 'd9000000-0000-4000-8000-000000000004', 'Direct insert', 0, '$5 flat', 500, now())$$,
-  '42501', null, 'service callers must use the row-locking commission RPC'
+  '23514', null, 'the temporary compatibility trigger rejects direct inserts after removal'
 );
 select lives_ok(
   $$update public.commissions set status = 'void' where id = 'db000000-0000-4000-8000-000000000001' and status = 'pending'$$,

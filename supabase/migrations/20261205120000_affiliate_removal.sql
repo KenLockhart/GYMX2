@@ -144,8 +144,43 @@ $$;
 revoke all on function public.admin_remove_affiliate(uuid, text) from public, anon;
 grant execute on function public.admin_remove_affiliate(uuid, text) to authenticated;
 
--- All new commission rows must be written in one locked, service-only transaction. Exact retries
--- of an existing sale or first-purchase bonus remain harmless after removal; new rows do not.
+-- The atomic service RPC is the new writer. During this expand phase, retain the existing
+-- service INSERT grant so older server versions continue to work; this trigger serializes each
+-- legacy row with removal and permits only active approved affiliates. It does not make separate
+-- legacy sale/signup inserts atomic. Migration 20261205120100 revokes the compatibility grant only
+-- after every old writer is proven drained.
+create function private.guard_affiliate_commission_insert()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  affiliate_status public.affiliate_status;
+  affiliate_removed_at timestamptz;
+begin
+  select affiliate.status, affiliate.removed_at
+    into affiliate_status, affiliate_removed_at
+  from public.affiliates as affiliate
+  where affiliate.user_id = new.affiliate_id
+  for update;
+
+  if not found
+    or affiliate_status is distinct from 'approved'::public.affiliate_status
+    or affiliate_removed_at is not null
+  then
+    raise exception 'New commissions require an active approved affiliate'
+      using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$$;
+revoke all on function private.guard_affiliate_commission_insert() from public, anon, authenticated, service_role;
+
+create trigger commissions_guard_active_affiliate
+before insert on public.commissions
+for each row execute function private.guard_affiliate_commission_insert();
 create function public.record_affiliate_commissions(target_affiliate_id uuid, target_rows jsonb)
 returns integer
 language plpgsql
@@ -289,4 +324,4 @@ end;
 $$;
 revoke all on function public.record_affiliate_commissions(uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.record_affiliate_commissions(uuid, jsonb) to service_role;
-revoke insert on public.commissions from service_role;
+-- Keep the baseline service_role INSERT grant until migration 20261205120100 contracts old writers.
