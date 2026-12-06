@@ -388,10 +388,10 @@ select is((select count(*)::integer from public.nutrition_meal_plans
 select is(public.can_author_private_nutrition_content(), false,
   'admin authoring access fails closed');
 select throws_ok($$select public.create_private_nutrition_meal_plan('Admin plan', 1, false)$$,
-  '42501', 'Approved nutrition professional access required', 'admin cannot create a new plan');
+  '42501', 'Private Nutritionist draft access required', 'admin cannot create a new plan');
 select throws_ok($$select public.update_private_nutrition_meal_plan(
   'a5200000-0000-4000-8000-000000000003', 1, 'Admin edit', 1, false)$$,
-  '42501', 'Approved nutrition professional access required', 'admin cannot edit legacy plan structure');
+  '42501', 'Private Nutritionist draft access required', 'admin cannot edit legacy plan structure');
 select is(public.delete_private_nutrition_meal_plan('a5200000-0000-4000-8000-000000000003'), true,
   'admin can delete their own legacy plan');
 reset role;
@@ -406,10 +406,10 @@ select is((select count(*)::integer from public.nutrition_meal_plans
 select is(public.can_author_private_nutrition_content(), false,
   'moderator authoring access fails closed');
 select throws_ok($$select public.create_private_nutrition_meal_plan('Moderator plan', 1, false)$$,
-  '42501', 'Approved nutrition professional access required', 'moderator cannot create a plan');
+  '42501', 'Private Nutritionist draft access required', 'moderator cannot create a plan');
 select throws_ok($$select public.duplicate_private_nutrition_meal_plan(
   'a5200000-0000-4000-8000-000000000004', 'Moderator copy', false)$$,
-  '42501', 'Approved nutrition professional access required', 'moderator cannot duplicate a plan');
+  '42501', 'Private Nutritionist draft access required', 'moderator cannot duplicate a plan');
 select is(public.delete_private_nutrition_meal_plan('a5200000-0000-4000-8000-000000000004'), true,
   'moderator can delete their own legacy plan');
 
@@ -424,7 +424,7 @@ select is((select count(*)::integer from public.nutrition_meal_plans
   'member can read their own legacy plan');
 select throws_ok($$select public.update_private_nutrition_meal_plan(
   current_setting('test.cleanup_plan_id')::uuid, 1, 'Member edit', 1, false)$$,
-  '42501', 'Approved nutrition professional access required',
+  '42501', 'Private Nutritionist draft access required',
   'member cannot structurally edit a legacy plan');
 select set_config('test.cleanup_manual_item_id', public.add_private_nutrition_grocery_item(
   current_setting('test.cleanup_list_id')::uuid, 'Lemons', 2, 'serving', 'produce')::text, true);
