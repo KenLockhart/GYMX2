@@ -9,7 +9,6 @@ import {
   PROMPT_CHIPS,
   READINESS_LABELS,
   SAMPLE_PROMPT,
-  TRY_IT_PROMPT,
   auditHref,
   auditRpcArgs,
   connectSteps,

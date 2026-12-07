@@ -40,10 +40,7 @@ describe("ConnectPanel", () => {
   });
 
   it("speaks Spanish", () => {
-    const html = renderToStaticMarkup(createElement(I18nProvider, {
-      locale: "es",
-      children: createElement(ConnectPanel, { origin: "https://gymx2.test" }),
-    }));
+    const html = renderToStaticMarkup(<I18nProvider locale="es"><ConnectPanel origin="https://gymx2.test" /></I18nProvider>);
     expect(html).toContain("Elige tu agente");
     expect(html).toContain("Crear una clave de API");
     expect(html).toContain("Añade GYMX2 a Claude (web &amp; desktop)");
