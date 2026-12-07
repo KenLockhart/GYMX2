@@ -24,6 +24,8 @@ type Props = {
   initialAnswers: MemberIntakeDraft;
   step: number;
   coach: PendingIntakeBooking | null;
+  /** A connected Nutritionist to share with on finish, for members with no trainer booking. */
+  nutritionist?: { coachId: string; coachName: string } | null;
   returnTo?: string | null;
   error?: string | null;
 };
@@ -59,7 +61,7 @@ function isSelected(value: unknown, option: string) {
   return Array.isArray(value) && value.includes(option);
 }
 
-export function MemberIntakeWizard({ initialAnswers, step, coach, returnTo, error: initialError }: Props) {
+export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist = null, returnTo, error: initialError }: Props) {
   const t = useT().intake;
   const router = useRouter();
   const [answers, setAnswers] = useState<MemberIntakeDraft>(() => ({
@@ -108,6 +110,7 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, returnTo, erro
         answers,
         step,
         coach: coach ? { coachId: coach.coachId, bookingId: coach.bookingId } : null,
+        nutritionistId: coach ? null : nutritionist?.coachId ?? null,
         consent,
         submitterValue: submitter?.value ?? null,
         returnTo,
@@ -416,7 +419,9 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, returnTo, erro
     ? coach.state === "review"
       ? t.subtitleReview(coach.coachName)
       : t.subtitleNew(coach.coachName)
-    : t.subtitleUpdate;
+    : nutritionist
+      ? t.subtitleReview(nutritionist.coachName)
+      : t.subtitleUpdate;
 
   return (
     <section className="mx-auto w-full max-w-3xl space-y-6">
@@ -443,7 +448,7 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, returnTo, erro
         {renderStep()}
 
         {formError && <p role="alert" className="rounded-lg border border-danger/50 bg-danger/5 p-3 text-sm text-danger">{errorText}</p>}
-        {step === 8 && !coach && <p className="rounded-lg border border-border bg-surface-raised p-3 text-sm text-muted">{t.bookingNeeded}</p>}
+        {step === 8 && !coach && !nutritionist && <p className="rounded-lg border border-border bg-surface-raised p-3 text-sm text-muted">{t.bookingNeeded}</p>}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           {step < 8 ? (

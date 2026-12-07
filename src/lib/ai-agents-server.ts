@@ -29,6 +29,17 @@ export async function loadMyAiAgentStatus(): Promise<AiAgentStatus | null> {
   return data as AiAgentStatus;
 }
 
+/** How many of the Nutritionist's members allow AI access, and how many of those share their intake. */
+export async function loadMyAiAgentMemberCounts(): Promise<{ allow_ai_access: number; intake_shared: number } | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("count_my_ai_agent_members");
+  if (error || !data || typeof data !== "object") return null;
+  const counts = data as { allow_ai_access?: unknown; intake_shared?: unknown };
+  return typeof counts.allow_ai_access === "number" && typeof counts.intake_shared === "number"
+    ? { allow_ai_access: counts.allow_ai_access, intake_shared: counts.intake_shared }
+    : null;
+}
+
 export async function loadMyAiAgentConnections(): Promise<AiAgentConnection[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("list_my_ai_agent_connections");

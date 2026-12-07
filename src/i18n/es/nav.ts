@@ -36,6 +36,8 @@ export const nav: Messages["nav"] = {
     "/progress": "Progreso",
     "/checkin": "Check-in semanal",
     "/messages": "Mensajes",
+    "/intake/sharing": "Compartir mi cuestionario",
+    "/nutrition/members": "Cuestionarios compartidos",
   },
   nutritionistLinks: {
     "/dashboard": "Inicio",
@@ -44,6 +46,7 @@ export const nav: Messages["nav"] = {
     "/community": "Comunidad",
     "/armory/payouts": "Ingresos",
     "/ai-agents": "Agentes de IA",
+    "/nutrition/members": "Cuestionarios compartidos",
     "/profile/coach": "Mi perfil",
     "/affiliate": "Programa de afiliados",
     "/membership": "Membresía de GYMX2",

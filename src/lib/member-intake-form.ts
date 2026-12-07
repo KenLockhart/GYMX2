@@ -19,6 +19,7 @@ export function prepareMemberIntakeFormData(
     answers: MemberIntakeDraft;
     step: number;
     coach: IntakeFormCoach;
+    nutritionistId?: string | null;
     consent: boolean;
     submitterValue: string | null;
     returnTo?: string | null;
@@ -30,6 +31,8 @@ export function prepareMemberIntakeFormData(
   formData.set("direction", input.submitterValue === "back" ? "back" : "next");
   formData.set("coach_id", input.coach?.coachId ?? "");
   formData.set("booking_id", input.coach?.bookingId ?? "");
+  // Only without a trainer booking: finishing then shares with this connected Nutritionist.
+  formData.set("nutritionist_id", input.coach ? "" : input.nutritionistId ?? "");
   formData.set("consent", input.consent ? "true" : "false");
   formData.set("return_to", safeMemberIntakeReturnPath(input.returnTo) ?? "");
   return formData;

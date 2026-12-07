@@ -249,11 +249,11 @@ describe("handleMcpHttpRequest", () => {
     const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort();
     const writes = tools.filter((tool) => tool.annotations?.readOnlyHint === false).map((tool) => tool.name).sort();
     expect(readOnly).toEqual([
-      "get_food", "get_meal_plan", "get_recipe", "list_my_meal_plans", "search_foods", "search_recipes",
-      "validate_meal_plan", "whoami",
+      "get_food", "get_meal_plan", "get_member_context", "get_recipe", "list_my_meal_plans", "list_my_members",
+      "search_foods", "search_recipes", "validate_meal_plan", "whoami",
     ]);
     expect(writes).toEqual(["create_meal_plan_draft", "create_recipe", "request_food", "update_meal_plan_draft"]);
-    expect(tools).toHaveLength(12);
+    expect(tools).toHaveLength(14);
     expect(tools.every((tool) => tool.annotations?.destructiveHint === false)).toBe(true);
     expect(tools.some((tool) => /publish|delete|assign|price|send/.test(tool.name))).toBe(false);
   });

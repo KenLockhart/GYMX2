@@ -343,6 +343,17 @@ select is((select count(*)::integer from public.ai_agent_audit_log
   where user_id = 'a64b0000-0000-4000-8000-000000000002' and tool_name = 'get_member_context' and status = 'ok'
     and target_member_id = 'a64b0000-0000-4000-8000-000000000011'), 2, 'each read names the member');
 
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a64b0000-0000-4000-8000-000000000002","role":"authenticated"}';
+select is(public.count_my_ai_agent_members(), '{"allow_ai_access":2,"intake_shared":1}'::jsonb,
+  'A sees how many members allow AI access and how many of those share the intake');
+set local request.jwt.claims = '{"sub":"a64b0000-0000-4000-8000-000000000004","role":"authenticated"}';
+select throws_ok($select public.count_my_ai_agent_members()$, '42501', 'Nutritionist access required',
+  'a trainer-only coach gets no member count');
+set local role anon;
+select ok(not has_function_privilege('anon', 'public.count_my_ai_agent_members()', 'execute'),
+  'anon cannot count members');
+
 -- Gate 4: M2 allowed AI but shared nothing.
 set local role anon;
 select is(public.ai_agent_get_member_context(current_setting('test.a'), 'mcp',

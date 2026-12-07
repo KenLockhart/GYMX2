@@ -396,10 +396,10 @@ describe("OpenAPI document", () => {
     expect(doc.components.securitySchemes.apiKey).toMatchObject({ type: "http", scheme: "bearer" });
     expect(Object.keys(doc.paths).sort()).toEqual([
       "/food-requests", "/foods", "/foods/{id}", "/me", "/meal-plans", "/meal-plans/validate", "/meal-plans/{id}",
-      "/recipes", "/recipes/{id}",
+      "/members", "/members/{id}/context", "/recipes", "/recipes/{id}",
     ]);
-    const serialized = JSON.stringify(doc);
-    expect(serialized).not.toMatch(/"\/members|list_my_members"|get_member_context"/);
+    expect(doc.paths["/members"].get.operationId).toBe("list_my_members");
+    expect(doc.paths["/members/{id}/context"].get.operationId).toBe("get_member_context");
   });
 
   it("offers no delete, patch or publish operations", () => {

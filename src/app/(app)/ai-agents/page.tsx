@@ -9,6 +9,7 @@ import { T } from "@/i18n/t";
 import { READINESS_LABELS, draftReadiness } from "@/lib/ai-agents";
 import {
   loadMyAiAgentConnections,
+  loadMyAiAgentMemberCounts,
   loadMyAiAgentStatus,
   loadMyAiDrafts,
   siteOrigin,
@@ -39,7 +40,11 @@ export default async function AiAgentsPage() {
     );
   }
 
-  const [connections, drafts] = await Promise.all([loadMyAiAgentConnections(), loadMyAiDrafts(10)]);
+  const [connections, drafts, memberCounts] = await Promise.all([
+    loadMyAiAgentConnections(),
+    loadMyAiDrafts(10),
+    loadMyAiAgentMemberCounts(),
+  ]);
   const ready = status.state === "ready";
   const origin = siteOrigin();
   const date = (value: string) => new Date(value).toLocaleDateString(LOCALE_TAG[locale], { dateStyle: "medium" });
@@ -73,14 +78,20 @@ export default async function AiAgentsPage() {
             <li><T>Check a meal plan and show GYMX2&apos;s computed calories and macros</T></li>
             <li><T>Save meal plans and recipes as private drafts for you to review</T></li>
             <li><T>Ask GYMX2 to add a missing food</T></li>
+            <li><T>Read the intake a member shares with you, while they allow AI access</T></li>
           </ul>
+          {memberCounts && (
+            <p className="mt-3 text-sm">
+              <T vars={{ count: memberCounts.allow_ai_access, shared: memberCounts.intake_shared }}>{"Members who allow AI access: {count} ({shared} sharing their intake)"}</T>
+            </p>
+          )}
         </div>
         <div>
           <h3 className="font-semibold"><T>It can&apos;t</T></h3>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
             <li><T>Publish, price, assign, send or delete anything</T></li>
             <li><T>Make up foods or nutrition numbers</T></li>
-            <li><T>See your members&apos; details. Member access isn&apos;t available to agents yet.</T></li>
+            <li><T>See a member&apos;s intake unless the member shares it with you and allows AI access</T></li>
             <li><T>See other Nutritionists&apos; plans or recipes</T></li>
           </ul>
         </div>

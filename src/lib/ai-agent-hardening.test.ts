@@ -291,7 +291,7 @@ describe("request limits", () => {
       }
     };
     walk(join(process.cwd(), "src/app/api/v1"));
-    expect(routes.length).toBe(10);
+    expect(routes.length).toBe(12);
     for (const route of routes) {
       expect(readFileSync(route, "utf8")).toMatch(/^export const maxDuration = 30;$/m);
     }

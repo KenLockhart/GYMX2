@@ -313,6 +313,34 @@ begin
 end;
 $$;
 
+-- For the AI Agents page: how many of the signed-in Nutritionist's members allow AI access,
+-- and how many of those also share their intake (what the agent can actually read).
+create function public.count_my_ai_agent_members()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  caller uuid := (select auth.uid());
+begin
+  if caller is null
+     or not (select private.has_professional_capability(caller, 'nutrition_education')) then
+    raise exception 'Nutritionist access required' using errcode = '42501';
+  end if;
+  return (
+    select jsonb_build_object(
+      'allow_ai_access', count(*),
+      'intake_shared', count(*) filter (where exists (
+        select 1 from public.member_intake_nutritionist_shares s
+        where s.coach_id = c.coach_id and s.member_id = c.member_id)))
+    from public.member_ai_agent_consents c
+    where c.coach_id = caller and c.allow_ai_agent_access and c.revoked_at is null
+  );
+end;
+$$;
+
 -- ---------------------------------------------------------------------------------------
 -- AI agent member tools.
 -- ---------------------------------------------------------------------------------------
@@ -596,6 +624,7 @@ revoke all on function
   public.complete_member_intake_for_nutritionist(jsonb, uuid, boolean),
   public.list_my_nutritionist_sharing(),
   public.list_my_shared_member_intakes(uuid),
+  public.count_my_ai_agent_members(),
   private.ai_agent_denial_message(text),
   private.ai_agent_member_first_name(text),
   private.ai_agent_intake_written_keys(),
@@ -613,7 +642,8 @@ grant execute on function
   public.set_my_intake_nutritionist_share(uuid, boolean),
   public.complete_member_intake_for_nutritionist(jsonb, uuid, boolean),
   public.list_my_nutritionist_sharing(),
-  public.list_my_shared_member_intakes(uuid)
+  public.list_my_shared_member_intakes(uuid),
+  public.count_my_ai_agent_members()
 to authenticated;
 
 -- Connector tools take the API key as their only credential and run as the anon role.

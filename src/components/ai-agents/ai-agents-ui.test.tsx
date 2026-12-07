@@ -36,7 +36,8 @@ describe("ConnectPanel", () => {
     expect(html).toContain("Recommended");
     expect(html).toContain("Coming soon");
     expect(html).toContain("Having trouble?");
-    expect(html).not.toMatch(/members who allow AI access/);
+    expect(html).toMatch(/Show my members who allow AI access/);
+    expect(html).toMatch(/share their intake with you and allow AI access/);
   });
 
   it("speaks Spanish", () => {
