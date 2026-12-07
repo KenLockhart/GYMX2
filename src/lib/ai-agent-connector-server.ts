@@ -28,5 +28,6 @@ export function mcpHttpDeps(): McpHttpDeps {
     rpc: createConnectorRpc(),
     allowedOrigins: siteOrigin,
     allowLocalhostOrigins: process.env.NODE_ENV !== "production",
+    siteOrigin: siteOrigin[0],
   };
 }
