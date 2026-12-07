@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CopyField } from "@/components/copy-field";
+import { ConnectStepList, CopyBlock } from "@/components/ai-agents/connect-steps";
 import { T, useTr } from "@/i18n/t";
 import {
   AGENTS,
@@ -9,6 +9,7 @@ import {
   METHOD_LABELS,
   PROMPT_CHIPS,
   SAMPLE_PROMPT,
+  starterPrompt,
   connectSteps,
   defaultChoice,
   findAgent,
@@ -18,8 +19,8 @@ import {
   type ConnectMethod,
 } from "@/lib/ai-agents";
 
-// Pick an agent, its app and how to connect, then follow the numbered steps. Only API keys
-// work today; the other options are shown as coming soon.
+// Pick an agent, its app and how to connect, then follow the numbered steps. API keys and the
+// Master prompt work today; sign-in and sign-in installs are shown as coming soon.
 export function ConnectPanel({ origin }: { origin: string }) {
   const tr = useTr();
   const [choice, setChoice] = useState(() => defaultChoice("claude"));
@@ -105,7 +106,7 @@ export function ConnectPanel({ origin }: { origin: string }) {
       <fieldset className="space-y-3">
         <legend className="text-lg font-semibold"><T>How to connect</T></legend>
         <div className="grid gap-3 sm:grid-cols-3">
-          {app.methods.map((method, index) => {
+          {app.methods.map((method) => {
             const available = isMethodAvailable(method);
             return (
               <label
@@ -124,7 +125,7 @@ export function ConnectPanel({ origin }: { origin: string }) {
                 />
                 <span className="space-y-1">
                   <span className="block font-medium">{tr(METHOD_LABELS[method])}</span>
-                  {index === 0 && (
+                  {method === firstAvailableMethod(app) && (
                     <span className="block text-xs font-semibold uppercase tracking-wider text-accent"><T>Recommended</T></span>
                   )}
                   {!available && <span className="block text-xs text-muted"><T>Coming soon</T></span>}
@@ -135,34 +136,7 @@ export function ConnectPanel({ origin }: { origin: string }) {
         </div>
       </fieldset>
 
-      <ol className="space-y-4" aria-label={tr("Steps to connect")}>
-        {steps.map((step, index) => {
-          const vars = step.vars ? { ...step.vars, where: step.vars.where ? tr(step.vars.where) : "" } : undefined;
-          return (
-            <li key={step.title} className="flex gap-4 rounded-2xl border border-border bg-surface p-5">
-              <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-accent font-semibold text-white">
-                {index + 1}
-              </span>
-              <div className="min-w-0 flex-1 space-y-3">
-                <h3 className="text-lg font-semibold">{tr(step.title, vars)}</h3>
-                <p className="text-sm text-muted">{tr(step.body, vars)}</p>
-                {step.copy.map((copy) => (
-                  <CopyField key={copy.label} label={tr(copy.label)} value={copy.value} />
-                ))}
-                {step.createKey && (
-                  <a className="btn-primary inline-flex min-h-11 items-center" href="#api-keys"><T>Create an API key</T></a>
-                )}
-                {step.placeholder && (
-                  <p className="text-sm text-muted">
-                    <button type="button" className="btn-secondary mr-2" disabled>{tr(step.placeholder)}</button>
-                    <T>Coming soon</T>
-                  </p>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
+      <ConnectStepList steps={steps} createKeyHref="#api-keys" />
 
       <details className="rounded-2xl border border-border bg-surface p-5">
         <summary className="cursor-pointer font-semibold"><T>Having trouble?</T></summary>
@@ -201,12 +175,13 @@ export function ConnectPanel({ origin }: { origin: string }) {
           </div>
           <details>
             <summary className="cursor-pointer text-sm font-semibold"><T>Full starter prompt</T></summary>
-            <p className="mt-2 text-sm text-muted"><T>The full starter prompt comes with the agent guides. Coming soon.</T></p>
+            <p className="mt-2 text-sm text-muted"><T>Paste this at the start of a chat. It walks your agent through building a plan the GYMX2 way.</T></p>
+            <div className="mt-3"><CopyBlock label={tr("Full starter prompt")} value={starterPrompt(origin)} /></div>
           </details>
           <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
             {AGENT_DOC_LINKS.map((link) => (
-              <li key={link.path} className="text-muted">
-                {tr(link.label)} · <T>Coming soon</T>
+              <li key={link.path}>
+                <a className="text-link" href={link.path}>{tr(link.label)}</a>
               </li>
             ))}
           </ul>
