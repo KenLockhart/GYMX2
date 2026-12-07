@@ -48,17 +48,11 @@ export const aiAgents: Record<string, string> = {
   "Steps to connect": "Pasos para conectar",
   "GYMX2 shows the key once. Keep it somewhere safe, like a password manager or your server's secrets.":
     "GYMX2 muestra la clave una sola vez. Guárdala en un lugar seguro, como un gestor de contraseñas o los secretos de tu servidor.",
-  "GYMX2 shows the key once. Paste it where the next step says, and don't share it.":
-    "GYMX2 muestra la clave una sola vez. Pégala donde indica el siguiente paso y no la compartas.",
   "Call the API": "Llama a la API",
   "Send the key as a Bearer token. This returns your GYMX2 profile. The OpenAPI file lists every endpoint.":
     "Envía la clave como token Bearer. Esto devuelve tu perfil de GYMX2. El archivo OpenAPI enumera todos los endpoints.",
   "Add GYMX2 to Cursor": "Añade GYMX2 a Cursor",
-  "Add a remote MCP server named GYMX2 with this URL, and send your key in the Authorization header.":
-    "Añade un servidor MCP remoto llamado GYMX2 con esta URL y envía tu clave en el encabezado Authorization.",
   "Add GYMX2 to {app}": "Añade GYMX2 a {app}",
-  "In {where}, add a remote MCP server (Streamable HTTP) named GYMX2 with this URL, and send your key in the Authorization header. If {app} has no place for a header, it needs sign-in, which isn't available yet.":
-    "En {where}, añade un servidor MCP remoto (Streamable HTTP) llamado GYMX2 con esta URL y envía tu clave en el encabezado Authorization. Si {app} no tiene dónde poner un encabezado, necesita inicio de sesión, que todavía no está disponible.",
   "Try it": "Pruébalo",
   "Ask {app} this. It should list your drafts, or say you have none yet.":
     "Pídele esto a {app}. Debería mostrar tus borradores o decir que todavía no tienes ninguno.",
@@ -68,8 +62,6 @@ export const aiAgents: Record<string, string> = {
   URL: "URL",
   Header: "Encabezado",
   "OpenAPI file": "Archivo OpenAPI",
-  "Save your key in your terminal": "Guarda tu clave en tu terminal",
-  "Add to Cursor button": "Botón Añadir a Cursor",
   "its remote MCP server (Streamable HTTP) settings": "su configuración de servidores MCP remotos (Streamable HTTP)",
   "its MCP server settings": "su configuración de servidores MCP",
   "Cursor's MCP settings": "la configuración MCP de Cursor",
@@ -93,8 +85,6 @@ export const aiAgents: Record<string, string> = {
   "List my meal plan drafts": "Muestra mis borradores de planes de comidas",
   "Check my latest draft for warnings": "Revisa si mi último borrador tiene advertencias",
   "Full starter prompt": "Prompt inicial completo",
-  "The full starter prompt comes with the agent guides. Coming soon.":
-    "El prompt inicial completo llegará con las guías para agentes. Próximamente.",
   "llms.txt": "llms.txt",
   "Skill (zip)": "Skill (zip)",
   "Agent kit": "Kit para agentes",
@@ -188,4 +178,45 @@ export const aiAgents: Record<string, string> = {
   "Unknown key": "Clave desconocida",
   Newest: "Más recientes",
   Older: "Anteriores",
+  // Phase 7: verified install steps and the agent docs.
+  "GYMX2 shows the key once. Replace gx2_live_YOUR_KEY with it, and don't share it.":
+    "GYMX2 muestra la clave una sola vez. Reemplaza gx2_live_YOUR_KEY por ella y no la compartas.",
+  "Save your key in your terminal (macOS or Linux)":
+    "Guarda tu clave en tu terminal (macOS o Linux)",
+  "In {where}, add a remote MCP server (Streamable HTTP) named GYMX2 with this URL, and send your key in the Authorization header.":
+    "En {where}, añade un servidor MCP remoto (Streamable HTTP) llamado GYMX2 con esta URL y envía tu clave en el encabezado Authorization.",
+  "Not verified yet: we haven't checked {app}'s setup against its docs. If {app} has no place for a header, it can't connect until sign-in is available.":
+    "Sin verificar: todavía no comprobamos la configuración de {app} con su documentación. Si {app} no tiene dónde poner un encabezado, no podrá conectarse hasta que el inicio de sesión esté disponible.",
+  "Paste the Master prompt into {app}":
+    "Pega el prompt maestro en {app}",
+  "Start {app} from the terminal where you saved your key, then paste this. {app} adds GYMX2 to its own settings and reads the GYMX2 docs.":
+    "Abre {app} desde la terminal donde guardaste tu clave y pega esto. {app} añade GYMX2 a su propia configuración y lee la documentación de GYMX2.",
+  "Add GYMX2 to Claude Code":
+    "Añade GYMX2 a Claude Code",
+  "Run this in the terminal where you saved your key. It adds GYMX2 as a remote MCP server and sends your key in the Authorization header.":
+    "Ejecuta esto en la terminal donde guardaste tu clave. Añade GYMX2 como servidor MCP remoto y envía tu clave en el encabezado Authorization.",
+  "Command":
+    "Comando",
+  "Add GYMX2 to Codex":
+    "Añade GYMX2 a Codex",
+  "Add this to ~/.codex/config.toml. Codex reads your key from GYMX2_API_KEY and sends it in the Authorization header.":
+    "Añade esto a ~/.codex/config.toml. Codex lee tu clave de GYMX2_API_KEY y la envía en el encabezado Authorization.",
+  "A one-line codex mcp add command for API keys isn't verified yet, so use the config file.":
+    "Todavía no verificamos un comando codex mcp add de una línea para claves de API, así que usa el archivo de configuración.",
+  "config.toml":
+    "config.toml",
+  "Add GYMX2 to Grok Build":
+    "Añade GYMX2 a Grok Build",
+  "Add GYMX2 to Gemini CLI":
+    "Añade GYMX2 a Gemini CLI",
+  "Click Add to Cursor and confirm, or add this to ~/.cursor/mcp.json. Cursor reads your key from GYMX2_API_KEY, so start Cursor from a terminal where it's set.":
+    "Haz clic en Añadir a Cursor y confirma, o añade esto a ~/.cursor/mcp.json. Cursor lee tu clave de GYMX2_API_KEY, así que abre Cursor desde una terminal donde esté definida.",
+  "Add to Cursor":
+    "Añadir a Cursor",
+  "mcp.json":
+    "mcp.json",
+  "Checked against the official docs:":
+    "Comprobado con la documentación oficial:",
+  "Paste this at the start of a chat. It walks your agent through building a plan the GYMX2 way.":
+    "Pega esto al empezar un chat. Guía a tu agente para crear un plan como lo hace GYMX2.",
 };
