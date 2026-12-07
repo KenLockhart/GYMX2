@@ -223,6 +223,8 @@ select is((select count(*)::int from public.nutrition_recipes
 
 -- A linked nutrition professional is not granted the member's private library or recipe.
 reset role;
+-- Seed the member's legacy rows as trusted fixtures: the whole_food_catalog guard requires no JWT caller.
+select set_config('request.jwt.claims', '', true);
 insert into public.nutrition_foods (
   id, owner_id, name, basis_kind, basis_amount, basis_unit, nutrients
 ) values (

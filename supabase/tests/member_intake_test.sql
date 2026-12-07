@@ -17,6 +17,19 @@ where id in (
   'e1500000-0000-0000-0000-000000000003'
 );
 update public.profiles set role = 'admin' where id = 'e1500000-0000-0000-0000-000000000006';
+-- Since 20261202110000_nutrition_professional_capabilities, role = 'coach' alone does not grant
+-- trainer access; seed the approved trainer capability that existing coaches received there.
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, source, review_note, reviewed_at
+)
+select id, 'fitness_training', 'fitness_trainer', 'approved', 'legacy_seed',
+  'Synthetic intake test trainer.', now()
+from public.profiles
+where id in (
+  'e1500000-0000-0000-0000-000000000001',
+  'e1500000-0000-0000-0000-000000000002',
+  'e1500000-0000-0000-0000-000000000003'
+);
 
 insert into public.coach_members (coach_id, member_id) values
   ('e1500000-0000-0000-0000-000000000001', 'e1500000-0000-0000-0000-000000000004'),

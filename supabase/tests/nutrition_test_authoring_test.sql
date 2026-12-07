@@ -77,25 +77,27 @@ select is((select count(*)::integer from private.nutrition_test_authoring_grants
   where user_id = 'c5200000-0000-4000-8000-000000000701'), 0,
   'approved author retains eligibility without a test-grant row');
 
--- Pending and trainer-only accounts remain denied before any explicit test access.
+-- Since 20261205010000_nutritionist_workspace a requested Nutrition application is itself an
+-- owner-only private draft entitlement (still no authoring/publication capability, asserted above).
+-- Trainer-only accounts remain denied before any explicit test access.
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c5200000-0000-4000-8000-000000000703","role":"authenticated"}';
 select is(public.can_author_private_nutrition_content(), false,
   'pending nutrition application without a test grant is not an authoring capability');
 select is(private.has_professional_capability('c5200000-0000-4000-8000-000000000703', 'nutrition_education'), false,
   'a test grant has not modified the strict capability resolver');
-select throws_ok($$insert into public.nutrition_foods
+select lives_ok($$insert into public.nutrition_foods
   (owner_id,name,basis_kind,basis_amount,basis_unit,nutrients)
-  values ('c5200000-0000-4000-8000-000000000703','Denied','per_100g',100,'g','{}')$$,
-  '42501', null, 'pending applicant cannot insert Foods without an explicit test grant');
-select throws_ok($$select public.create_private_nutrition_meal_plan('Denied',1,false)$$,
-  '42501', 'Approved nutrition professional access required', 'pending applicant cannot create plans');
+  values ('c5200000-0000-4000-8000-000000000703','Pending draft','per_100g',100,'g','{}')$$,
+  'pending applicant can insert an owner-only private Food draft without a test grant');
+select ok(public.create_private_nutrition_meal_plan('Pending draft',1,false) is not null,
+  'pending applicant can create an owner-only private Plan draft without a test grant');
 set local request.jwt.claims = '{"sub":"c5200000-0000-4000-8000-000000000706","role":"authenticated"}';
 select is(public.can_author_private_nutrition_content(), false,
   'fitness trainer capability alone does not grant nutrition authoring');
 select throws_ok($$select public.save_private_nutrition_recipe(
   null,'Denied','','Mix.',1,null,null,'{}','', '[{"food_id":"c5300000-0000-4000-8000-000000000701","amount":1,"unit":"g"}]'::jsonb,false)$$,
-  '42501', 'Approved nutrition professional access required', 'trainer-only account cannot use recipe RPC');
+  '42501', 'Private Nutritionist draft access required', 'trainer-only account cannot use recipe RPC');
 reset role;
 
 -- Operator grants validate a live Admin actor and an unpublished coach; no client gets execute.
@@ -240,6 +242,10 @@ select throws_ok($$select private.save_private_nutrition_recipe_unchecked(
   '42501',null,'private unchecked recipe mutator remains inaccessible');
 
 reset role;
+-- Isolate the test-grant path: withdraw 702's own requested application, which would otherwise
+-- keep owner-only draft access (20261205010000) regardless of the test grant.
+update public.coach_professional_capabilities set status = 'revoked'
+where coach_id='c5200000-0000-4000-8000-000000000702' and capability='nutrition_education';
 update public.profiles set public_page = true where id='c5200000-0000-4000-8000-000000000702';
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c5200000-0000-4000-8000-000000000702","role":"authenticated"}';
@@ -266,7 +272,7 @@ set local request.jwt.claims = '{"sub":"c5200000-0000-4000-8000-000000000702","r
 select is(public.can_author_private_nutrition_content(),false,
   'role change away from coach immediately removes test-only authoring');
 select throws_ok($$select public.create_private_nutrition_meal_plan('Role changed',1,false)$$,
-  '42501','Approved nutrition professional access required','role-changed grantee cannot create Plans');
+  '42501','Private Nutritionist draft access required','role-changed grantee cannot create Plans');
 reset role;
 update public.profiles set role='coach' where id='c5200000-0000-4000-8000-000000000702';
 
