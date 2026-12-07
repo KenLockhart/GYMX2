@@ -113,9 +113,11 @@ select extensions.ok(
   and not has_function_privilege('service_role', 'public.list_linked_member_identities()', 'EXECUTE'),
   'the scoped RPCs do not grant service-role execution'
 );
+-- Stage A originally left direct profile SELECT open; Stage B
+-- (20261202201000_profile_tracking_read_enforcement) now runs after it and closes it.
 select extensions.ok(
-  has_column_privilege('authenticated', 'public.profiles', 'share_tracking', 'SELECT'),
-  'Stage A keeps existing profile SELECT compatible; Stage B is still required to close direct reads'
+  not has_column_privilege('authenticated', 'public.profiles', 'share_tracking', 'SELECT'),
+  'Stage B has closed direct share_tracking reads that Stage A left compatible'
 );
 
 set local role authenticated;
