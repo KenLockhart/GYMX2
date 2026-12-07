@@ -1,0 +1,19 @@
+import { handleRestRequest } from "@/lib/ai-agent-rest";
+import { restDeps } from "@/lib/ai-agent-connector-server";
+
+export const dynamic = "force-dynamic";
+
+// GYMX2 REST API v1 (GET: one recipe).
+// Every method goes to the shared handler, which answers methods this endpoint
+// doesn't support with 405 and an Allow header.
+async function handle(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  return handleRestRequest(request, "recipe", { id }, restDeps());
+}
+
+export const GET = handle;
+export const POST = handle;
+export const PUT = handle;
+export const PATCH = handle;
+export const DELETE = handle;
+export const OPTIONS = handle;
