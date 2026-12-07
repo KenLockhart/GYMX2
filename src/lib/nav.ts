@@ -138,6 +138,7 @@ export function menuGroups(
         items: [
           item("/profile/coach", "My profile", "coachProfile"),
           ...(nutritionProfile ? [item("/nutrition", "Nutrition profile", "coachProfile")] : []),
+          ...(nutritionProfile ? [item("/nutrition/members", "Shared intakes", "members")] : []),
           item("/groups", "My community", "groups"),
           item("/moderation", "Reports", "reports"),
         ],
@@ -223,7 +224,10 @@ export function menuGroups(
         items: [
           item("/profile/coach", "Coach profile", "coachProfile"),
           ...(nutritionProfile
-            ? [item("/nutrition", "Nutrition profile", "coachProfile")]
+            ? [
+                item("/nutrition", "Nutrition profile", "coachProfile"),
+                item("/nutrition/members", "Shared intakes", "members"),
+              ]
             : []),
           ...(trainerProfile
             ? [
@@ -251,6 +255,7 @@ export function menuGroups(
       title: "Your training",
       items: [
         item("/checkin", "Weekly check-in", "checkin"),
+        ...(role === "member" ? [item("/intake/sharing", "Intake sharing", "profile")] : []),
         item("/track", "Track", "track"),
         item("/progress", "Progress", "progress"),
         item("/memos", "Memos", "memos"),

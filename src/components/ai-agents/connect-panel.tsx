@@ -143,7 +143,7 @@ export function ConnectPanel({ origin }: { origin: string }) {
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-muted">
           <li><T>A sign-in page didn&apos;t open: sign-in isn&apos;t available yet. Connect with an API key instead.</T></li>
           <li><T>The agent says your account is pending approval: GYMX2 is still reviewing your nutrition profile. You can connect once it&apos;s approved.</T></li>
-          <li><T>The agent can&apos;t see a member: member access isn&apos;t available to agents yet, so build plans without member details for now.</T></li>
+          <li><T>The agent can&apos;t see a member: the member needs to share their intake with you and allow AI access in GYMX2, under Intake sharing.</T></li>
           <li><T>The agent says your key isn&apos;t valid: check you copied the whole key, or create a new one and revoke the old one.</T></li>
           <li>
             <T>Still stuck? Email</T>{" "}

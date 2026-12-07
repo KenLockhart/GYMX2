@@ -69,10 +69,11 @@ select is((select array_agg(p.proname::text order by p.proname) from pg_proc p
   where n.nspname = 'public' and p.proname like 'ai\_agent\_%'
     and has_function_privilege('anon', p.oid, 'execute')),
   array['ai_agent_check_access', 'ai_agent_create_meal_plan_draft', 'ai_agent_create_recipe',
-    'ai_agent_get_food', 'ai_agent_get_meal_plan', 'ai_agent_get_recipe', 'ai_agent_list_my_meal_plans',
+    'ai_agent_get_food', 'ai_agent_get_meal_plan', 'ai_agent_get_member_context', 'ai_agent_get_recipe',
+    'ai_agent_list_my_meal_plans', 'ai_agent_list_my_members',
     'ai_agent_request_food', 'ai_agent_search_foods', 'ai_agent_search_recipes',
     'ai_agent_update_meal_plan_draft', 'ai_agent_validate_meal_plan', 'ai_agent_whoami'],
-  'no connector tool reads member data in this phase');
+  'the member tools are the only connector tools that read member data');
 
 -- Defaults: every switch and consent starts off.
 select is((select member_data_enabled from public.ai_agent_connector_controls), false,

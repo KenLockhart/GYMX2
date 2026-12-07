@@ -40,7 +40,9 @@ export type RestRoute =
   | "recipe"
   | "meal_plans"
   | "meal_plan"
-  | "meal_plans_validate";
+  | "meal_plans_validate"
+  | "members"
+  | "member_context";
 
 const ROUTE_METHODS: Record<RestRoute, string[]> = {
   me: ["GET"],
@@ -52,6 +54,8 @@ const ROUTE_METHODS: Record<RestRoute, string[]> = {
   meal_plans: ["GET", "POST"],
   meal_plan: ["GET", "PUT"],
   meal_plans_validate: ["POST"],
+  members: ["GET"],
+  member_context: ["GET"],
 };
 
 const BASE_HEADERS = {
@@ -321,6 +325,12 @@ export async function handleRestRequest(
       }
       return callRest(deps, apiKey, "ai_agent_get_meal_plan", { p_plan_id: params.id });
     }
+
+    case "members":
+      return callRest(deps, apiKey, "ai_agent_list_my_members", {});
+
+    case "member_context":
+      return callRest(deps, apiKey, "ai_agent_get_member_context", { p_member_id: params.id });
 
     case "meal_plans_validate": {
       const body = await readJsonBody(request);

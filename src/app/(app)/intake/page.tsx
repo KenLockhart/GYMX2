@@ -3,7 +3,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MemberIntakeWizard } from "@/components/member-intake-wizard";
 import { getT } from "@/i18n/server";
+import { T } from "@/i18n/t";
 import { requireAccount } from "@/lib/auth";
+import { loadMyNutritionistSharing } from "@/lib/intake-sharing-server";
 import {
   loadMyIntakeRecord,
   loadMyPendingIntakeBookings,
@@ -39,6 +41,19 @@ export default async function IntakePage({
     ? pendingResult.bookings.find((item) => item.coachId === requestedCoach.data) ?? null
     : null;
   const selectedCoach = coach ?? pendingResult.bookings[0] ?? null;
+
+  // A member with no trainer booking can finish the intake to share it with a connected
+  // Nutritionist (from Intake sharing). A trainer booking always takes precedence.
+  const requestedNutritionist = idSchema.safeParse(
+    Array.isArray(query.nutritionist) ? query.nutritionist[0] : query.nutritionist,
+  );
+  let nutritionist: { coachId: string; coachName: string } | null = null;
+  if (!selectedCoach && requestedNutritionist.success) {
+    const sharing = await loadMyNutritionistSharing();
+    const match = sharing.rows.find((row) => row.coachId === requestedNutritionist.data);
+    if (match) nutritionist = { coachId: match.coachId, coachName: match.coachName };
+    if (match && record?.status === "completed" && query.edit !== "1") redirect("/intake/sharing");
+  }
 
   if (query.completed === "1") {
     let coachName = "";
@@ -91,13 +106,14 @@ export default async function IntakePage({
         <p className="text-sm text-muted">{t.privacyNote}</p>
         <div className="flex flex-wrap gap-3">
           <Link href="/intake?edit=1" className="btn-primary">{t.buttons.edit}</Link>
+          <Link href="/intake/sharing" className="btn-secondary"><T>Intake sharing</T></Link>
           <Link href="/calendar" className="btn-secondary">{t.buttons.openCalendar}</Link>
         </div>
       </section>
     );
   }
 
-  if (!selectedCoach && !record) {
+  if (!selectedCoach && !nutritionist && !record) {
     return (
       <section className="mx-auto max-w-2xl space-y-5 rounded-2xl border border-border bg-surface p-6">
         <h1 className="text-4xl">{t.title}</h1>
@@ -119,6 +135,7 @@ export default async function IntakePage({
       initialAnswers={record?.answers ?? {}}
       step={step}
       coach={selectedCoach}
+      nutritionist={nutritionist}
       returnTo={returnTo}
     />
   );

@@ -38,9 +38,11 @@ function intakePath(
   step: number,
   completed = false,
   returnTo: string | null = null,
+  nutritionistId: string | null = null,
 ) {
   const query = new URLSearchParams();
   if (coachId) query.set("coach", coachId);
+  else if (nutritionistId) query.set("nutritionist", nutritionistId);
   if (completed) query.set("completed", "1");
   else query.set("step", String(step));
   if (returnTo) query.set("returnTo", returnTo);
@@ -83,8 +85,10 @@ export async function saveMemberIntakeStep(
   revalidatePath("/intake");
   const coach = idSchema.safeParse(textValue(formData, "coach_id"));
   const coachId = coach.success ? coach.data : null;
+  const nutritionist = idSchema.safeParse(textValue(formData, "nutritionist_id"));
+  const nutritionistId = nutritionist.success ? nutritionist.data : null;
   const nextStep = direction === "next" ? Math.min(8, step + 1) : Math.max(1, step - 1);
-  return { redirectTo: intakePath(coachId, nextStep, false, returnTo) };
+  return { redirectTo: intakePath(coachId, nextStep, false, returnTo, nutritionistId) };
 }
 
 export async function completeMemberIntake(
@@ -114,6 +118,22 @@ export async function completeMemberIntake(
   }
 
   const supabase = await createClient();
+  const nutritionistInput = textValue(formData, "nutritionist_id");
+  if (!coachId && nutritionistInput) {
+    // No trainer booking: finish and share with the chosen connected Nutritionist.
+    const nutritionist = idSchema.safeParse(nutritionistInput);
+    if (!nutritionist.success) return { error: "not_allowed" };
+    const { error: shareError } = await supabase.rpc("complete_member_intake_for_nutritionist", {
+      p_answers: parsedAnswers.data,
+      p_coach_id: nutritionist.data,
+      p_consent: consent,
+    });
+    if (shareError) return { error: actionError(shareError.code === "P0001" ? undefined : shareError.code) };
+    revalidatePath("/dashboard");
+    revalidatePath("/intake");
+    revalidatePath("/intake/sharing");
+    return { redirectTo: "/intake/sharing?result=shared" };
+  }
   const { error } = await supabase.rpc("complete_member_intake", {
     p_answers: parsedAnswers.data,
     p_coach_id: coachId,

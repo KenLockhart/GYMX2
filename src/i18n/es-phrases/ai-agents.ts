@@ -15,8 +15,8 @@ export const aiAgents: Record<string, string> = {
   "It can't": "No puede",
   "Publish, price, assign, send or delete anything": "Publicar, poner precio, asignar, enviar ni eliminar nada",
   "Make up foods or nutrition numbers": "Inventar alimentos ni valores nutricionales",
-  "See your members' details. Member access isn't available to agents yet.":
-    "Ver los datos de tus miembros. Los agentes todavía no tienen acceso a los miembros.",
+  "See a member's intake unless the member shares it with you and allows AI access":
+    "Ver el cuestionario de un miembro, salvo que te lo comparta y permita el acceso de IA",
   "See other Nutritionists' plans or recipes": "Ver los planes o recetas de otros nutricionistas",
   "Recent AI drafts": "Borradores recientes de IA",
   "Drafts your agents save will appear here.": "Aquí aparecerán los borradores que guarden tus agentes.",
@@ -70,8 +70,8 @@ export const aiAgents: Record<string, string> = {
     "No se abrió una página de inicio de sesión: el inicio de sesión todavía no está disponible. Conéctate con una clave de API.",
   "The agent says your account is pending approval: GYMX2 is still reviewing your nutrition profile. You can connect once it's approved.":
     "El agente dice que tu cuenta está pendiente de aprobación: GYMX2 todavía está revisando tu perfil de nutrición. Podrás conectarte cuando se apruebe.",
-  "The agent can't see a member: member access isn't available to agents yet, so build plans without member details for now.":
-    "El agente no puede ver a un miembro: los agentes todavía no tienen acceso a los miembros, así que por ahora crea planes sin datos de miembros.",
+  "The agent can't see a member: the member needs to share their intake with you and allow AI access in GYMX2, under Intake sharing.":
+    "El agente no puede ver a un miembro: el miembro tiene que compartir su cuestionario contigo y permitir el acceso de IA en GYMX2, en Compartir mi cuestionario.",
   "The agent says your key isn't valid: check you copied the whole key, or create a new one and revoke the old one.":
     "El agente dice que tu clave no es válida: revisa que copiaste la clave completa, o crea una nueva y revoca la anterior.",
   "Still stuck? Email": "¿Sigues con problemas? Escribe a",
@@ -285,4 +285,71 @@ export const aiAgents: Record<string, string> = {
     "los servidores MCP de Antigravity (agy mcp add)",
   "Hermes's MCP servers (hermes mcp add)":
     "los servidores MCP de Hermes (hermes mcp add)",
+  // Phase 4: intake sharing and shared intakes.
+  "Show my members who allow AI access":
+    "Muestra mis miembros que permiten el acceso de IA",
+  "Intake sharing":
+    "Compartir mi cuestionario",
+  "Your intake is private. A Nutritionist sees it only after you share it with them, and you can stop sharing at any time.":
+    "Tu cuestionario es privado. Un nutricionista solo lo ve después de que lo compartas con él, y puedes dejar de compartirlo en cualquier momento.",
+  "Your intake is shared.":
+    "Tu cuestionario está compartido.",
+  "You stopped sharing your intake. Your Nutritionist and their AI assistant lose access right away.":
+    "Dejaste de compartir tu cuestionario. Tu nutricionista y su asistente de IA pierden el acceso de inmediato.",
+  "AI access is on.":
+    "El acceso de IA está activado.",
+  "AI access is off. Your Nutritionist's AI assistant loses access right away.":
+    "El acceso de IA está desactivado. El asistente de IA de tu nutricionista pierde el acceso de inmediato.",
+  "Finish your intake before sharing it.":
+    "Termina tu cuestionario antes de compartirlo.",
+  "You can only share with an approved Nutritionist you're connected to.":
+    "Solo puedes compartirlo con un nutricionista aprobado con el que estés conectado.",
+  "That didn't save. Try again.":
+    "No se guardó. Inténtalo de nuevo.",
+  "Your Nutritionists couldn't be loaded. Refresh to try again.":
+    "No se pudieron cargar tus nutricionistas. Actualiza la página para intentarlo de nuevo.",
+  "You aren't connected to a GYMX2 Nutritionist yet. Once you join one, you can share your intake with them here.":
+    "Todavía no estás conectado con un nutricionista de GYMX2. Cuando te unas a uno, podrás compartir tu cuestionario con él aquí.",
+  "Intake shared since {date}":
+    "Cuestionario compartido desde el {date}",
+  "Intake not shared":
+    "Cuestionario no compartido",
+  "Stop sharing":
+    "Dejar de compartir",
+  "Share my intake":
+    "Compartir mi cuestionario",
+  "Finish my intake to share it":
+    "Terminar mi cuestionario para compartirlo",
+  "Sharing lets {name} see your full intake, including health notes, injuries and past answers.":
+    "Al compartirlo, {name} podrá ver tu cuestionario completo, incluidas tus notas de salud, lesiones y respuestas anteriores.",
+  "Let {name}'s AI assistant see my intake answers and allergies to build my plans.":
+    "Permitir que el asistente de IA de {name} vea mis respuestas del cuestionario y mis alergias para crear mis planes.",
+  "Turn off":
+    "Desactivar",
+  "Turn on":
+    "Activar",
+  "The data goes to the AI app your Nutritionist uses (for example Claude or ChatGPT) only while building plans. It works only while your intake is shared, and you can turn it off at any time.":
+    "Los datos van a la app de IA que usa tu nutricionista (por ejemplo, Claude o ChatGPT) solo mientras crea tus planes. Solo funciona mientras tu cuestionario esté compartido, y puedes desactivarlo en cualquier momento.",
+  "Shared intakes":
+    "Cuestionarios compartidos",
+  "Members who shared their intake with you. A member can stop sharing at any time, and then they leave this list.":
+    "Miembros que compartieron su cuestionario contigo. Un miembro puede dejar de compartirlo en cualquier momento y entonces sale de esta lista.",
+  "No member has shared their intake with you yet. Members share it from Intake sharing in their menu.":
+    "Ningún miembro ha compartido su cuestionario contigo todavía. Los miembros lo comparten desde Compartir mi cuestionario en su menú.",
+  "Shared on {date}":
+    "Compartido el {date}",
+  "Updating their answers":
+    "Está actualizando sus respuestas",
+  "View intake":
+    "Ver cuestionario",
+  "This member is updating their answers. You're seeing the last version they submitted.":
+    "Este miembro está actualizando sus respuestas. Estás viendo la última versión que envió.",
+  "Earlier versions":
+    "Versiones anteriores",
+  "Earlier version":
+    "Versión anterior",
+  "Read the intake a member shares with you, while they allow AI access":
+    "Leer el cuestionario que un miembro comparte contigo, mientras permita el acceso de IA",
+  "Members who allow AI access: {count} ({shared} sharing their intake)":
+    "Miembros que permiten el acceso de IA: {count} ({shared} comparten su cuestionario)",
 };
