@@ -253,4 +253,36 @@ export const aiAgents: Record<string, string> = {
     "Próximamente:",
   "Agents":
     "Agentes",
+  "Add GYMX2 to Claude":
+    "Añade GYMX2 a Claude",
+  "In Claude, open Customize → Connectors, click + Add, then Add custom connector. Paste this URL and click Continue. Under Sign-in method choose API key, paste your key, and under Send as choose \"Authorization: Bearer\". On a Team or Enterprise plan, an Owner adds the connector first.":
+    "En Claude, abre Customize → Connectors, haz clic en + Add y luego en Add custom connector. Pega esta URL y haz clic en Continue. En Sign-in method elige API key, pega tu clave y en Send as elige \"Authorization: Bearer\". En un plan Team o Enterprise, primero un Owner añade el conector.",
+  "Add GYMX2 to Antigravity":
+    "Añade GYMX2 a Antigravity",
+  "Add GYMX2 to OpenClaw":
+    "Añade GYMX2 a OpenClaw",
+  "Run this. OpenClaw fills in your key from GYMX2_API_KEY each time it connects, so set it where OpenClaw runs.":
+    "Ejecuta esto. OpenClaw toma tu clave de GYMX2_API_KEY cada vez que se conecta, así que defínela donde se ejecuta OpenClaw.",
+  "Add GYMX2 to Hermes":
+    "Añade GYMX2 a Hermes",
+  "Run this. When Hermes asks whether the server needs authentication, answer yes and paste your key. Hermes keeps the key in ~/.hermes/.env, not in config.yaml. Then start a new session or run /reload mcp.":
+    "Ejecuta esto. Cuando Hermes pregunte si el servidor necesita autenticación, responde que sí y pega tu clave. Hermes guarda la clave en ~/.hermes/.env, no en config.yaml. Después inicia una sesión nueva o ejecuta /reload mcp.",
+  "Add GYMX2 to VS Code":
+    "Añade GYMX2 a VS Code",
+  "Add this to ~/.copilot/mcp-config.json, or in VS Code choose Add Server, then Global → Copilot Global. VS Code reads your key from GYMX2_API_KEY, so start it from a terminal where it's set.":
+    "Añade esto a ~/.copilot/mcp-config.json, o en VS Code elige Add Server y luego Global → Copilot Global. VS Code lee tu clave de GYMX2_API_KEY, así que ábrelo desde una terminal donde esté definida.",
+  "mcp-config.json":
+    "mcp-config.json",
+  "Add GYMX2 to Cline":
+    "Añade GYMX2 a Cline",
+  "{app} needs sign-in":
+    "{app} necesita inicio de sesión",
+  "ChatGPT's custom MCP servers connect with sign-in (OAuth) or no sign-in, not an API key, so ChatGPT can't connect to GYMX2 until sign-in is available. Use Codex with an API key in the meantime.":
+    "Los servidores MCP personalizados de ChatGPT se conectan con inicio de sesión (OAuth) o sin él, no con una clave de API, así que ChatGPT no puede conectarse a GYMX2 hasta que el inicio de sesión esté disponible. Mientras tanto, usa Codex con una clave de API.",
+  "Plugins → Add custom MCP server":
+    "Plugins → Add custom MCP server",
+  "Antigravity's MCP servers (agy mcp add)":
+    "los servidores MCP de Antigravity (agy mcp add)",
+  "Hermes's MCP servers (hermes mcp add)":
+    "los servidores MCP de Hermes (hermes mcp add)",
 };

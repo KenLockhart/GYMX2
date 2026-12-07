@@ -56,7 +56,8 @@ export const AGENTS: Agent[] = [
   {
     id: "chatgpt", name: "ChatGPT", mark: "GPT", appPicker: "cards",
     apps: [
-      { id: "chatgpt_web", name: "ChatGPT", methods: WEB, where: "Settings → Connectors" },
+      // ChatGPT custom MCP servers take sign-in (OAuth) or no sign-in, not an API key.
+      { id: "chatgpt_web", name: "ChatGPT", methods: ["sign_in"], where: "Plugins → Add custom MCP server" },
       { id: "codex", name: "Codex (terminal)", methods: TERMINAL, where: "Codex's MCP servers (codex mcp add)" },
     ],
   },
@@ -71,7 +72,7 @@ export const AGENTS: Agent[] = [
     id: "gemini", name: "Gemini", mark: "Ge", appPicker: "cards",
     apps: [
       { id: "gemini_cli", name: "Gemini CLI", methods: TERMINAL, where: "Gemini CLI's MCP servers (gemini mcp add)" },
-      { id: "antigravity", name: "Antigravity", methods: WEB, where: "MCP Servers" },
+      { id: "antigravity", name: "Antigravity", methods: TERMINAL, where: "Antigravity's MCP servers (agy mcp add)" },
     ],
   },
   {
@@ -84,7 +85,7 @@ export const AGENTS: Agent[] = [
   },
   {
     id: "hermes", name: "Hermes", mark: "H", appPicker: "none",
-    apps: [{ id: "hermes", name: "Hermes", methods: ["sign_in", "master_prompt", "api_key"], where: "mcp_servers in ~/.hermes/config.yaml" }],
+    apps: [{ id: "hermes", name: "Hermes", methods: ["sign_in", "master_prompt", "api_key"], where: "Hermes's MCP servers (hermes mcp add)" }],
   },
   {
     id: "other", name: "Other app", mark: "+", appPicker: "dropdown",
@@ -197,7 +198,8 @@ export function starterPrompt(origin: string) {
   return fill(STARTER_PROMPT_TEMPLATE, promptVars(origin));
 }
 
-const AUTH_HEADER_FROM_ENV = `Authorization: Bearer \${${KEY_ENV_VAR}}`;
+const BEARER_FROM_ENV = `Bearer \${${KEY_ENV_VAR}}`;
+const AUTH_HEADER_FROM_ENV = `Authorization: ${BEARER_FROM_ENV}`;
 
 /** Cursor's mcp.json entry for GYMX2. The key stays in the environment, never in the file. */
 export function cursorServerConfig(origin: string) {
@@ -257,17 +259,75 @@ export const APP_SETUP: Record<string, AppSetup> = {
     link: (origin) => ({ label: "Add to Cursor", href: cursorInstallLink(origin) }),
     source: "https://cursor.com/docs/mcp/install-links",
   },
+  claude_web: {
+    title: "Add GYMX2 to Claude",
+    body: "In Claude, open Customize → Connectors, click + Add, then Add custom connector. Paste this URL and click Continue. Under Sign-in method choose API key, paste your key, and under Send as choose \"Authorization: Bearer\". On a Team or Enterprise plan, an Owner adds the connector first.",
+    copy: (origin) => [{ label: "URL", value: mcpUrl(origin) }],
+    source: "https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp",
+  },
+  antigravity: {
+    title: "Add GYMX2 to Antigravity",
+    body: "Run this in the terminal where you saved your key. It adds GYMX2 as a remote MCP server and sends your key in the Authorization header.",
+    copy: (origin) => [{ label: "Command", value: `agy mcp add --type http -H "${AUTH_HEADER_FROM_ENV}" gymx2 ${mcpUrl(origin)}` }],
+    source: "https://antigravity.google/docs/mcp",
+  },
+  openclaw: {
+    title: "Add GYMX2 to OpenClaw",
+    body: "Run this. OpenClaw fills in your key from GYMX2_API_KEY each time it connects, so set it where OpenClaw runs.",
+    copy: (origin) => [{
+      label: "Command",
+      value: `openclaw mcp set gymx2 '${JSON.stringify({ url: mcpUrl(origin), transport: "streamable-http", headers: { Authorization: BEARER_FROM_ENV } })}'`,
+    }],
+    source: "https://docs.openclaw.ai/cli/mcp/transports",
+  },
+  hermes: {
+    title: "Add GYMX2 to Hermes",
+    body: "Run this. When Hermes asks whether the server needs authentication, answer yes and paste your key. Hermes keeps the key in ~/.hermes/.env, not in config.yaml. Then start a new session or run /reload mcp.",
+    copy: (origin) => [{ label: "Command", value: `hermes mcp add gymx2 --url ${mcpUrl(origin)}` }],
+    source: "https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp",
+  },
+  vscode: {
+    title: "Add GYMX2 to VS Code",
+    body: "Add this to ~/.copilot/mcp-config.json, or in VS Code choose Add Server, then Global → Copilot Global. VS Code reads your key from GYMX2_API_KEY, so start it from a terminal where it's set.",
+    copy: (origin) => [{
+      label: "mcp-config.json",
+      value: JSON.stringify({ mcpServers: { gymx2: { type: "http", url: mcpUrl(origin), headers: { Authorization: BEARER_FROM_ENV } } } }, null, 2),
+      multiline: true,
+    }],
+    source: "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+  },
+  cline: {
+    title: "Add GYMX2 to Cline",
+    body: "Run this in the terminal where you saved your key. It adds GYMX2 as a remote MCP server and sends your key in the Authorization header.",
+    copy: (origin) => [{ label: "Command", value: `cline mcp add gymx2 ${mcpUrl(origin)} --transport http --header "${AUTH_HEADER_FROM_ENV}" --yes` }],
+    source: "https://docs.cline.bot/mcp/configuring-mcp-servers",
+  },
+};
+
+/**
+ * Apps that can't send an API key at all, checked against their docs (2026-12-07). They can connect
+ * once GYMX2 sign-in ships, so they show this instead of key steps.
+ */
+export const APP_NEEDS_SIGN_IN: Record<string, { body: string; source: string }> = {
+  chatgpt_web: {
+    body: "ChatGPT's custom MCP servers connect with sign-in (OAuth) or no sign-in, not an API key, so ChatGPT can't connect to GYMX2 until sign-in is available. Use Codex with an API key in the meantime.",
+    source: "https://developers.openai.com/api/docs/guides/developer-mode",
+  },
 };
 
 /** Apps whose setup steps weren't checked against official docs. They get the generic URL and header. */
 export function isSetupVerified(appId: string) {
-  return appId in APP_SETUP || appId === "api";
+  return appId in APP_SETUP || appId in APP_NEEDS_SIGN_IN || appId === "api";
 }
 
 /** The numbered steps for one agent, app and method: three, or two for API / code. */
 export function connectSteps(agentId: AgentId, appId: string, method: ConnectMethod, origin: string): ConnectStep[] {
   const agent = findAgent(agentId);
   const app = agent.apps.find((entry) => entry.id === appId) ?? agent.apps[0];
+  const needsSignIn = APP_NEEDS_SIGN_IN[app.id];
+  if (needsSignIn) {
+    return [{ title: "{app} needs sign-in", body: needsSignIn.body, vars: { app: app.name }, copy: [], source: needsSignIn.source }];
+  }
   if (!isMethodAvailable(method) || !app.methods.includes(method)) return [];
   const exportKey: CopyValue = { label: "Save your key in your terminal (macOS or Linux)", value: `export ${KEY_ENV_VAR}=${KEY_PLACEHOLDER}` };
   const createKey: ConnectStep = {

@@ -43,6 +43,9 @@ export default async function AgentSetupPage() {
                   <ConnectStepList steps={connectSteps(agent.id, app.id, method, origin)} createKeyHref="/ai-agents#api-keys" />
                 </div>
               ))}
+              {!app.methods.some(isMethodAvailable) && (
+                <ConnectStepList steps={connectSteps(agent.id, app.id, "api_key", origin)} createKeyHref="/ai-agents#api-keys" />
+              )}
               {app.methods.some((method) => !isMethodAvailable(method)) && (
                 <p className="text-sm text-muted">
                   <T>Coming soon:</T>{" "}

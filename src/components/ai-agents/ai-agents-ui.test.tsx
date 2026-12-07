@@ -32,7 +32,7 @@ describe("ConnectPanel", () => {
     }
     expect(html).toContain("Claude (web &amp; desktop)");
     expect(html).toContain("https://gymx2.test/api/mcp");
-    expect(html).toContain("Authorization: Bearer gx2_live_YOUR_KEY");
+    expect(html).toContain("Add custom connector");
     expect(html).toContain("Recommended");
     expect(html).toContain("Coming soon");
     expect(html).toContain("Having trouble?");
@@ -43,7 +43,8 @@ describe("ConnectPanel", () => {
     const html = renderToStaticMarkup(<I18nProvider locale="es"><ConnectPanel origin="https://gymx2.test" /></I18nProvider>);
     expect(html).toContain("Elige tu agente");
     expect(html).toContain("Crear una clave de API");
-    expect(html).toContain("Añade GYMX2 a Claude (web &amp; desktop)");
+    expect(html).toContain("Añade GYMX2 a Claude");
+    expect(html).toContain("Pega esta URL");
   });
 });
 

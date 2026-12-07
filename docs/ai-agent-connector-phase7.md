@@ -36,7 +36,18 @@ Commands appear only in formats checked against each client's official docs on 2
 | Codex | `~/.codex/config.toml` with `url` and `bearer_token_env_var = "GYMX2_API_KEY"` | developers.openai.com/codex/mcp |
 | Cursor | Add to Cursor link `cursor://anysphere.cursor-deeplink/mcp/install?name=gymx2&config=<base64>`, and the `~/.cursor/mcp.json` entry with `"Authorization": "Bearer ${env:GYMX2_API_KEY}"` | cursor.com/docs/mcp/install-links; cursor.com/docs/context/mcp now redirects to docs.grok.com/build/agents-window/mcp |
 
-**Not verified, shown with a "Not verified yet" note and the generic URL and header:** Claude (web & desktop), ChatGPT, Grok (web), Antigravity, OpenClaw, Hermes, Any MCP client, VS Code, Windsurf and Cline. The Codex one-line `codex mcp add` form for API keys is not verified either, so Codex shows the config file only.
+| Claude (web & desktop) | Customize → Connectors → + Add → Add custom connector, the URL, Sign-in method "API key", Send as "Authorization: Bearer" | support.claude.com, article 11175166 (custom connectors using remote MCP) |
+| Antigravity | `agy mcp add --type http -H "Authorization: Bearer ${GYMX2_API_KEY}" gymx2 <url>` | antigravity.google/docs/mcp |
+| OpenClaw | `openclaw mcp set gymx2 '{"url":"<url>","transport":"streamable-http","headers":{"Authorization":"Bearer ${GYMX2_API_KEY}"}}'` (OpenClaw substitutes the variable when it connects) | docs.openclaw.ai/cli/mcp/transports |
+| Hermes | `hermes mcp add gymx2 --url <url>`, then answer yes to authentication and paste the key (Hermes stores it in `~/.hermes/.env`) | hermes-agent.nousresearch.com/docs/user-guide/features/mcp |
+| VS Code | `~/.copilot/mcp-config.json` with `"type": "http"` and `"Authorization": "Bearer ${GYMX2_API_KEY}"` | code.visualstudio.com/docs/agents/reference/mcp-configuration |
+| Cline | `cline mcp add gymx2 <url> --transport http --header "Authorization: Bearer ${GYMX2_API_KEY}" --yes` | docs.cline.bot/mcp/configuring-mcp-servers |
+
+All checked 2026-12-07 (the first five in Phase 7, the rest in the setup follow-up).
+
+**ChatGPT can't use an API key.** Its custom MCP servers take OAuth or no sign-in only (developers.openai.com/api/docs/guides/developer-mode), so ChatGPT shows "ChatGPT needs sign-in" and points to Codex until GYMX2 sign-in ships.
+
+**Not verified, shown with a "Not verified yet" note and the generic URL and header:** Grok (web), Any MCP client and Windsurf. xAI's connector docs say only "complete any required authentication", without saying whether an API key works. docs.windsurf.com now serves Devin Local's docs, so Windsurf's own setup couldn't be checked; that's a naming question like Cursor's. The Codex one-line `codex mcp add` form for API keys is still not documented, so Codex shows the config file only.
 
 ## Prompts
 

@@ -112,8 +112,39 @@ describe("connect steps", () => {
         { label: "Header", value: "Authorization: Bearer gx2_live_YOUR_KEY" },
       ]);
     }
-    expect(["claude_web", "chatgpt_web", "grok_web", "antigravity", "openclaw", "hermes", "vscode", "windsurf", "cline"]
-      .some(isSetupVerified)).toBe(false);
+    expect(["grok_web", "any_mcp", "windsurf"].some(isSetupVerified)).toBe(false);
+  });
+
+  it("uses the formats checked on 2026-12-07 for the web, IDE and agent apps", () => {
+    const step = (agentId: AgentId, appId: string) => connectSteps(agentId, appId, "api_key", ORIGIN)[1];
+    expect(step("claude", "claude_web").copy).toEqual([{ label: "URL", value: "https://gymx2.test/api/mcp" }]);
+    expect(step("claude", "claude_web").body).toContain('"Authorization: Bearer"');
+    expect(step("gemini", "antigravity").copy[0].value)
+      .toBe('agy mcp add --type http -H "Authorization: Bearer ${GYMX2_API_KEY}" gymx2 https://gymx2.test/api/mcp');
+    expect(step("openclaw", "openclaw").copy[0].value)
+      .toBe(`openclaw mcp set gymx2 '{"url":"https://gymx2.test/api/mcp","transport":"streamable-http","headers":{"Authorization":"Bearer \${GYMX2_API_KEY}"}}'`);
+    expect(step("hermes", "hermes").copy[0].value).toBe("hermes mcp add gymx2 --url https://gymx2.test/api/mcp");
+    expect(JSON.parse(step("other", "vscode").copy[0].value)).toEqual({
+      mcpServers: { gymx2: { type: "http", url: "https://gymx2.test/api/mcp", headers: { Authorization: "Bearer ${GYMX2_API_KEY}" } } },
+    });
+    expect(step("other", "cline").copy[0].value)
+      .toBe('cline mcp add gymx2 https://gymx2.test/api/mcp --transport http --header "Authorization: Bearer ${GYMX2_API_KEY}" --yes');
+    // No setup ever carries a real key: only the placeholder or the environment variable.
+    for (const appId of Object.keys(APP_SETUP)) {
+      for (const copy of APP_SETUP[appId].copy(ORIGIN)) expect(copy.value).not.toMatch(/gx2_live_(?!YOUR_KEY)/);
+    }
+  });
+
+  it("tells ChatGPT users it needs sign-in instead of showing key steps", () => {
+    expect(AGENTS.find((a) => a.id === "chatgpt")!.apps[0].methods).toEqual(["sign_in"]);
+    for (const method of ["api_key", "sign_in", "master_prompt"] as const) {
+      const steps = connectSteps("chatgpt", "chatgpt_web", method, ORIGIN);
+      expect(steps).toHaveLength(1);
+      expect(steps[0].title).toBe("{app} needs sign-in");
+      expect(steps[0].createKey).toBeUndefined();
+      expect(steps[0].source).toMatch(/^https:\/\/developers\.openai\.com\//);
+    }
+    expect(defaultChoice("chatgpt").appId).toBe("chatgpt_web");
   });
 
   it("gives API / code the curl call to /api/v1/me", () => {
