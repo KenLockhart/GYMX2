@@ -219,4 +219,38 @@ export const aiAgents: Record<string, string> = {
     "Comprobado con la documentación oficial:",
   "Paste this at the start of a chat. It walks your agent through building a plan the GYMX2 way.":
     "Pega esto al empezar un chat. Guía a tu agente para crear un plan como lo hace GYMX2.",
+  "Every agent":
+    "Todos los agentes",
+  "GYMX2 agent kit":
+    "Kit de GYMX2 para agentes",
+  "Connect an AI agent to GYMX2 to build meal plans from GYMX2's whole-food catalog. Everything it saves is a private draft that you review in GYMX2. Connecting needs an API key from the AI Agents page; sign-in with your GYMX2 login isn't available yet.":
+    "Conecta un agente de IA a GYMX2 para crear planes de comidas con el catálogo de alimentos integrales de GYMX2. Todo lo que guarda es un borrador privado que revisas en GYMX2. Para conectarte necesitas una clave de API de la página Agentes de IA; el inicio de sesión con tu cuenta de GYMX2 todavía no está disponible.",
+  "Replace gx2_live_YOUR_KEY with your key. Keep it in an environment variable, and never paste it into a chat or a shared file.":
+    "Reemplaza gx2_live_YOUR_KEY por tu clave. Guárdala en una variable de entorno y nunca la pegues en un chat ni en un archivo compartido.",
+  "For agents that can change their own settings, such as terminal agents. Save your key as GYMX2_API_KEY first.":
+    "Para agentes que pueden cambiar su propia configuración, como los agentes de terminal. Primero guarda tu clave como GYMX2_API_KEY.",
+  "an overview of GYMX2's tools and rules":
+    "un resumen de las herramientas y reglas de GYMX2",
+  "a skill folder with the workflow, the meal plan schema and an example":
+    "una carpeta de skill con el flujo de trabajo, el esquema del plan de comidas y un ejemplo",
+  "the REST API v1 description":
+    "la descripción de la API REST v1",
+  "setup steps for each agent and app":
+    "los pasos de configuración para cada agente y app",
+  "Agents can search foods and recipes, check plans and save drafts. They can't publish, price, assign or send anything. Member tools are coming later.":
+    "Los agentes pueden buscar alimentos y recetas, revisar planes y guardar borradores. No pueden publicar, poner precio, asignar ni enviar nada. Las herramientas de miembros llegarán más adelante.",
+  "Connect":
+    "Conectar",
+  "MCP server URL (Streamable HTTP)":
+    "URL del servidor MCP (Streamable HTTP)",
+  "Files for agents":
+    "Archivos para agentes",
+  "Sample code":
+    "Código de ejemplo",
+  "Setup steps for every agent and app GYMX2 lists. Every connection uses an API key, which you create on the AI Agents page in GYMX2. Sign-in with your GYMX2 login isn't available yet.":
+    "Pasos de configuración para cada agente y app que GYMX2 incluye. Todas las conexiones usan una clave de API, que creas en la página Agentes de IA de GYMX2. El inicio de sesión con tu cuenta de GYMX2 todavía no está disponible.",
+  "Coming soon:":
+    "Próximamente:",
+  "Agents":
+    "Agentes",
 };
