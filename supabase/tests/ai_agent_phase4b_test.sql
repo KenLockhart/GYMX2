@@ -348,7 +348,7 @@ set local request.jwt.claims = '{"sub":"a64b0000-0000-4000-8000-000000000002","r
 select is(public.count_my_ai_agent_members(), '{"allow_ai_access":2,"intake_shared":1}'::jsonb,
   'A sees how many members allow AI access and how many of those share the intake');
 set local request.jwt.claims = '{"sub":"a64b0000-0000-4000-8000-000000000004","role":"authenticated"}';
-select throws_ok($select public.count_my_ai_agent_members()$, '42501', 'Nutritionist access required',
+select throws_ok($$select public.count_my_ai_agent_members()$$, '42501', 'Nutritionist access required',
   'a trainer-only coach gets no member count');
 set local role anon;
 select ok(not has_function_privilege('anon', 'public.count_my_ai_agent_members()', 'execute'),
