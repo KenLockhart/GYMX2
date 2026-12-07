@@ -19,6 +19,11 @@ const errorSchema = {
         code: { type: "string" },
         message: { type: "string" },
         details: { description: "Validation problems, when there are any." },
+        retry_after_seconds: {
+          type: "integer",
+          minimum: 1,
+          description: "With rate_limited: seconds to wait before trying again (also sent as Retry-After).",
+        },
       },
     },
   },
@@ -34,11 +39,23 @@ const errorResponse = (description: string) => ({
   content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
 });
 
+const rateLimitedResponse = (description: string) => ({
+  ...errorResponse(description),
+  headers: {
+    "Retry-After": { description: "Seconds to wait before trying again.", schema: { type: "integer", minimum: 1 } },
+  },
+});
+
+const RATE_LIMITS =
+  "Rate limited (code rate_limited): up to 120 requests and 60 tool calls a minute per Nutritionist, and 30 calls a minute per key and endpoint.";
+
 const commonErrors = {
   "400": errorResponse("Invalid input."),
   "401": errorResponse("Missing, invalid or revoked API key."),
-  "403": errorResponse("Connector turned off, Nutritionist not approved or AI access turned off."),
+  "403": errorResponse("Connector turned off, Nutritionist pending approval or not approved, or AI access turned off."),
+  "429": rateLimitedResponse(RATE_LIMITS),
   "503": errorResponse("GYMX2 couldn't complete the request."),
+  "504": errorResponse("GYMX2 took too long to answer (code timeout)."),
 };
 
 const idParam = (name: string, description: string) => ({
@@ -120,7 +137,7 @@ export function buildOpenApiDocument(serverUrl?: string) {
           summary: "Ask GYMX2 to add a missing food",
           description: "Records a request only. The food can't be used in plans until it is added in GYMX2. Up to 20 a day.",
           requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/FoodRequest" } } } },
-          responses: { "201": jsonResponse("Request recorded."), "429": errorResponse("Daily limit reached."), ...commonErrors },
+          responses: { "201": jsonResponse("Request recorded."), ...commonErrors, "429": rateLimitedResponse(`Daily limit reached (20 food requests a day), or: ${RATE_LIMITS}`) },
         },
       },
       "/recipes": {
@@ -174,8 +191,8 @@ export function buildOpenApiDocument(serverUrl?: string) {
             "201": jsonResponse("Saved draft with plan_id, totals, warnings and review_url."),
             "422": errorResponse("Not saved; details lists every error and warning."),
             "409": errorResponse("A food or recipe changed while saving."),
-            "429": errorResponse("Hourly draft limit reached."),
             ...commonErrors,
+            "429": rateLimitedResponse(`Hourly draft limit reached (20 new drafts an hour), or: ${RATE_LIMITS}`),
           },
         },
       },
@@ -204,8 +221,8 @@ export function buildOpenApiDocument(serverUrl?: string) {
             "201": jsonResponse("New draft version saved."),
             "404": errorResponse("Not available to you."),
             "422": errorResponse("Not saved; details lists every error and warning."),
-            "429": errorResponse("Hourly draft limit reached."),
             ...commonErrors,
+            "429": rateLimitedResponse(`Hourly draft limit reached (20 new drafts an hour), or: ${RATE_LIMITS}`),
           },
         },
       },

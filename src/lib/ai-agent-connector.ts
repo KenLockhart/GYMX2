@@ -68,23 +68,85 @@ export type ConnectorFunction =
   | "ai_agent_create_recipe"
   | "ai_agent_request_food";
 
-/** Calls one connector database function and returns its raw JSON result. Throws on transport failure. */
-export type ConnectorRpc = (fn: ConnectorFunction, args: Record<string, unknown>) => Promise<unknown>;
+/**
+ * Calls one connector database function and returns its raw JSON result. Throws on
+ * transport failure. `signal` aborts the call when the connector's time limit passes.
+ */
+export type ConnectorRpc = (fn: ConnectorFunction, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
 
 export type ConnectorChannel = "mcp" | "rest";
 
-export type ConnectorError = { code: string; message: string };
+/** One error shape for MCP and REST. `retry_after_seconds` comes with rate_limited. */
+export type ConnectorError = { code: string; message: string; retry_after_seconds?: number };
 export type ConnectorEnvelope =
   | { ok: true; data: unknown }
   | { ok: false; error: ConnectorError };
 
 export const GENERIC_FAILURE_MESSAGE = "GYMX2 couldn't complete that request. Try again in a moment.";
 
+/** How long one database call may take before the connector gives up (Phase 8). */
+export const CONNECTOR_TIMEOUT_MS = 15_000;
+/** Retry-After sent with a 429 when the database gave no wait time. */
+export const DEFAULT_RETRY_AFTER_SECONDS = 60;
+
+/** Wording shared by the MCP endpoint and the REST API, so both say the same thing. */
+export const CONNECTOR_MESSAGES = {
+  missingKey:
+    "Send your GYMX2 API key as \"Authorization: Bearer gx2_live_...\". Create one on the AI Agents page in GYMX2.",
+  originNotAllowed: "This origin can't call GYMX2. API keys are for servers and local tools, not web pages.",
+  payloadTooLarge: "Requests to GYMX2 can be at most 256 KB.",
+  timeout: "GYMX2 took too long to answer. Try again in a moment.",
+  notFound: "Nothing with that ID is available to you.",
+  methodNotAllowed: (methods: string[]) => `Use ${methods.join(" or ")} for this GYMX2 endpoint.`,
+} as const;
+
+/**
+ * HTTP status for every connector error code, used by the MCP endpoint (for its access
+ * check) and by the REST API. Codes not listed here are input problems: 400.
+ */
+export const CONNECTOR_ERROR_STATUS: Readonly<Record<string, number>> = {
+  invalid_key: 401,
+  connector_disabled: 403,
+  pending_approval: 403,
+  not_approved: 403,
+  nutritionist_disabled: 403,
+  origin_not_allowed: 403,
+  not_found: 404,
+  method_not_allowed: 405,
+  save_failed: 409,
+  payload_too_large: 413,
+  invalid_plan: 422,
+  invalid_recipe: 422,
+  rate_limited: 429,
+  server_error: 503,
+  timeout: 504,
+};
+
+/** HTTP status for a connector error code. Unknown codes are treated as bad input. */
+export function connectorStatusForError(code: string): number {
+  return CONNECTOR_ERROR_STATUS[code] ?? 400;
+}
+
+export const UNAUTHORIZED_HEADERS = { "WWW-Authenticate": 'Bearer realm="GYMX2", error="invalid_token"' } as const;
+
+/** Headers that go with an error response: WWW-Authenticate on 401, Retry-After on 429. */
+export function connectorErrorHeaders(error: ConnectorError): Record<string, string> {
+  if (error.code === "invalid_key") return { ...UNAUTHORIZED_HEADERS };
+  if (error.code === "rate_limited") {
+    return { "Retry-After": String(error.retry_after_seconds ?? DEFAULT_RETRY_AFTER_SECONDS) };
+  }
+  return {};
+}
+
 const envelopeSchema = z.union([
   z.object({ ok: z.literal(true), data: z.unknown() }),
   z.object({
     ok: z.literal(false),
-    error: z.object({ code: z.string().min(1).max(64), message: z.string().min(1).max(500) }),
+    error: z.object({
+      code: z.string().min(1).max(64),
+      message: z.string().min(1).max(500),
+      retry_after_seconds: z.number().int().min(1).max(86_400).optional(),
+    }),
   }),
 ]);
 
@@ -104,23 +166,37 @@ export function readBearerApiKey(header: string | null | undefined): string | nu
   return API_KEY_PATTERN.test(match[1]) ? match[1] : null;
 }
 
-/** HTTP status for a denial from the access check. */
-export function statusForDenial(code: string): 401 | 403 | 503 {
-  if (code === "invalid_key") return 401;
-  if (code === "server_error") return 503;
-  return 403;
+/** HTTP status for a denial from the MCP access check (the same map as REST). */
+export function statusForDenial(code: string): number {
+  return connectorStatusForError(code);
 }
+
+const TIMED_OUT = Symbol("timed out");
 
 export async function callConnector(
   rpc: ConnectorRpc,
   fn: ConnectorFunction,
   args: Record<string, unknown>,
+  timeoutMs: number = CONNECTOR_TIMEOUT_MS,
 ): Promise<ConnectorEnvelope> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(TIMED_OUT);
+    }, timeoutMs);
+  });
   try {
-    return parseEnvelope(await rpc(fn, args));
+    const result = await Promise.race([rpc(fn, args, controller.signal), timedOut]);
+    if (result === TIMED_OUT) return { ok: false, error: { code: "timeout", message: CONNECTOR_MESSAGES.timeout } };
+    return parseEnvelope(result);
   } catch {
     // Never pass database or stack details to the agent.
+    if (controller.signal.aborted) return { ok: false, error: { code: "timeout", message: CONNECTOR_MESSAGES.timeout } };
     return { ok: false, error: { code: "server_error", message: GENERIC_FAILURE_MESSAGE } };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -128,8 +204,16 @@ function textResult(data: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(data) }] };
 }
 
-function errorResult(error: ConnectorError): CallToolResult {
-  return { isError: true, content: [{ type: "text", text: error.message }] };
+/**
+ * A tool error: the plain message for the agent to read, plus the same error object the
+ * REST API returns (code, message and, when rate limited, retry_after_seconds).
+ */
+export function errorResult(error: ConnectorError): CallToolResult {
+  const shaped: ConnectorError = { code: error.code, message: error.message };
+  if (error.code === "rate_limited") {
+    shaped.retry_after_seconds = error.retry_after_seconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+  }
+  return { isError: true, content: [{ type: "text", text: error.message }], structuredContent: { error: shaped } };
 }
 
 // ---------- Recipe shaping ----------
@@ -834,14 +918,13 @@ export type McpHttpDeps = {
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0", "Referrer-Policy": "no-referrer" };
 
-function jsonError(status: number, error: ConnectorError, extraHeaders: Record<string, string> = {}) {
+/** An error response with the status, headers and body shape the REST API also uses. */
+function jsonError(error: ConnectorError, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify({ error }), {
-    status,
-    headers: { "Content-Type": "application/json", ...NO_STORE_HEADERS, ...extraHeaders },
+    status: connectorStatusForError(error.code),
+    headers: { "Content-Type": "application/json", ...NO_STORE_HEADERS, ...connectorErrorHeaders(error), ...extraHeaders },
   });
 }
-
-const UNAUTHORIZED_HEADERS = { "WWW-Authenticate": 'Bearer realm="GYMX2", error="invalid_token"' };
 
 export function isAllowedOrigin(origin: string | null, deps: Pick<McpHttpDeps, "allowedOrigins" | "allowLocalhostOrigins">) {
   if (origin === null) return true;
@@ -858,30 +941,26 @@ export function isAllowedOrigin(origin: string | null, deps: Pick<McpHttpDeps, "
 /** Handles one stateless Streamable HTTP request to /api/mcp. */
 export async function handleMcpHttpRequest(request: Request, deps: McpHttpDeps): Promise<Response> {
   if (!isAllowedOrigin(request.headers.get("origin"), deps)) {
-    return jsonError(403, { code: "origin_not_allowed", message: "This origin can't call the GYMX2 connector." });
+    return jsonError({ code: "origin_not_allowed", message: CONNECTOR_MESSAGES.originNotAllowed });
   }
   if (request.method !== "POST") {
     // Stateless server: no standalone SSE stream and no sessions to delete.
-    return jsonError(405, { code: "method_not_allowed", message: "Use POST for GYMX2 MCP requests." }, { Allow: "POST" });
+    return jsonError({ code: "method_not_allowed", message: CONNECTOR_MESSAGES.methodNotAllowed(["POST"]) }, { Allow: "POST" });
   }
   const declaredLength = Number(request.headers.get("content-length") ?? 0);
   if (Number.isFinite(declaredLength) && declaredLength > MAX_MCP_REQUEST_BYTES) {
-    return jsonError(413, { code: "payload_too_large", message: "Requests to GYMX2 can be at most 256 KB." });
+    return jsonError({ code: "payload_too_large", message: CONNECTOR_MESSAGES.payloadTooLarge });
   }
 
   const apiKey = readBearerApiKey(request.headers.get("authorization"));
   if (!apiKey) {
-    return jsonError(401, {
-      code: "invalid_key",
-      message: "Send your GYMX2 API key as \"Authorization: Bearer gx2_live_...\". Create one on the AI Agents page in GYMX2.",
-    }, UNAUTHORIZED_HEADERS);
+    return jsonError({ code: "invalid_key", message: CONNECTOR_MESSAGES.missingKey });
   }
 
   const access = await callConnector(deps.rpc, "ai_agent_check_access", { p_api_key: apiKey });
-  if (!access.ok) {
-    const status = statusForDenial(access.error.code);
-    return jsonError(status, access.error, status === 401 ? UNAUTHORIZED_HEADERS : {});
-  }
+  // Revocation, the switches, approval and the request cap are all re-checked here, on
+  // every request, before any MCP message is handled.
+  if (!access.ok) return jsonError(access.error);
 
   const server = createGymx2McpServer({ rpc: deps.rpc, apiKey, siteOrigin: deps.siteOrigin });
   const transport = new WebStandardStreamableHTTPServerTransport({
@@ -897,7 +976,7 @@ export async function handleMcpHttpRequest(request: Request, deps: McpHttpDeps):
     const body = await response.text();
     return new Response(body.length > 0 ? body : null, { status: response.status, headers });
   } catch {
-    return jsonError(500, { code: "server_error", message: GENERIC_FAILURE_MESSAGE });
+    return jsonError({ code: "server_error", message: GENERIC_FAILURE_MESSAGE });
   } finally {
     await server.close().catch(() => undefined);
   }

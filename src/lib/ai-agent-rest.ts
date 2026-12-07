@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
+  CONNECTOR_MESSAGES,
   FOOD_CATEGORIES,
   GENERIC_FAILURE_MESSAGE,
   MAX_MCP_REQUEST_BYTES,
   PLAN_STATUSES,
   callConnector,
+  connectorErrorHeaders,
+  connectorStatusForError,
   isAllowedOrigin,
   readBearerApiKey,
   shapeRecipe,
@@ -57,37 +60,19 @@ const BASE_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
-const UNAUTHORIZED_HEADERS = { "WWW-Authenticate": 'Bearer realm="GYMX2", error="invalid_token"' };
 
-const ERROR_STATUS: Record<string, number> = {
-  invalid_key: 401,
-  connector_disabled: 403,
-  pending_approval: 403,
-  not_approved: 403,
-  nutritionist_disabled: 403,
-  origin_not_allowed: 403,
-  not_found: 404,
-  method_not_allowed: 405,
-  save_failed: 409,
-  payload_too_large: 413,
-  invalid_plan: 422,
-  invalid_recipe: 422,
-  rate_limited: 429,
-  server_error: 503,
-};
-
-/** HTTP status for a connector error code. Unknown codes are treated as bad input. */
+/** HTTP status for a connector error code (the same map the MCP endpoint uses). Unknown codes are bad input. */
 export function restStatusForError(code: string): number {
-  return ERROR_STATUS[code] ?? 400;
+  return connectorStatusForError(code);
 }
 
 function json(status: number, body: unknown, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), { status, headers: { ...BASE_HEADERS, ...extraHeaders } });
 }
 
+/** Errors carry WWW-Authenticate on 401 and Retry-After on 429, like the MCP endpoint. */
 function errorResponse(error: ConnectorError & { details?: unknown }, extraHeaders: Record<string, string> = {}) {
-  const status = restStatusForError(error.code);
-  return json(status, { error }, status === 401 ? { ...UNAUTHORIZED_HEADERS, ...extraHeaders } : extraHeaders);
+  return json(restStatusForError(error.code), { error }, { ...connectorErrorHeaders(error), ...extraHeaders });
 }
 
 function inputError(message: string, issues?: z.core.$ZodIssue[]) {
@@ -101,11 +86,11 @@ function inputError(message: string, issues?: z.core.$ZodIssue[]) {
 async function readJsonBody(request: Request): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (Number.isFinite(declared) && declared > MAX_MCP_REQUEST_BYTES) {
-    return { ok: false, response: errorResponse({ code: "payload_too_large", message: "Requests to GYMX2 can be at most 256 KB." }) };
+    return { ok: false, response: errorResponse({ code: "payload_too_large", message: CONNECTOR_MESSAGES.payloadTooLarge }) };
   }
   const text = await request.text();
   if (new TextEncoder().encode(text).byteLength > MAX_MCP_REQUEST_BYTES) {
-    return { ok: false, response: errorResponse({ code: "payload_too_large", message: "Requests to GYMX2 can be at most 256 KB." }) };
+    return { ok: false, response: errorResponse({ code: "payload_too_large", message: CONNECTOR_MESSAGES.payloadTooLarge }) };
   }
   try {
     return { ok: true, value: JSON.parse(text) };
@@ -213,25 +198,22 @@ export async function handleRestRequest(
   deps: RestDeps,
 ): Promise<Response> {
   if (!isAllowedOrigin(request.headers.get("origin"), deps)) {
-    return errorResponse({ code: "origin_not_allowed", message: "This origin can't call the GYMX2 API." });
+    return errorResponse({ code: "origin_not_allowed", message: CONNECTOR_MESSAGES.originNotAllowed });
   }
   const allowed = ROUTE_METHODS[route];
   if (!allowed.includes(request.method)) {
     // No CORS preflight support: keys are for servers and local tools, not web pages.
     return errorResponse(
-      { code: "method_not_allowed", message: `Use ${allowed.join(" or ")} for this GYMX2 endpoint.` },
+      { code: "method_not_allowed", message: CONNECTOR_MESSAGES.methodNotAllowed(allowed) },
       { Allow: allowed.join(", ") },
     );
   }
   const apiKey = readBearerApiKey(request.headers.get("authorization"));
   if (!apiKey) {
-    return errorResponse({
-      code: "invalid_key",
-      message: "Send your GYMX2 API key as \"Authorization: Bearer gx2_live_...\". Create one on the AI Agents page in GYMX2.",
-    });
+    return errorResponse({ code: "invalid_key", message: CONNECTOR_MESSAGES.missingKey });
   }
   if (params.id !== undefined && !uuid.safeParse(params.id).success) {
-    return errorResponse({ code: "not_found", message: "Nothing with that ID is available to you." });
+    return errorResponse({ code: "not_found", message: CONNECTOR_MESSAGES.notFound });
   }
 
   const url = new URL(request.url);

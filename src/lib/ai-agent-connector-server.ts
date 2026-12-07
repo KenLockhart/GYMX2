@@ -11,8 +11,9 @@ export function createConnectorRpc(): ConnectorRpc {
   const client = createClient(url, publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  return async (fn, args) => {
-    const { data, error } = await client.rpc(fn, args);
+  return async (fn, args, signal) => {
+    const call = client.rpc(fn, args);
+    const { data, error } = await (signal ? call.abortSignal(signal) : call);
     if (error) throw new Error("GYMX2 connector database call failed");
     return data;
   };

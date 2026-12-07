@@ -2,6 +2,8 @@ import { handleRestRequest } from "@/lib/ai-agent-rest";
 import { restDeps } from "@/lib/ai-agent-connector-server";
 
 export const dynamic = "force-dynamic";
+// At most 30 seconds per request; each database call gives up after 15 (CONNECTOR_TIMEOUT_MS).
+export const maxDuration = 30;
 
 // GYMX2 REST API v1 (POST: check a plan without saving).
 // Every method goes to the shared handler, which answers methods this endpoint

@@ -205,6 +205,8 @@ function limitsMarkdown() {
     "- Plans run 1 to 28 days, with amounts in grams of each food.",
     `- Requests are limited to ${MAX_MCP_REQUEST_BYTES / 1024} KB.`,
     "- Tool descriptions give each tool's own limits, such as new drafts per hour.",
+    "- Each Nutritionist can make up to 60 tool calls and 120 requests a minute across all their keys, and each key up to 30 calls a minute to any one tool.",
+    "- A limited call fails with code rate_limited and retry_after_seconds (REST: HTTP 429 with a Retry-After header). Wait that long, then try again; don't retry in a loop.",
   ].join("\n");
 }
 
