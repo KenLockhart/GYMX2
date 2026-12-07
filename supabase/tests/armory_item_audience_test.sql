@@ -84,12 +84,10 @@ select is(
   array[
     'a3000000-0000-4000-8000-000000000101',
     'a3000000-0000-4000-8000-000000000103',
-    'a3000000-0000-4000-8000-000000000107',
     'a3000000-0000-4000-8000-000000000109',
-    'a3000000-0000-4000-8000-000000000111',
-    'a3000000-0000-4000-8000-000000000112'
+    'a3000000-0000-4000-8000-000000000111'
   ]::text[],
-  'public display includes Everyone non-legacy categories and filters Premium plus legacy other'
+  'public display includes Everyone non-legacy categories and filters Premium, restricted Partners (20261205000000), and legacy other'
 );
 select is(
   (select array_agg(distinct required_membership_tier) from public.public_armory_catalog),
@@ -102,7 +100,9 @@ select ok(exists (select 1 from public.armory_items where id = 'a3000000-0000-40
 select ok(not exists (select 1 from public.armory_items where id = 'a3000000-0000-4000-8000-000000000102'), 'Regular cannot see a Premium ebook outside legacy Premium categories');
 select ok(exists (select 1 from public.armory_items where id = 'a3000000-0000-4000-8000-000000000103'), 'supplements category no longer forces Premium when the saved audience is Everyone');
 select ok(not exists (select 1 from public.armory_items where id = 'a3000000-0000-4000-8000-000000000104'), 'Premium audience is enforced on an otherwise Everyone category');
-select ok(exists (select 1 from public.armory_items where id = 'a3000000-0000-4000-8000-000000000107'), 'Everyone partner category is visible to Regular');
+-- Since 20261205000000_armory_restricted_category_access, Partners is Premium/coach/admin-only
+-- regardless of the saved Everyone audience.
+select ok(not exists (select 1 from public.armory_items where id = 'a3000000-0000-4000-8000-000000000107'), 'Everyone-audience Partners item is hidden from Regular (restricted category)');
 select ok(not exists (select 1 from public.armory_items where id = 'a3000000-0000-4000-8000-000000000108'), 'Premium peptide category is hidden from Regular');
 select ok(not exists (select 1 from public.armory_items where id = 'a3000000-0000-4000-8000-000000000106'), 'legacy other remains admin-only');
 reset role;

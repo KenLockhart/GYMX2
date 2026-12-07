@@ -13,6 +13,23 @@ update public.profiles set role = 'admin'
 where id = 'd1000000-0000-0000-0000-000000000001';
 update public.profiles set role = 'coach'
 where id in ('d1000000-0000-0000-0000-000000000002', 'd1000000-0000-0000-0000-000000000003');
+-- Since 20261202110000_nutrition_professional_capabilities, role = 'coach' alone does not grant
+-- trainer access; seed the approved trainer capability that existing coaches received there.
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, source, review_note, reviewed_at
+)
+select id, 'fitness_training', 'fitness_trainer', 'approved', 'legacy_seed',
+  'Synthetic test trainer.', now()
+from public.profiles
+where id in ('d1000000-0000-0000-0000-000000000002', 'd1000000-0000-0000-0000-000000000003');
+-- Saving a daily check-in now requires a current Regular platform tier (platform memberships).
+insert into public.platform_memberships (
+  member_id, tier, stripe_subscription_id, stripe_customer_id, stripe_price_id,
+  status, current_period_end
+) values
+  ('d1000000-0000-0000-0000-000000000004', 'regular', 'sub_daily_member', 'cus_daily_member', 'price_regular_test', 'active', now() + interval '30 days'),
+  ('d1000000-0000-0000-0000-000000000005', 'regular', 'sub_daily_other', 'cus_daily_other', 'price_regular_test', 'active', now() + interval '30 days'),
+  ('d1000000-0000-0000-0000-000000000006', 'regular', 'sub_daily_former', 'cus_daily_former', 'price_regular_test', 'active', now() + interval '30 days');
 insert into public.coach_members (coach_id, member_id) values
   ('d1000000-0000-0000-0000-000000000002', 'd1000000-0000-0000-0000-000000000004'),
   ('d1000000-0000-0000-0000-000000000003', 'd1000000-0000-0000-0000-000000000005');

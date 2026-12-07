@@ -62,7 +62,10 @@ where id = 'a1000000-0000-0000-0000-000000000112';
 
 -- Checkout snapshots are written only by the service role. Guest PII and file paths stay here;
 -- purchases retain only a checkout_intent_id and the paid/order snapshot.
+-- Server-side calls carry a service-role JWT; auth.role() reads it, not the database role
+-- (relied on since 20261205000000_armory_restricted_category_access).
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 insert into public.armory_checkout_intents (
   id, item_id, member_id, guest_email, seller_id, item_title, item_kind, item_category,
   locale, price_cents, shipping_cents, fee_cents, currency, size, buyer_was_guest,
@@ -79,6 +82,7 @@ insert into public.armory_checkout_intents (
   ('a2000000-0000-0000-0000-000000000006', 'a1000000-0000-0000-0000-000000000101', 'a1000000-0000-0000-0000-000000000005', null, 'a1000000-0000-0000-0000-000000000001', 'Public paid ebook', 'paid', 'ebook', 'en', 1800, 0, 180, 'usd', null, false,
    'a1000000-0000-0000-0000-000000000001/ebook.pdf', 'ebook.pdf', null, null, 'cs_public_armory_deleted_member', 'pending');
 reset role;
+select set_config('request.jwt.claims', '', true);
 
 -- The public projection is a fixed, intentionally small list of safe catalog fields.
 select is(
@@ -161,6 +165,7 @@ select ok(
 );
 
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 select ok(
   (select length(to_jsonb(snapshot)::text) > 0
    from (
@@ -173,6 +178,7 @@ select ok(
   'service role can execute the exact private item snapshot SELECT used by Checkout'
 );
 reset role;
+select set_config('request.jwt.claims', '', true);
 
 set local role anon;
 select is(
@@ -227,6 +233,7 @@ reset role;
 
 -- Invalid webhook identities and totals produce no ledger row.
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 select is(
   public.create_armory_checkout_intent(
     'a2000000-0000-0000-0000-000000000002', 'a1000000-0000-0000-0000-000000000101',
@@ -281,6 +288,7 @@ select is(
   false, 'display-only preview cannot create a checkout intent'
 );
 reset role;
+select set_config('request.jwt.claims', '', true);
 select ok(
   exists (
     select 1 from public.armory_items
@@ -292,6 +300,7 @@ select ok(
   'preview keeps exact private manual variant references without becoming checkoutable'
 );
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 select is(
   public.create_armory_checkout_intent(
     'a2000000-0000-0000-0000-000000000009', 'a1000000-0000-0000-0000-000000000105',
@@ -432,6 +441,7 @@ select is(
   'GYM-M:0000000000000000001', 'leading zeroes survive the Printful order snapshot exactly'
 );
 reset role;
+select set_config('request.jwt.claims', '', true);
 select lives_ok(
   $test$
   do $block$
@@ -475,8 +485,10 @@ select ok(
   'Printful mapping validator accepts one hundred string mappings and rejects one hundred one'
 );
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 
 reset role;
+select set_config('request.jwt.claims', '', true);
 select lives_ok(
   $$delete from auth.users where id = 'a1000000-0000-0000-0000-000000000005'$$,
   'a pending checkout does not block account deletion'
@@ -491,6 +503,7 @@ select is(
   '<null>:false:<null>', 'deleted member intent stays accountless and non-guest'
 );
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 select is(
   (select inserted::text || ':' || refunded::text
    from public.record_armory_checkout_purchase('a2000000-0000-0000-0000-000000000006', 'cs_public_armory_deleted_member', 'pi_public_armory_deleted_member', 1800, 0, 'usd', null, null, null)),
@@ -517,6 +530,7 @@ select is(
 -- Deleting the live catalog row must not erase the checkout intent's canonical item identity.
 -- These rows are inserted after catalog projection assertions so they do not change that fixture.
 reset role;
+select set_config('request.jwt.claims', '', true);
 insert into public.armory_items (
   id, coach_id, kind, category, title, description, price_cents, visible_to_all,
   shipping_cents, file_path, file_name, sizes, printful_variant_mappings, required_membership_tier
@@ -527,6 +541,7 @@ insert into public.armory_items (
    0, 'a1000000-0000-0000-0000-000000000001/delete-after.pdf', 'delete-after.pdf', array[]::text[], '[]'::jsonb, 'everyone');
 
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 select is(
   public.create_armory_checkout_intent(
     'a2000000-0000-0000-0000-000000000007', 'a1000000-0000-0000-0000-000000000113', null,
@@ -542,11 +557,13 @@ select is(
   true, 'delete-before intent binds its exact Checkout session'
 );
 reset role;
+select set_config('request.jwt.claims', '', true);
 select lives_ok(
   $$delete from public.armory_items where id = 'a1000000-0000-0000-0000-000000000113'$$,
   'catalog item is deleted before its paid webhook settles'
 );
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 select is(
   (select inserted::text || ':' || refunded::text
    from public.record_armory_checkout_purchase(
@@ -575,12 +592,14 @@ select is(
   'false:false', 'replayed payment after deletion is idempotent'
 );
 reset role;
+select set_config('request.jwt.claims', '', true);
 select ok(
   not exists (select 1 from public.armory_items where id = 'a1000000-0000-0000-0000-000000000113')
   and (select count(*) = 1 from public.purchases where checkout_intent_id = 'a2000000-0000-0000-0000-000000000007'),
   'settlement does not recreate the deleted catalog row or duplicate its purchase'
 );
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 
 select is(
   public.create_armory_checkout_intent(
@@ -611,11 +630,13 @@ select is(
   'pre-delete purchase references the live item and preserves the member identity'
 );
 reset role;
+select set_config('request.jwt.claims', '', true);
 select lives_ok(
   $$delete from public.armory_items where id = 'a1000000-0000-0000-0000-000000000114'$$,
   'catalog item is deleted after paid settlement'
 );
 set local role service_role;
+set local request.jwt.claims = '{"role":"service_role"}';
 select is(
   (select coalesce(purchase.item_id::text, '<null>') || ':' || purchase.checkout_intent_id::text || ':' || purchase.member_id::text || ':' || intent.item_id::text || ':' || intent.file_path
    from public.purchases as purchase
@@ -633,6 +654,7 @@ select is(
   'false:false', 'replayed payment after post-settlement deletion is idempotent'
 );
 reset role;
+select set_config('request.jwt.claims', '', true);
 select ok(
   not exists (select 1 from public.armory_items where id = 'a1000000-0000-0000-0000-000000000114')
   and (select count(*) = 1 from public.purchases where checkout_intent_id = 'a2000000-0000-0000-0000-000000000008'),
