@@ -15,6 +15,7 @@ import {
   type Role,
 } from "@/lib/nav";
 import { createClient } from "@/lib/supabase/server";
+import { loadMyAiAgentStatus } from "@/lib/ai-agents-server";
 import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
 import {
   loadNutritionistWorkspaceIdentity,
@@ -58,10 +59,13 @@ export default async function AppLayout({
 
   const role = profile.role as Role;
   const nutritionAuthor = await canAuthorPrivateNutritionContent(profile.role);
-  const [{ nutritionProfile, nutritionistOnly, reviewStatus }, { data: trainerCapabilityRows }] = await Promise.all([
+  const [{ nutritionProfile, nutritionistOnly, reviewStatus }, { data: trainerCapabilityRows }, aiAgentStatus] = await Promise.all([
     loadNutritionistWorkspaceIdentity(role, profile.id),
     role === "coach" ? supabase.rpc("list_trainer_profiles") : Promise.resolve({ data: [] }),
+    // The AI Agents page is listed only for approved Nutritionists.
+    role === "coach" ? loadMyAiAgentStatus() : Promise.resolve(null),
   ]);
+  const aiAgents = Boolean(aiAgentStatus?.approved);
   const trainerProfiles = trainerCapabilityRows as Array<{ coach_id: string }> | null;
   const trainerProfile = Boolean(
     trainerProfiles?.some((row) => row.coach_id === profile.id),
@@ -109,12 +113,14 @@ export default async function AppLayout({
             trainerProfile,
             nutritionAuthor,
             nutritionistOnly: showNutritionistWorkspace,
+            aiAgents,
           }).map(group)}
           destinations={allDestinations(role, {
             nutritionProfile,
             trainerProfile,
             nutritionAuthor,
             nutritionistOnly: showNutritionistWorkspace,
+            aiAgents,
           }).map(name)}
           messagesHref={messagesHref(role)}
           messagesLabel={

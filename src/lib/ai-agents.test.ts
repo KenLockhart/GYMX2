@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { esPhrases } from "@/i18n/es-phrases";
+import {
+  AGENTS,
+  AGENT_DOC_LINKS,
+  METHOD_LABELS,
+  PROMPT_CHIPS,
+  READINESS_LABELS,
+  SAMPLE_PROMPT,
+  TRY_IT_PROMPT,
+  auditHref,
+  auditRpcArgs,
+  connectSteps,
+  defaultChoice,
+  draftReadiness,
+  firstAvailableMethod,
+  isMethodAvailable,
+  parseAuditFilters,
+} from "@/lib/ai-agents";
+
+const ORIGIN = "https://gymx2.test";
+const UUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+function everyStep() {
+  return AGENTS.flatMap((agent) => agent.apps.flatMap((app) =>
+    app.methods.map((method) => ({ agent, app, method, steps: connectSteps(agent.id, app.id, method, ORIGIN) }))));
+}
+
+describe("AI agent tiles", () => {
+  it("lists the spec's nine agents in order", () => {
+    expect(AGENTS.map((agent) => agent.name)).toEqual([
+      "Claude", "ChatGPT", "Grok", "Gemini", "Cursor", "OpenClaw", "Hermes", "Other app", "API / code",
+    ]);
+  });
+
+  it("offers the spec's apps, with a dropdown only for Other app", () => {
+    expect(AGENTS.find((a) => a.id === "claude")?.apps.map((app) => app.name))
+      .toEqual(["Claude (web & desktop)", "Claude Code (terminal)"]);
+    expect(AGENTS.find((a) => a.id === "gemini")?.apps.map((app) => app.name)).toEqual(["Gemini CLI", "Antigravity"]);
+    expect(AGENTS.filter((a) => a.appPicker === "dropdown").map((a) => a.id)).toEqual(["other"]);
+    expect(AGENTS.filter((a) => a.appPicker === "cards").every((a) => a.apps.length > 1)).toBe(true);
+  });
+
+  it("keeps the spec's method order, so the first is the recommended one", () => {
+    const app = (agentId: string, appId: string) => AGENTS.find((a) => a.id === agentId)!.apps.find((x) => x.id === appId)!;
+    expect(app("claude", "claude_web").methods).toEqual(["sign_in", "api_key"]);
+    expect(app("claude", "claude_code").methods).toEqual(["one_line", "master_prompt", "api_key"]);
+    expect(app("hermes", "hermes").methods).toEqual(["sign_in", "master_prompt", "api_key"]);
+    expect(app("cursor", "cursor").methods).toEqual(["api_key"]);
+    expect(app("api", "api").methods).toEqual(["api_key"]);
+  });
+
+  it("resets the app and method when the tile changes, picking the first method that works", () => {
+    expect(defaultChoice("claude")).toEqual({ agentId: "claude", appId: "claude_web", method: "api_key" });
+    expect(defaultChoice("gemini")).toEqual({ agentId: "gemini", appId: "gemini_cli", method: "api_key" });
+    expect(defaultChoice("other")).toEqual({ agentId: "other", appId: "any_mcp", method: "api_key" });
+    expect(firstAvailableMethod(AGENTS[0].apps[1])).toBe("api_key");
+  });
+});
+
+describe("connect steps", () => {
+  it("works only with API keys until sign-in and the agent docs ship", () => {
+    expect(isMethodAvailable("api_key")).toBe(true);
+    for (const method of ["sign_in", "one_line", "master_prompt"] as const) {
+      expect(isMethodAvailable(method)).toBe(false);
+      expect(connectSteps("claude", "claude_code", method, ORIGIN)).toEqual([]);
+    }
+  });
+
+  it("gives three steps for every agent and two for API / code", () => {
+    for (const { agent, method, steps } of everyStep()) {
+      if (method !== "api_key") continue;
+      expect(steps.length, agent.id).toBe(agent.id === "api" ? 2 : 3);
+      expect(steps[0].createKey, agent.id).toBe(true);
+    }
+  });
+
+  it("points agents at the MCP URL with a Bearer header and ends with a Try it prompt", () => {
+    const steps = connectSteps("claude", "claude_code", "api_key", ORIGIN);
+    expect(steps[1].copy).toEqual([
+      { label: "Name", value: "GYMX2" },
+      { label: "URL", value: "https://gymx2.test/api/mcp" },
+      { label: "Header", value: "Authorization: Bearer gx2_live_…" },
+    ]);
+    expect(steps[1].vars).toEqual({ app: "Claude Code (terminal)", where: "Claude Code's MCP servers (claude mcp add)" });
+    expect(steps[2].copy).toEqual([{ label: "Try it prompt", value: TRY_IT_PROMPT }]);
+  });
+
+  it("gives API / code the curl call to /api/v1/me", () => {
+    const steps = connectSteps("api", "api", "api_key", ORIGIN);
+    expect(steps[0].copy[0].value).toBe("export GYMX2_API_KEY=gx2_live_…");
+    expect(steps[1].copy[0].value).toBe('curl https://gymx2.test/api/v1/me -H "Authorization: Bearer $GYMX2_API_KEY"');
+  });
+
+  it("shows Cursor's export line and the Add to Cursor link as a placeholder", () => {
+    const steps = connectSteps("cursor", "cursor", "api_key", ORIGIN);
+    expect(steps[0].copy[0].value).toBe("export GYMX2_API_KEY=gx2_live_…");
+    expect(steps[1].placeholder).toBe("Add to Cursor button");
+  });
+
+  it("never describes sign-in flows or member data in the steps that work today", () => {
+    for (const { method, steps } of everyStep()) {
+      if (method !== "api_key") continue;
+      const text = JSON.stringify(steps);
+      expect(text).not.toMatch(/mcp login|mcp auth|\bAllow\b|sign in when|oauth/i);
+      expect(text).not.toMatch(/member/i);
+    }
+    expect(PROMPT_CHIPS.join(" ")).not.toMatch(/member/i);
+  });
+});
+
+describe("Spanish for text that comes from data", () => {
+  it("has a translation for every label, step and prompt", () => {
+    const phrases = new Set<string>([
+      ...Object.values(METHOD_LABELS),
+      ...Object.values(READINESS_LABELS),
+      ...PROMPT_CHIPS,
+      SAMPLE_PROMPT,
+      ...AGENT_DOC_LINKS.map((link) => link.label),
+    ]);
+    for (const { steps } of everyStep()) {
+      for (const step of steps) {
+        phrases.add(step.title);
+        phrases.add(step.body);
+        for (const copy of step.copy) {
+          phrases.add(copy.label);
+          if (copy.label === "Try it prompt") phrases.add(copy.value);
+        }
+        if (step.placeholder) phrases.add(step.placeholder);
+      }
+    }
+    expect([...phrases].filter((phrase) => !(phrase in esPhrases))).toEqual([]);
+  });
+});
+
+describe("draft readiness", () => {
+  it("labels drafts by what GYMX2's checks found", () => {
+    expect(draftReadiness({ status: "draft", warning_count: 0, error_count: 0 })).toBe("ready");
+    expect(draftReadiness({ status: "draft", warning_count: 2, error_count: 0 })).toBe("warnings");
+    expect(draftReadiness({ status: "draft", warning_count: 2, error_count: 1 })).toBe("needs_fixes");
+    expect(draftReadiness({ status: "published", warning_count: 2, error_count: 1 })).toBe("published");
+  });
+});
+
+describe("audit filters", () => {
+  it("keeps valid filters and drops malformed ones", () => {
+    expect(parseAuditFilters({
+      user: UUID, member: "nope", tool: "create_meal_plan_draft", from: "2026-12-01", to: "12/07/2026",
+      before: "2026-12-07T01:02:03.123456+00:00", before_id: UUID,
+    })).toEqual({
+      user: UUID, member: "", tool: "create_meal_plan_draft", from: "2026-12-01", to: "",
+      before: "2026-12-07T01:02:03.123456+00:00", beforeId: UUID,
+    });
+    expect(parseAuditFilters({ tool: "drop table", before: "2026-12-07T00:00:00Z" })).toMatchObject({
+      tool: "", before: "", beforeId: "",
+    });
+    expect(parseAuditFilters({ user: [UUID, UUID] }).user).toBe("");
+  });
+
+  it("builds RPC arguments with whole UTC days, including the To day", () => {
+    const filters = parseAuditFilters({ from: "2026-12-01", to: "2026-12-07" });
+    expect(auditRpcArgs(filters, 51)).toEqual({
+      p_user_id: null, p_member_id: null, p_tool: null,
+      p_from: "2026-12-01T00:00:00Z", p_to: "2026-12-08T00:00:00.000Z",
+      p_before_created_at: null, p_before_id: null, p_limit: 51,
+    });
+  });
+
+  it("builds page links that keep the filters", () => {
+    expect(auditHref({ user: UUID, tool: "get_food", before: "2026-12-07T01:02:03Z", beforeId: UUID }))
+      .toBe(`/admin/ai-agents?user=${UUID}&tool=get_food&before=2026-12-07T01%3A02%3A03Z&before_id=${UUID}#audit`);
+    expect(auditHref({})).toBe("/admin/ai-agents#audit");
+  });
+});

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AiDraftReviewPanel } from "@/components/nutrition-meal-plans/ai-draft-review";
 import { NutritionMealPlanEditor } from "@/components/nutrition-meal-plans/meal-plan-editor";
+import { loadMyAiDraftReview } from "@/lib/ai-agents-server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { loadOwnNutritionMealPlan } from "@/lib/nutrition-meal-plans-server";
 import { canManagePrivateNutritionDrafts } from "@/lib/nutrition-authoring-server";
@@ -20,9 +22,10 @@ export default async function NutritionMealPlanPage({
   const { profile } = await requireAuthenticatedAccount();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const [canAuthor, data] = await Promise.all([
+  const [canAuthor, data, aiReview] = await Promise.all([
     canManagePrivateNutritionDrafts(profile.role),
     loadOwnNutritionMealPlan(id, profile.id),
+    loadMyAiDraftReview(id),
   ]);
   let templateAuthoringAccess: NutritionTemplateAuthoringAccess = "none";
   let templateVersions: Pick<NutritionTemplateVersionStatus,
@@ -43,7 +46,8 @@ export default async function NutritionMealPlanPage({
     }));
   }
   return (
-    <main className="mx-auto max-w-7xl">
+    <main className="mx-auto max-w-7xl space-y-8">
+      {aiReview && <AiDraftReviewPanel review={aiReview} />}
       <NutritionMealPlanEditor
         key={`${data.plan.id}:${data.plan.revision}`}
         {...data}
@@ -51,6 +55,7 @@ export default async function NutritionMealPlanPage({
         canSubmitTemplate={templateAuthoringAccess !== "none" && data.plan.is_template}
         templateAuthoringMode={templateAuthoringAccess}
         templateVersions={templateVersions}
+        aiDraft={Boolean(aiReview)}
       />
     </main>
   );
