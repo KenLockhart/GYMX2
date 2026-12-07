@@ -14,6 +14,15 @@ from generate_series(1, 31) n;
 
 update public.profiles set role = 'coach'
 where id in ('82000000-0000-0000-0000-000000000001', '82000000-0000-0000-0000-000000000002');
+-- Since 20261202110000_nutrition_professional_capabilities, role = 'coach' alone does not grant
+-- trainer access; seed the approved trainer capability that existing coaches received there.
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, source, review_note, reviewed_at
+)
+select id, 'fitness_training', 'fitness_trainer', 'approved', 'legacy_seed',
+  'Synthetic test trainer.', now()
+from public.profiles
+where id in ('82000000-0000-0000-0000-000000000001', '82000000-0000-0000-0000-000000000002');
 update public.profiles set role = 'admin' where id = '82000000-0000-0000-0000-000000000003';
 
 insert into public.calendar_sessions (id, coach_id, title, starts_at, ends_at) values

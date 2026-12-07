@@ -11,6 +11,15 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('62000000-0000-0000-0000-000000000007', 'daily-coach@example.test', '{"display_name":"Daily coach"}'),
   ('62000000-0000-0000-0000-000000000008', 'daily-other@example.test', '{"display_name":"Daily other member"}');
 update public.profiles set role = 'coach' where id = '62000000-0000-0000-0000-000000000007';
+-- Since 20261202110000_nutrition_professional_capabilities, role = 'coach' alone does not grant
+-- trainer access; seed the approved trainer capability that existing coaches received there.
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, source, review_note, reviewed_at
+)
+select id, 'fitness_training', 'fitness_trainer', 'approved', 'legacy_seed',
+  'Synthetic test trainer.', now()
+from public.profiles
+where id = '62000000-0000-0000-0000-000000000007';
 
 insert into public.platform_memberships (
   member_id, tier, stripe_subscription_id, stripe_customer_id, stripe_price_id,

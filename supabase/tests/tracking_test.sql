@@ -8,24 +8,36 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('e0000000-0000-0000-0000-000000000005', 'trk-other@example.test', '{"display_name":"Other"}');
 update public.profiles set role = 'admin' where id = 'e0000000-0000-0000-0000-000000000001';
 update public.profiles set role = 'coach' where id = 'e0000000-0000-0000-0000-000000000002';
+-- Since 20261202110000_nutrition_professional_capabilities, role = 'coach' alone does not grant
+-- trainer access; seed the approved trainer capability that existing coaches received there.
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, source, review_note, reviewed_at
+)
+select id, 'fitness_training', 'fitness_trainer', 'approved', 'legacy_seed',
+  'Synthetic test trainer.', now()
+from public.profiles
+where id = 'e0000000-0000-0000-0000-000000000002';
 insert into public.coach_members (coach_id, member_id)
 values ('e0000000-0000-0000-0000-000000000002', 'e0000000-0000-0000-0000-000000000004');
+-- Members may write only the app-timezone tracking day (20261118130000_tracking_today_only);
+-- UTC current_date differs from it for part of every day.
+select set_config('test.today', private.current_daily_checkin_day()::text, true);
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e0000000-0000-0000-0000-000000000004","role":"authenticated"}';
 insert into public.habits (id, user_id, name, pillar)
 values ('e0000000-0000-0000-0000-0000000000a1', 'e0000000-0000-0000-0000-000000000004', 'Meditate', 'mind');
 select lives_ok(
-  $$insert into public.habit_logs (habit_id, user_id, day) values ('e0000000-0000-0000-0000-0000000000a1', 'e0000000-0000-0000-0000-000000000004', current_date)$$,
+  $$insert into public.habit_logs (habit_id, user_id, day) values ('e0000000-0000-0000-0000-0000000000a1', 'e0000000-0000-0000-0000-000000000004', current_setting('test.today')::date)$$,
   'a member checks off their own habit'
 );
-insert into public.body_logs (user_id, day, weight_lb) values ('e0000000-0000-0000-0000-000000000004', current_date, 180.4);
+insert into public.body_logs (user_id, day, weight_lb) values ('e0000000-0000-0000-0000-000000000004', current_setting('test.today')::date, 180.4);
 reset role;
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e0000000-0000-0000-0000-000000000005","role":"authenticated"}';
 select throws_ok(
-  $$insert into public.habit_logs (habit_id, user_id, day) values ('e0000000-0000-0000-0000-0000000000a1', 'e0000000-0000-0000-0000-000000000005', current_date - 1)$$,
+  $$insert into public.habit_logs (habit_id, user_id, day) values ('e0000000-0000-0000-0000-0000000000a1', 'e0000000-0000-0000-0000-000000000005', current_setting('test.today')::date)$$,
   '42501',
   null,
   'nobody can check off someone else''s habit'
