@@ -277,10 +277,13 @@ select is((select count(*)::integer from public.ai_agent_audit_log
   'the pending Nutritionist''s denial is audited');
 select is((select count(*)::integer from public.ai_agent_audit_log where user_id is null), 0,
   'calls with unknown keys write no audit rows');
-select is((select args_summary from public.ai_agent_audit_log
+select ok(exists (select 1 from public.ai_agent_audit_log
   where user_id = 'a6200000-0000-4000-8000-000000000002' and tool_name = 'search_foods' and status = 'ok'
-  order by created_at, id limit 1), '{"limit": 25, "query_length": 6, "result_count": 1}'::jsonb,
+    and args_summary = '{"limit": 25, "query_length": 6, "result_count": 1}'::jsonb),
   'search audit keeps only lengths and counts, not the query');
+select ok(not exists (select 1 from public.ai_agent_audit_log
+  where args_summary::text ilike '%quinoa%' or args_summary::text ilike '%chicken%'),
+  'no audit summary contains the search words');
 select is((select count(*)::integer from public.ai_agent_audit_log
   where user_id = 'a6200000-0000-4000-8000-000000000002' and tool_name = 'get_food' and status = 'error'), 2,
   'not-found food lookups are audited as errors');
