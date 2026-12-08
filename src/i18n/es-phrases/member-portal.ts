@@ -54,4 +54,12 @@ export const memberPortal: Record<string, string> = {
   Purchased: "Comprado",
   "Payment needs attention": "El pago requiere atención",
   "Checkout pending": "Pago pendiente",
+
+  // Coach pages.
+  "You're in! Welcome to {plan}. Manage your membership any time in":
+    "¡Ya estás dentro! Bienvenido a {plan}. Administra tu membresía cuando quieras en",
+  "{days}-day free trial": "Prueba gratis de {days} días",
+  "Your review of {name}": "Tu reseña de {name}",
+  "Review {name}": "Reseña de {name}",
+  "Find {name} online": "Encuentra a {name} en internet",
 };
