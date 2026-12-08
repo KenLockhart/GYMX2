@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminMembersRoster } from "@/components/admin-members-roster";
+import { loadAdminUsers } from "@/lib/admin-console-server";
 import { requireAdmin } from "@/lib/auth";
 import {
   ADMIN_ROSTER_COACH_PHOTO_BUCKET,
@@ -44,8 +45,8 @@ export default async function UsersPage({
     : "all";
   const query = (params.q ?? "").trim().slice(0, 100);
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("admin_list_users");
-  const everyone = ((data ?? []) as AdminUser[]).toSorted(
+  const { users: listed, error } = await loadAdminUsers();
+  const everyone = listed.toSorted(
     (a, b) =>
       Number(b.coach_requested) - Number(a.coach_requested) ||
       b.created_at.localeCompare(a.created_at),

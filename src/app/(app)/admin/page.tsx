@@ -26,7 +26,7 @@ import {
   RANGES,
   readRange,
 } from "@/lib/admin-console";
-import { loadAdminCounts } from "@/lib/admin-console-server";
+import { loadAdminCounts, loadAdminUsers } from "@/lib/admin-console-server";
 import {
   summarizeOverview,
   weekAgoIso,
@@ -36,7 +36,6 @@ import { formatMoney } from "@/lib/armory";
 import { requireAdmin } from "@/lib/auth";
 import { groupForReview } from "@/lib/messages";
 import { createClient } from "@/lib/supabase/server";
-import type { AdminUser } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -55,7 +54,7 @@ export default async function AdminPage({
   const rangeLabel = RANGES.find((r) => r.days === range)!.label.toLowerCase();
   const supabase = await createClient();
   const [
-    { data: userData },
+    { users },
     { data: affiliateData },
     { data: reviewData },
     { data: saleData },
@@ -64,7 +63,7 @@ export default async function AdminPage({
     toShipResult,
     counts,
   ] = await Promise.all([
-    supabase.rpc("admin_list_users"),
+    loadAdminUsers(),
     supabase
       .from("affiliates")
       .select(
@@ -107,7 +106,6 @@ export default async function AdminPage({
     loadAdminCounts(),
   ]);
 
-  const users = (userData ?? []) as AdminUser[];
   const affiliates = (affiliateData ?? []) as unknown as {
     status: string;
     decided_at: string | null;

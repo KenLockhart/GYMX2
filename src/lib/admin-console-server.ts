@@ -1,5 +1,7 @@
 import "server-only";
+import { loadCompletePages } from "@/lib/complete-pages";
 import { createClient } from "@/lib/supabase/server";
+import type { AdminUser } from "@/lib/types";
 
 type CountResult = { count: number | null };
 type QueueRpcResult = { data: unknown; error: unknown };
@@ -104,4 +106,23 @@ export function sidebarBadges(counts: AdminCounts): Record<string, number> {
     "/admin/reports": counts.reports,
     "/moderation": counts.communityReports,
   };
+}
+
+// Everyone, for the Admin roster. The API returns at most 1,000 rows per request, so the
+// list is read in pages with an exact count, and any gap or change while reading is an error.
+export async function loadAdminUsers(): Promise<{ users: AdminUser[]; error: boolean }> {
+  const supabase = await createClient();
+  const read = await loadCompletePages<AdminUser>(
+    async (from, to) => {
+      const { data, error, count } = await supabase
+        .rpc("admin_list_users", undefined, { count: "exact" })
+        .order("id")
+        .range(from, to);
+      return { data: (data ?? null) as AdminUser[] | null, error, count };
+    },
+    (user) => user.id,
+    1_000,
+    200_000,
+  );
+  return { users: read.rows, error: read.error };
 }

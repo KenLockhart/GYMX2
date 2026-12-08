@@ -6,6 +6,7 @@ import {
   FormStatus,
   SubmitButton,
 } from "@/components/form-parts";
+import { loadAdminUsers } from "@/lib/admin-console-server";
 import { loadProgramSettings } from "@/lib/affiliate-server";
 import {
   loadAffiliateCommissionEligibility,
@@ -24,7 +25,6 @@ import { formatMoney } from "@/lib/armory";
 import { requireAdmin } from "@/lib/auth";
 import { getSiteUrl } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
-import type { AdminUser } from "@/lib/types";
 import {
   decideApplication,
   payAffiliate,
@@ -110,7 +110,7 @@ export default async function AdminAffiliatesPage() {
   const [
     settings,
     { data: affiliateData },
-    { data: users },
+    { users },
     commissionHistory,
     payoutHistory,
   ] = await Promise.all([
@@ -119,7 +119,7 @@ export default async function AdminAffiliatesPage() {
       .from("affiliates")
       .select("*")
       .order("created_at", { ascending: false }),
-    supabase.rpc("admin_list_users"),
+    loadAdminUsers(),
     loadCompleteAffiliateCommissionRows<AffiliateCommission>((offset, pageSize) =>
       supabase
         .from("commissions")
@@ -143,7 +143,7 @@ export default async function AdminAffiliatesPage() {
 
   const affiliates = (affiliateData ?? []) as Affiliate[];
   const people = new Map(
-    ((users ?? []) as AdminUser[]).map((user) => [user.id, user]),
+    users.map((user) => [user.id, user]),
   );
   const checkedEligibility = await loadAffiliateCommissionEligibility(
     commissionHistory.rows.map((row) => row.id),
