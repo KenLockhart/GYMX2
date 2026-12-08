@@ -6,6 +6,7 @@ import {
   Mail,
   MessageCircle,
   Package,
+  Salad,
   ShoppingCart,
   SlidersHorizontal,
   Star,
@@ -197,10 +198,17 @@ export default async function AdminPage({
     },
     {
       label: "Credential checks",
-      detail: "Waiting for verification",
+      detail: "Credentials and Nutritionist applications",
       count: counts.credentialsPending,
       icon: Award,
       href: "/admin/credentials",
+    },
+    {
+      label: "Nutrition templates to review",
+      detail: "Submitted for Admin review",
+      count: counts.nutritionTemplates,
+      icon: Salad,
+      href: "/admin/nutrition-templates?status=submitted",
     },
     {
       label: "Review and coach reports",
