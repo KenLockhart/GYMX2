@@ -152,7 +152,13 @@ export default async function ProgramsPage() {
                     {priceLabel(program)} · {program.program_days[0]?.count ?? 0} lessons · {program.program_enrollments[0]?.count ?? 0} enrolled · {program.published ? t.published : t.draft}
                   </p>
                 </div>
-                <span className="text-xs text-muted">{program.platform_owned ? "GYMX2" : "Your program"}</span>
+                <span className="text-xs text-muted">
+                  {program.platform_owned
+                    ? "GYMX2"
+                    : program.coach_id === profile.id
+                      ? "Your program"
+                      : `Coach: ${program.coach?.display_name ?? "unknown"}`}
+                </span>
               </li>
               );
             })}

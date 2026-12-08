@@ -37,6 +37,7 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { listLinkedMemberIdentities } from "@/lib/profile-read-server";
+import { loadPayoutStatus } from "@/lib/payout-status-server";
 import { resolveProgramEnrollmentNames } from "@/lib/program-enrollment-names";
 import { idSchema } from "@/lib/validation";
 import {
@@ -320,6 +321,7 @@ export default async function ProgramPage({
       { data: selectedRows },
       memberIdentities,
       { data: adminMemberRows },
+      payoutStatus,
     ] = await Promise.all([
       supabase
         .from("videos")
@@ -345,7 +347,17 @@ export default async function ProgramPage({
             .select("member:profiles!member_id(id, display_name)")
             .eq("coach_id", profile.id)
         : Promise.resolve({ data: null }),
+      // A Coach's paid program sells through their own Stripe account; GYMX2 programs don't need one.
+      program.platform_owned ? Promise.resolve(null) : loadPayoutStatus(profile.id),
     ]);
+    const payoutsMissing = isPaidOffer && !program.platform_owned && payoutStatus?.charges_enabled !== true;
+    const audienceNote = paidAudience === "everyone"
+      ? "Every GYMX2 member can see and buy this program."
+      : paidAudience === "coach_members"
+        ? "Your linked members can see and buy this program."
+        : paidAudience === "selected_members"
+          ? "The members you chose can see and buy this program while they stay linked to you."
+          : null;
     const allVideos = (videoData ?? []) as ProgramIntroCandidate[];
     const candidateThumbnailRevisions = await getActiveLibraryThumbnailRevisions(
       allVideos.map((video) => ({ ownerId: video.coach_id, videoId: video.id })),
@@ -431,6 +443,19 @@ export default async function ProgramPage({
               </ActionForm>
               <span className="text-sm text-muted">{program.published ? "Published" : "Draft"}</span>
             </div>
+            {!program.published ? (
+              <p role="status" className="max-w-2xl rounded-lg border border-accent bg-surface p-4 text-sm">
+                This program is a draft. Members can&apos;t see or buy it until you publish it.
+              </p>
+            ) : audienceNote && (
+              <p className="max-w-2xl text-sm text-muted">{audienceNote}</p>
+            )}
+            {payoutsMissing && (
+              <p role="status" className="max-w-2xl rounded-lg border border-accent bg-surface p-4 text-sm">
+                Members can&apos;t pay for this program until you connect Stripe to get paid.{" "}
+                <Link href="/profile/coach?tab=payouts" className="text-link">Set up payouts</Link>
+              </p>
+            )}
           </div>
         ) : (
           <div className="space-y-4">

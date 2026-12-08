@@ -168,7 +168,7 @@ export default async function PlansPage() {
           className="max-w-2xl rounded-lg border border-accent bg-surface p-4 text-sm"
         >
           <T>Before members can subscribe, connect where your money goes.</T>{" "}
-          <Link href="/armory/payouts" className="text-link">
+          <Link href="/profile/coach?tab=payouts" className="text-link">
             <T>Set up payouts</T>
           </Link>
           . You can create plans now.

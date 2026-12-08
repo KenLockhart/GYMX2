@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
 import {
   prepareCoachPhoto,
   saveCoachDraft,
@@ -57,6 +57,7 @@ const STEPS = [
   { key: "nutrition", label: "Nutrition" },
   { key: "availability", label: "Availability" },
   { key: "pricing", label: "Pricing" },
+  { key: "payouts", label: "Get paid" },
   { key: "video", label: "Video" },
   { key: "preview", label: "Preview & submit" },
 ] as const;
@@ -82,6 +83,9 @@ export function CoachProfileEditor({
   initialCredentials,
   hideCredentialStep = false,
   title = "Your coach profile",
+  payouts,
+  payoutsReady = false,
+  initialStep,
 }: {
   coachId: string;
   coachName: string;
@@ -93,14 +97,22 @@ export function CoachProfileEditor({
   initialCredentials: OwnCredential[];
   hideCredentialStep?: boolean;
   title?: string;
+  // The Stripe Connect payout box, rendered on the server. Without it the "Get paid" step is hidden.
+  payouts?: ReactNode;
+  payoutsReady?: boolean;
+  initialStep?: string;
 }) {
   const tr = useTr();
   const [credentials, setCredentials] = useState(initialCredentials);
   const [draft, setDraft] = useState(initial);
-  const [step, setStep] = useState<StepKey>("basics");
-  const visibleSteps = hideCredentialStep
-    ? STEPS.filter((item) => item.key !== "credentials")
-    : STEPS;
+  const visibleSteps = STEPS.filter(
+    (item) =>
+      !(hideCredentialStep && item.key === "credentials") &&
+      !(!payouts && item.key === "payouts"),
+  );
+  const [step, setStep] = useState<StepKey>(
+    visibleSteps.find((item) => item.key === initialStep)?.key ?? "basics",
+  );
   const [status, setStatus] = useState<Status>(initialStatus);
   const [photoUrl, setPhotoUrl] = useState(initialPhotoUrl);
   const [save, setSave] = useState<{
@@ -152,6 +164,7 @@ export function CoachProfileEditor({
   const warnings = profileWarnings(draft, credentials);
   const index = visibleSteps.findIndex((s) => s.key === step);
   const stepDone = (key: StepKey) => {
+    if (key === "payouts") return payoutsReady;
     const checks = PROFILE_CHECKS.filter((c) => c.step === key);
     return (
       checks.length > 0 && checks.every((c) => c.done(draft, Boolean(photoUrl)))
@@ -905,6 +918,20 @@ export function CoachProfileEditor({
           )}
 
           {step === "pricing" && <PricingStep draft={draft} update={update} />}
+
+          {step === "payouts" && (
+            <div className="space-y-4">
+              <p className="max-w-2xl text-sm text-muted">
+                <T>
+                  Connect a Stripe account so members can pay you for your
+                  programs, memberships and Armory items. GYMX2 sends each sale
+                  to this account, minus the platform fee and Stripe&apos;s card
+                  fee. Members can&apos;t buy from you until this is set up.
+                </T>
+              </p>
+              {payouts}
+            </div>
+          )}
 
           {step === "video" && (
             <Note>

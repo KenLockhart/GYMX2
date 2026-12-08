@@ -15,8 +15,13 @@ import type { ActionState, CheckoutState } from "@/lib/types";
 import { guestPurchaseRequestSchema, idSchema, purchaseRequestSchema, shipOrderSchema } from "@/lib/validation";
 import { getLocale } from "@/i18n/server";
 
+// Where Stripe sends a Coach back after payout setup: the Coach profile's "Get paid" step, or the Armory.
+function payoutReturnPath(formData?: FormData) {
+  return formData?.get("return_to") === "profile" ? "/profile/coach?tab=payouts" : "/armory/payouts";
+}
+
 // Sends a coach to Stripe to set up (or finish setting up) the account their sales are paid into.
-export async function startPayoutSetup(): Promise<ActionState> {
+export async function startPayoutSetup(_state?: ActionState, formData?: FormData): Promise<ActionState> {
   const { profile, email } = await requireCoach();
   if (!isStripeConfigured()) return { error: "Payments aren't switched on yet. Please check back soon." };
 
@@ -50,8 +55,8 @@ export async function startPayoutSetup(): Promise<ActionState> {
     const link = await stripe.accountLinks.create({
       account: accountId,
       type: "account_onboarding",
-      refresh_url: `${getSiteUrl()}/armory/payouts?setup=again`,
-      return_url: `${getSiteUrl()}/armory/payouts?setup=done`,
+      refresh_url: `${getSiteUrl()}${payoutReturnPath(formData)}`,
+      return_url: `${getSiteUrl()}${payoutReturnPath(formData)}`,
     });
     url = link.url;
   } catch (error) {

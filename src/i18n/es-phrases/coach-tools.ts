@@ -59,6 +59,9 @@ export const coachTools: Record<string, string> = {
   "Opening Stripe...": "Abriendo Stripe...",
   "Finish payout setup": "Terminar configuración de pagos",
   "Set up payouts": "Configurar pagos",
+  "Get paid": "Recibe pagos",
+  "Connect a Stripe account so members can pay you for your programs, memberships and Armory items. GYMX2 sends each sale to this account, minus the platform fee and Stripe's card fee. Members can't buy from you until this is set up.":
+    "Conecta una cuenta de Stripe para que los miembros te paguen por tus programas, membresías y artículos de la Armory. GYMX2 envía cada venta a esta cuenta, menos la comisión de la plataforma y la comisión de tarjeta de Stripe. Los miembros no pueden comprarte hasta que esto esté configurado.",
   "Cancelled (refunded)": "Cancelada (reembolsada)",
   "Ready to pay": "Lista para pagar",
   Held: "Retenidas",
