@@ -11,7 +11,7 @@ export default async function AssignedMealPlansPage() {
   const assignments = await loadMyAssignedNutritionPlans();
 
   return (
-    <main className="mx-auto max-w-5xl space-y-7">
+    <div className="mx-auto max-w-5xl space-y-7">
       <header className="space-y-3">
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Member resources</p>
         <h1 className="text-4xl sm:text-5xl">Assigned meal plans</h1>
@@ -37,6 +37,6 @@ export default async function AssignedMealPlansPage() {
         </ul>
       )}
       <p className="text-xs text-muted">Assigned content is general nutrition education, not individualized medical advice or treatment.</p>
-    </main>
+    </div>
   );
 }

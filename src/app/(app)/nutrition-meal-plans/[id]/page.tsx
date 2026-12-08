@@ -46,7 +46,7 @@ export default async function NutritionMealPlanPage({
     }));
   }
   return (
-    <main className="mx-auto max-w-7xl space-y-8">
+    <div className="mx-auto max-w-7xl space-y-8">
       {aiReview && <AiDraftReviewPanel review={aiReview} />}
       <NutritionMealPlanEditor
         key={`${data.plan.id}:${data.plan.revision}`}
@@ -57,6 +57,6 @@ export default async function NutritionMealPlanPage({
         templateVersions={templateVersions}
         aiDraft={Boolean(aiReview)}
       />
-    </main>
+    </div>
   );
 }
