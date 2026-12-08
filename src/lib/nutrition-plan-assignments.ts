@@ -127,7 +127,11 @@ export type AdminNutritionTemplateReviewItem = {
 export type AdminNutritionTemplateReviewDetail = Omit<
   AdminNutritionTemplateReviewItem,
   "total_count"
-> & { snapshot: NutritionPlanTemplateSnapshot };
+> & {
+  snapshot: NutritionPlanTemplateSnapshot;
+  /** The author published it alone (stored as approved); false for Admin-approved versions. */
+  published_by_author: boolean;
+};
 
 /** Assignment list DTO is metadata only; it never contains the educational body. */
 export type NutritionAssignedPlanSummary = {
