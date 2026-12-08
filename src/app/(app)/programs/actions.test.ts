@@ -37,7 +37,7 @@ vi.mock("@/lib/program-billing-server", () => ({
   cancelProgramSubscription: mocks.cancelProgramSubscription,
 }));
 
-import { cancelProgramSubscriptionAction, createProgram, saveProgramDay, setProgramDayDone, startProgram, updateProgram } from "./actions";
+import { cancelProgramSubscriptionAction, createProgram, deleteProgram, saveProgramDay, setProgramDayDone, setProgramPublished, startProgram, updateProgram } from "./actions";
 
 const PROGRAM_ID = "10000000-0000-4000-8000-000000000001";
 const VIDEO_ID = "30000000-0000-4000-8000-000000000003";
@@ -503,6 +503,77 @@ describe("role continuity for owned Programs", () => {
       enrollment_id: PROGRAM_ID,
       day_id: VIDEO_ID,
       member_id: CREATOR_ID,
+    });
+  });
+});
+
+describe("creator-facing program status errors", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireCoachOrAdmin.mockResolvedValue({
+      profile: { id: CREATOR_ID, role: "coach" },
+    });
+  });
+
+  function statusForm(published: boolean) {
+    const data = new FormData();
+    data.set("program_id", PROGRAM_ID);
+    data.set("published", String(published));
+    return data;
+  }
+
+  function withPublishError(message: string, code = "22023") {
+    mocks.from.mockReturnValue(selection({ coach_id: CREATOR_ID, platform_owned: false }));
+    mocks.rpc.mockResolvedValue({ data: null, error: { code, message } });
+    mocks.createClient.mockResolvedValue({ from: mocks.from, rpc: mocks.rpc });
+  }
+
+  it("explains that a program with members or purchases can't be deleted", async () => {
+    const programs = {
+      ...selection({ coach_id: CREATOR_ID, platform_owned: false, pricing_mode: "one_time" }),
+      delete: vi.fn(() => deletion),
+    };
+    const deletion = {
+      eq: vi.fn(() => deletion),
+      then: (resolve: (value: unknown) => unknown) =>
+        resolve({ error: { code: "23503", message: "programs with enrollments or purchases cannot be deleted" } }),
+    };
+    mocks.from.mockReturnValue(programs);
+    mocks.createClient.mockResolvedValue({ from: mocks.from, rpc: mocks.rpc });
+    const data = new FormData();
+    data.set("program_id", PROGRAM_ID);
+
+    await expect(deleteProgram({}, data)).resolves.toEqual({
+      error: "Members have started or bought this program, so it can't be deleted. Unpublish it to stop new sales.",
+    });
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("says a lesson is missing when publishing an empty program", async () => {
+    withPublishError("add at least one lesson before publishing");
+    await expect(setProgramPublished({}, statusForm(true))).resolves.toEqual({
+      error: "Add at least one lesson before publishing this program.",
+    });
+  });
+
+  it("says which lesson videos block publishing", async () => {
+    withPublishError("replace unverified lesson videos before publishing");
+    await expect(setProgramPublished({}, statusForm(true))).resolves.toEqual({
+      error: "Each lesson video must be a private upload for this paid program. Replace the other videos before publishing.",
+    });
+  });
+
+  it("keeps the Nutritionist approval message for that refusal only", async () => {
+    withPublishError("Current nutrition education approval required to publish", "42501");
+    await expect(setProgramPublished({}, statusForm(true))).resolves.toEqual({
+      error: "Current nutrition education approval is required to publish from a Nutritionist-only workspace.",
+    });
+  });
+
+  it("does not ask for lessons when unpublishing fails", async () => {
+    withPublishError("not authorized", "42501");
+    await expect(setProgramPublished({}, statusForm(false))).resolves.toEqual({
+      error: "We couldn't unpublish the program. Please try again.",
     });
   });
 });

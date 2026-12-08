@@ -484,6 +484,25 @@ export const esServerText: Record<string, string> = {
     "No pudimos eliminar ese video. Inténtalo de nuevo.",
   "We couldn't delete the program. Please try again.":
     "No pudimos eliminar el programa. Inténtalo de nuevo.",
+  // Program Studio: deleting, publishing and unpublishing.
+  "Members have started or bought this program, so it can't be deleted. Unpublish it to stop new sales.":
+    "Hay miembros que empezaron o compraron este programa, así que no se puede eliminar. Despublícalo para detener las ventas nuevas.",
+  "We couldn't unpublish the program. Please try again.":
+    "No pudimos despublicar el programa. Inténtalo de nuevo.",
+  "We couldn't update the program status.":
+    "No pudimos actualizar el estado del programa.",
+  "Current nutrition education approval is required to publish from a Nutritionist-only workspace.":
+    "Se necesita una aprobación vigente de educación en nutrición para publicar desde un espacio solo de Nutricionista.",
+  "Add at least one lesson before publishing this program.":
+    "Añade al menos una lección antes de publicar este programa.",
+  "Each lesson video must be a private upload for this paid program. Replace the other videos before publishing.":
+    "Cada video de lección debe ser una subida privada para este programa de pago. Reemplaza los demás videos antes de publicar.",
+  "Save the program with a price and the GYMX2 payment agreement before publishing.":
+    "Guarda el programa con un precio y el acuerdo de pagos de GYMX2 antes de publicar.",
+  "Add verified paid lessons before publishing this program.":
+    "Añade lecciones de pago verificadas antes de publicar este programa.",
+  "Program published.": "Programa publicado.",
+  "Program unpublished.": "Programa despublicado.",
   "We couldn't find that session.": "No encontramos esa sesión.",
   "We couldn't find that video.": "No encontramos ese video.",
   "We couldn't leave that program. Please try again.":

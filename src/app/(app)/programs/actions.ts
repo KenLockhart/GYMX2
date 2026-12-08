@@ -221,6 +221,9 @@ export async function deleteProgram(
     .delete()
     .eq("id", id.data)
     .eq("coach_id", profile.id);
+  // The database keeps any program that members started or paid for (23503).
+  if (error?.code === "23503")
+    return { error: "Members have started or bought this program, so it can't be deleted. Unpublish it to stop new sales." };
   if (error)
     return { error: "We couldn't delete the program. Please try again." };
   revalidatePath("/programs");
@@ -385,6 +388,24 @@ export async function startProgram(
   if (!result.url) return { error: result.error ?? "Checkout isn't available right now." };
   redirect(result.url);
 }
+// set_program_studio_published says which publishing rule failed; tell the creator what to fix.
+function publishErrorMessage(
+  error: { code?: string; message?: string },
+  publishing: boolean,
+) {
+  if (!publishing) return "We couldn't unpublish the program. Please try again.";
+  const reason = error.message ?? "";
+  if (error.code === "42501" && /nutrition education/i.test(reason))
+    return "Current nutrition education approval is required to publish from a Nutritionist-only workspace.";
+  if (error.code === "42501") return "We couldn't update the program status.";
+  if (/at least one lesson/i.test(reason)) return "Add at least one lesson before publishing this program.";
+  if (/unverified lesson videos/i.test(reason))
+    return "Each lesson video must be a private upload for this paid program. Replace the other videos before publishing.";
+  if (/payment agreement/i.test(reason))
+    return "Save the program with a price and the GYMX2 payment agreement before publishing.";
+  return "Add verified paid lessons before publishing this program.";
+}
+
 export async function setProgramPublished(
   _: ActionState,
   formData: FormData,
@@ -405,9 +426,7 @@ export async function setProgramPublished(
     target_program_id: id.data,
     target_published: published,
   });
-  if (error?.code === "42501")
-    return { error: "Current nutrition education approval is required to publish from a Nutritionist-only workspace." };
-  if (error) return { error: "Add verified paid lessons before publishing this program." };
+  if (error) return { error: publishErrorMessage(error, published) };
   revalidatePath(`/programs/${id.data}`);
   revalidatePath("/programs");
   return { message: published ? "Program published." : "Program unpublished." };
