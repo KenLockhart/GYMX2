@@ -31,6 +31,17 @@ describe("summarizeOverview", () => {
     expect(overview).toMatchObject({ toShip: 1, oldestToShipDays: 3, flaggedConversations: 2 });
   });
 
+  it("uses the exact unshipped-order queue when given, even past the loaded sales", () => {
+    const exact = summarizeOverview(
+      { users, sales, flaggedConversations: 0, toShip: { count: 3, oldestCreatedAt: "2026-10-29T12:00:00Z" } },
+      now,
+    );
+    expect(exact).toMatchObject({ toShip: 3, oldestToShipDays: 10 });
+    expect(
+      summarizeOverview({ users, sales, flaggedConversations: 0, toShip: { count: 0, oldestCreatedAt: null } }, now),
+    ).toMatchObject({ toShip: 0, oldestToShipDays: null });
+  });
+
   it("handles a quiet platform", () => {
     expect(summarizeOverview({ users: [], sales: [], flaggedConversations: 0 }, now)).toMatchObject({
       people: 0,

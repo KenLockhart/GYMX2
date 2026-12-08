@@ -61,6 +61,7 @@ export default async function AdminPage({
     { data: saleData },
     { data: messageData },
     { data: approvedData },
+    toShipResult,
     counts,
   ] = await Promise.all([
     supabase.rpc("admin_list_users"),
@@ -93,8 +94,16 @@ export default async function AdminPage({
       .from("coach_profile_drafts")
       .select("reviewed_at, coach:profiles!coach_id(display_name)")
       .eq("status", "approved")
-      .order("reviewed_at", { ascending: false })
+      .order("reviewed_at", { ascending: false, nullsFirst: false })
       .limit(ACTIVITY_LIMIT),
+    // Every unshipped order, not only those among the recent sales above.
+    supabase
+      .from("purchases")
+      .select("created_at", { count: "exact" })
+      .eq("fulfillment_status", "to_ship")
+      .is("refunded_at", null)
+      .order("created_at", { ascending: true })
+      .limit(1),
     loadAdminCounts(),
   ]);
 
@@ -116,9 +125,19 @@ export default async function AdminPage({
     reviewed_at: string | null;
     coach: Named;
   }[];
+  const toShip =
+    toShipResult.error || toShipResult.count === null
+      ? undefined
+      : {
+          count: toShipResult.count,
+          oldestCreatedAt:
+            (toShipResult.data?.[0] as { created_at: string } | undefined)
+              ?.created_at ?? null,
+        };
   const overview = summarizeOverview({
     users,
     sales,
+    toShip,
     flaggedConversations: groupForReview(
       (messageData ?? []) as Parameters<typeof groupForReview>[0],
       { flaggedOnly: true },
