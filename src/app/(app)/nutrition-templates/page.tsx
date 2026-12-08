@@ -8,6 +8,7 @@ import {
   loadMyNutritionTemplateAssignmentStatus,
 } from "@/lib/nutrition-plan-assignments-server";
 import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
+import { NUTRITION_TEMPLATE_STATUS_LABELS } from "@/lib/nutrition-plan-assignments";
 
 export const metadata: Metadata = { title: "Nutrition template workspace" };
 
@@ -43,7 +44,7 @@ export default async function NutritionTemplatesPage({
       <section className="space-y-4">
         <div>
           <h2 className="text-2xl font-semibold">Your private templates</h2>
-          <p className="text-sm text-muted">Open a source to edit it or submit its current revision.</p>
+          <p className="text-sm text-muted">Open a source to edit it or publish its current revision.</p>
         </div>
         {templates.length === 0 ? (
           <p className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">No private templates appear on this page. Browse the other plan pages or create a private template in your own meal-plan workspace.</p>
@@ -72,17 +73,17 @@ export default async function NutritionTemplatesPage({
 
       <section className="space-y-4">
         <div>
-          <h2 className="text-2xl font-semibold">Submitted fixed versions</h2>
+          <h2 className="text-2xl font-semibold">Published and submitted versions</h2>
           <p className="text-sm text-muted">Review status remains available even if you later archive or delete the source template.</p>
         </div>
         {versions.length === 0 ? (
-          <p className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">You have not submitted a template version for review.</p>
+          <p className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">You haven&apos;t published or submitted a template version yet.</p>
         ) : (
           <ul className="space-y-3">
             {versions.map((version) => (
               <li key={version.version_id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-5">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-accent">Revision {version.source_revision} · {version.review_status}</p>
+                  <p className="text-xs font-bold uppercase tracking-wider text-accent">Revision {version.source_revision} · {NUTRITION_TEMPLATE_STATUS_LABELS[version.review_status]}</p>
                   <h3 className="mt-1 text-lg font-semibold">{version.title}</h3>
                   {version.is_test_resource && <div className="mt-3"><NutritionTestResourceNotice isTestResource /></div>}
                   <p className="mt-1 text-sm text-muted">{version.assignment_count} member assignment{version.assignment_count === 1 ? "" : "s"}</p>
@@ -96,7 +97,7 @@ export default async function NutritionTemplatesPage({
           </ul>
         )}
       </section>
-      <p className="rounded-xl border border-border bg-surface-muted p-4 text-xs text-muted">Template content is general education only, not individualized medical advice or treatment. A source edit requires a new review submission.</p>
+      <p className="rounded-xl border border-border bg-surface-muted p-4 text-xs text-muted">Template content is general education only, not individualized medical advice or treatment. Editing a source makes a new revision; members keep the version you sent them until you publish and send the new one.</p>
     </main>
   );
 }
