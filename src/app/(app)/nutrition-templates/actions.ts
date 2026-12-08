@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import {
   assignNutritionPlanTemplate,
   loadNutritionTemplateAuthoringAccess,
+  publishNutritionPlanTemplate,
   submitNutritionPlanTemplateForReview,
 } from "@/lib/nutrition-plan-assignments-server";
 import type { NutritionPlanAssignmentActionResult } from "@/lib/nutrition-plan-assignment-ui";
@@ -35,8 +36,14 @@ export async function submitNutritionTemplateAction(
     return { error: "This plan version could not be submitted. Refresh the plan and try again." };
   }
 
-  if ((await currentTemplateMutationAccess()) === "none") {
+  const access = await currentTemplateMutationAccess();
+  if (access === "none") {
     return { error: "This account does not currently have permission to submit template versions." };
+  }
+  // Verified authors publish alone and confirm the plan is general education; the test-only lane
+  // still goes to Admin review.
+  if (access === "approved" && formText(formData, "general_education_confirmed") !== "true") {
+    return { error: "Confirm this plan is general nutrition education before publishing." };
   }
 
   // Plans an AI agent saved go out only after the owner confirms they reviewed them.
@@ -52,9 +59,15 @@ export async function submitNutritionTemplateAction(
 
   let versionId: string;
   try {
-    versionId = await submitNutritionPlanTemplateForReview(planId, expectedRevision);
+    versionId = access === "approved"
+      ? await publishNutritionPlanTemplate(planId, expectedRevision)
+      : await submitNutritionPlanTemplateForReview(planId, expectedRevision);
   } catch {
-    return { error: "This plan version could not be submitted. Refresh the plan and try again." };
+    return {
+      error: access === "approved"
+        ? "This plan version could not be published. Refresh the plan and try again."
+        : "This plan version could not be submitted. Refresh the plan and try again.",
+    };
   }
 
   revalidatePath(`/nutrition-meal-plans/${planId}`);

@@ -21,6 +21,8 @@ export function NutritionTemplateAssignmentForm({
   isTestResource: boolean;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
+  // Members sent this version in this visit, so "Select all" moves on to the next 100.
+  const [sent, setSent] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const [result, setResult] = useState("");
@@ -38,13 +40,21 @@ export function NutritionTemplateAssignmentForm({
   function toggle(id: string) {
     const result = toggleNutritionRecipientSelection(selected, id, 100);
     if (!result.changed && result.limitReached) {
-      setError("You can assign one reviewed version to up to 100 linked members at a time.");
+      setError("You can send one version to up to 100 linked members at a time.");
       return;
     }
     requestId.current = null;
     setError("");
     setResult("");
     setSelected(result.selectedIds);
+  }
+
+  function selectAll() {
+    const next = members.filter((member) => !sent.includes(member.id)).slice(0, 100).map((member) => member.id);
+    requestId.current = null;
+    setError("");
+    setResult("");
+    setSelected(next);
   }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -62,6 +72,7 @@ export function NutritionTemplateAssignmentForm({
           return;
         }
         requestId.current = null;
+        setSent((current) => [...new Set([...current, ...selected])]);
         setSelected([]);
         setResult(`${response.createdCount} new assignment${response.createdCount === 1 ? "" : "s"} saved. ${response.existingCount} already existed.`);
       } catch {
@@ -73,11 +84,11 @@ export function NutritionTemplateAssignmentForm({
   return (
     <form onSubmit={submit} className="space-y-4 rounded-2xl border border-border bg-surface p-5">
       <div>
-        <h3 className="text-xl font-semibold">Assign this approved version</h3>
+        <h3 className="text-xl font-semibold">Send this version to your members</h3>
         <p className="mt-1 text-sm text-muted">
           {isTestResource
             ? "Only recipients currently eligible for this exact test version are listed. They receive a fixed read-only copy."
-            : "Only members currently linked to you can be selected. They receive a fixed read-only copy of this reviewed version."}
+            : "Only members currently linked to you can be selected. They receive a fixed read-only copy of this version."}
         </p>
       </div>
       {members.length === 0 ? (
@@ -90,6 +101,18 @@ export function NutritionTemplateAssignmentForm({
             <span className="text-sm font-medium">{isTestResource ? "Find an authorized test recipient" : "Find a linked member"}</span>
             <input className="field-input" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} maxLength={120} disabled={pending} />
           </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" className="btn-secondary" disabled={pending || members.every((member) => sent.includes(member.id))} onClick={selectAll}>
+              {members.length - sent.length > 100
+                ? "Select the next 100 members"
+                : isTestResource ? "Select all recipients" : "Select all my members"}
+            </button>
+            {selected.length > 0 && (
+              <button type="button" className="text-link text-sm" disabled={pending} onClick={() => { requestId.current = null; setSelected([]); }}>
+                Clear selection
+              </button>
+            )}
+          </div>
           <fieldset className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-border p-3">
             <legend className="px-1 text-sm font-medium">Choose one or more members ({selected.length} selected)</legend>
             {visible.map((member) => (
@@ -130,7 +153,7 @@ export function NutritionTemplateAssignmentForm({
               </ul>
             </div>
           )}
-          <p className="text-xs text-muted">Up to 100 members per assignment request. You can repeat the process for additional linked members.</p>
+          <p className="text-xs text-muted">Up to 100 members per send. With more than 100, send to the first 100, then select the next 100.</p>
         </>
       )}
       {(error || result) && <p role={error ? "alert" : "status"} className={error ? "text-sm text-danger" : "text-sm text-success"}>{error || result}</p>}

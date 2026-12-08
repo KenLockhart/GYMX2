@@ -68,6 +68,28 @@ describe("NutritionMealPlanEditor template permission separation", () => {
     expect(html).not.toContain("Save plan details");
   });
 
+  it("lets a verified author publish alone after confirming general education", () => {
+    const html = render("approved", []);
+
+    expect(html).toContain("Publish current revision");
+    expect(html).toContain("No Admin review is needed");
+    expect(html).toMatch(/<input[^>]*required=""[^>]*name="general_education_confirmed"/);
+    expect(html).not.toContain("Submit current revision for review");
+  });
+
+  it("names a version waiting for Admin review", () => {
+    const html = render("approved", [{
+      version_id: "ba000000-0000-4000-8000-000000000002",
+      source_revision: 1,
+      review_status: "submitted",
+      assignment_stopped: false,
+      recalled: false,
+      is_test_resource: false,
+    }]);
+
+    expect(html).toContain("<strong>waiting for Admin review</strong>");
+  });
+
   it("keeps test submission history visible without submit controls after access is lost", () => {
     const html = render("none", [{
       version_id: "ba000000-0000-4000-8000-000000000001",
@@ -78,7 +100,7 @@ describe("NutritionMealPlanEditor template permission separation", () => {
       is_test_resource: true,
     }]);
 
-    expect(html).toContain("<strong>approved</strong>");
+    expect(html).toContain("<strong>published</strong>");
     expect(html).toContain("GYMX2 test resource");
     expect(html).not.toContain("Submit current revision for review");
     expect(html).toContain("Open frozen version");

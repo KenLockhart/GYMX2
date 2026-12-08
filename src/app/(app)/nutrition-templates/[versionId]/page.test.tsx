@@ -45,7 +45,7 @@ describe("owned frozen template version history", () => {
 
     expect(html).toContain("Private frozen version");
     expect(html).toContain("GYMX2 test resource");
-    expect(html).not.toContain("Assign this approved version");
+    expect(html).not.toContain("Send this version to your members");
     expect(mocks.loadRecipients).not.toHaveBeenCalled();
   });
 
