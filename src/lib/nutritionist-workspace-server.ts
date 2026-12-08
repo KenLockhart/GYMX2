@@ -8,6 +8,7 @@ import { loadCompletePages } from "@/lib/complete-pages";
 import { profileCompletion, readDraft } from "@/lib/coach-draft";
 import {
   calculateArmoryNetSalesCents,
+  nutritionCredentialStep,
   nutritionWorkspaceReview,
   parseNutritionWorkspaceMetrics,
   professionalWorkspaceKind,
@@ -218,11 +219,20 @@ export async function loadNutritionistWorkspaceDashboard(coachId: string) {
     ? null
     : profileCompletion(readDraft(publicSnapshot.data), Boolean(publicSnapshot.photo_path)).percent;
   const publishedProfile = !publicProfileResult.error && Boolean(publicSnapshot);
-  const credentialsSubmitted = Boolean(review.capability && credentials.some((credential) =>
-    credential.professionalClassification === review.capability?.classification &&
-    credential.jurisdictionCountry === "US" &&
-    credential.jurisdictionRegion === review.capability?.jurisdiction_region,
-  ));
+  // A matching credential counts only once it has been sent for verification: one saved but
+  // never sent can't be approved, and used to show this step as done.
+  const credentialStep = nutritionCredentialStep(review.capability, credentials);
+  const credentialsSubmitted = credentialStep === "sent";
+  const credentialAction = credentialStep === "unsent"
+    ? "Ask GYMX2 to verify"
+    : credentialStep === "expired" || credentialStep === "rejected"
+      ? "Update credential"
+      : "Add credential";
+  const approvalAction = review.status === "needs_info"
+    ? "More information requested"
+    : review.status === "rejected"
+      ? "Not approved"
+      : credentialsSubmitted ? "In review" : "Waiting for your credential";
   const bioAndPhotoComplete = Boolean(profileDraft.about.intro.trim()) && accountHasPhoto;
   const hasFirstProgramDraft = !draftProgramsResult.error && (draftProgramsResult.count ?? 0) > 0;
 
@@ -240,11 +250,11 @@ export async function loadNutritionistWorkspaceDashboard(coachId: string) {
     payoutReady,
     counts: { foods: foodCount, recipes: recipeCount, templates: templateCount, programs: programCount, ebooks: ebookCount },
     setup: [
-      { label: "Credentials submitted", complete: credentialsSubmitted, href: "/profile/coach?tab=credentials", action: "Add credential" },
+      { label: "Credentials submitted", complete: credentialsSubmitted, href: "/profile/coach?tab=credentials", action: credentialAction },
       { label: "Bio and photo added", complete: bioAndPhotoComplete, href: "/profile/coach", action: "Add bio and photo" },
       { label: "Stripe payouts connected", complete: payoutReady === true, href: "/armory/payouts", action: "Set up payouts" },
       { label: "Draft your first program", complete: hasFirstProgramDraft, href: "/programs/new", action: "Create draft" },
-      { label: "Admin approval", complete: review.status === "approved", href: "/profile/coach?tab=credentials", action: "In review" },
+      { label: "Admin approval", complete: review.status === "approved", href: "/profile/coach?tab=credentials", action: approvalAction },
     ],
   };
 }
