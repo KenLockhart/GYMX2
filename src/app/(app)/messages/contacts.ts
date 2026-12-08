@@ -11,11 +11,17 @@ export async function loadContacts(profile: Pick<Profile, "id" | "role">) {
   const supabase = await createClient();
   const isCoach = profile.role === "coach";
   if (isCoach) {
-    const identities = await listLinkedMemberIdentities(supabase);
-    const contacts = identities
-      .map((person) => ({ ...person, connected: true }))
-      .sort((a, b) => a.display_name.localeCompare(b.display_name));
-    return { contacts, error: null };
+    // The scoped reader throws when it fails; report it like the member query so the pages
+    // show their "couldn't load" state (or keep past conversations) instead of crashing.
+    try {
+      const identities = await listLinkedMemberIdentities(supabase);
+      const contacts = identities
+        .map((person) => ({ ...person, connected: true }))
+        .sort((a, b) => a.display_name.localeCompare(b.display_name));
+      return { contacts, error: null };
+    } catch (error) {
+      return { contacts: [] as Contact[], error: error as Error };
+    }
   }
 
   const { data, error } = await supabase
