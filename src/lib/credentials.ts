@@ -196,3 +196,55 @@ export function overallVerification(
 export function kindLabel(kind: string) {
   return CREDENTIAL_KINDS.find((k) => k.value === kind)?.label ?? "Credential";
 }
+
+/** The professional credential an Admin is comparing against a nutrition education application. */
+export type CredentialForApplication = {
+  status: CredentialRowStatus;
+  professionalClassification: string;
+  jurisdictionRegion: string | null;
+  expiresOn: string | null;
+  hasDocument: boolean;
+};
+
+function classificationLabel(value: string) {
+  return PROFESSIONAL_CLASSIFICATIONS.find((item) => item.value === value)?.label ?? value;
+}
+
+/**
+ * Why a credential can't be used to approve a nutrition education application. An empty list
+ * means it matches: verified, current, and the exact qualification and state applied for.
+ */
+export function credentialMismatchReasons(
+  credential: CredentialForApplication,
+  application: { classification: string; jurisdictionRegion: string },
+  today: string,
+): string[] {
+  const reasons: string[] = [];
+  if (credential.professionalClassification !== application.classification) {
+    reasons.push(
+      `Qualification is "${classificationLabel(credential.professionalClassification)}"; this application needs "${classificationLabel(application.classification)}".`,
+    );
+  }
+  if (credential.jurisdictionRegion !== application.jurisdictionRegion) {
+    reasons.push(
+      credential.jurisdictionRegion
+        ? `State is ${credential.jurisdictionRegion}; this application needs ${application.jurisdictionRegion}.`
+        : `No state is set; this application needs ${application.jurisdictionRegion}.`,
+    );
+  }
+  if (credential.expiresOn && credential.expiresOn < today) {
+    reasons.push(`Expired on ${credential.expiresOn}.`);
+  }
+  if (credential.status === "unverified") {
+    reasons.push(
+      credential.hasDocument
+        ? "Not sent for verification yet. The professional needs to press Ask GYMX2 to verify."
+        : "Not sent for verification yet, and no document is attached.",
+    );
+  } else if (credential.status === "pending") {
+    reasons.push("Waiting for your verification in the credentials queue above.");
+  } else if (credential.status === "rejected") {
+    reasons.push("Rejected. The professional needs to update it and ask again.");
+  }
+  return reasons;
+}

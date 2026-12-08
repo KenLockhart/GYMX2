@@ -44,12 +44,16 @@ const TONE = {
 export function CredentialsStep({
   credentials,
   onChange,
+  defaults,
 }: {
   credentials: OwnCredential[];
   onChange: (credentials: OwnCredential[]) => void;
+  // Starting qualification and state for a new credential, e.g. what a Nutritionist applied for.
+  defaults?: { professionalClassification?: string; jurisdictionRegion?: string };
 }) {
   const tr = useTr();
-  const [form, setForm] = useState(EMPTY);
+  const blank = { ...EMPTY, ...defaults };
+  const [form, setForm] = useState(blank);
   const [adding, setAdding] = useState(credentials.length === 0);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -301,7 +305,7 @@ export function CredentialsStep({
                 run(
                   () => addCredential(form),
                   () => {
-                    setForm(EMPTY);
+                    setForm(blank);
                     setAdding(false);
                   },
                 )
