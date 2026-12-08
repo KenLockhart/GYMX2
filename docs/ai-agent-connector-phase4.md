@@ -130,13 +130,12 @@ Rate limits are the same as for every tool (Phase 8).
 - The member's AI toggle is hidden while the admin switch is off (unless already on).
 - The agent gets the current (or last submitted) intake, not older history. Older history is only in the app view.
 
+## Nutritionist copy
+
+The workspace, dashboard, approval banner and approval email used to say Nutritionists get no access to member health records. That stopped being true once members can share. Each now ends: "You see a member's health information only when that member shares their intake with you." The other limits in that text (no individualized care, clinical services or meal plan assignment) are unchanged.
+
 ## Still not built
 
 - **`member_id` on meal plans.** It is still refused, and so are the spec's member allergy errors and dislike warnings in `validate_meal_plan`. Those need a decision on how a member-targeted draft is stored, and how intake allergies map to food `allergen_tags`.
-- **Existing Nutritionist copy.** Some existing workspace text says Nutritionists don't get access to member health records:
-  - "This approval does not authorize … access to member health records."
-  - "This workspace does not include … access to member health records."
-
-  That's no longer true once a member shares. The text is left as is for the user to reword.
 
 Tests: `supabase/tests/ai_agent_phase4b_test.sql` and `src/lib/ai-agent-member-tools.test.ts`.

@@ -48,7 +48,7 @@ export default async function DashboardPage() {
             </p>
             <h1 className="text-5xl"><T>Professional dashboard</T></h1>
             <p className="max-w-2xl text-muted">
-              <T>Review your nutrition education application and approved profile status. This area does not provide individual nutrition services or member health-record access.</T>
+              <T>Review your nutrition education application and approved profile status. This area does not provide individual nutrition services. You see a member's health information only when that member shares their intake with you.</T>
             </p>
           </header>
           <div className="flex flex-wrap gap-3">
