@@ -3,6 +3,16 @@ import { options } from "./options";
 // Spanish for messages the server sends back in English (form errors and confirmations). Exact
 // matches first, then patterns for messages with names or numbers in them.
 export const esServerText: Record<string, string> = {
+  // AI agents.
+  "Name the key with 1 to 80 characters.": "Ponle a la clave un nombre de 1 a 80 caracteres.",
+  "You already have 10 active API keys. Revoke one before creating another.": "Ya tienes 10 claves de API activas. Revoca una antes de crear otra.",
+  "AI agents aren't available for your account right now.": "Los agentes de IA no están disponibles para tu cuenta en este momento.",
+  "The key couldn't be created. Try again.": "No se pudo crear la clave. Inténtalo de nuevo.",
+  "Key created. Copy it now: GYMX2 won't show it again.": "Clave creada. Cópiala ahora: GYMX2 no volverá a mostrarla.",
+  "Choose a key to revoke.": "Elige una clave para revocar.",
+  "The key couldn't be revoked. Refresh and try again.": "No se pudo revocar la clave. Actualiza la página e inténtalo de nuevo.",
+  "Key revoked. Agents using it are refused on their next request.": "Clave revocada. Los agentes que la usan quedarán rechazados en su siguiente solicitud.",
+  "Tick “I've reviewed this plan” before submitting an AI draft.": "Marca “Revisé este plan” antes de enviar un borrador de IA.",
   "Only video owners can add a thumbnail.": "Solo el propietario del video puede añadir una miniatura.",
   "Only the video's owner can change its thumbnail.": "Solo el propietario del video puede cambiar su miniatura.",
   "Use a PNG, JPG or WebP thumbnail.": "Usa una miniatura PNG, JPG o WebP.",

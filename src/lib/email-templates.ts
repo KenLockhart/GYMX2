@@ -847,7 +847,7 @@ export function nutritionEducationApprovalEmail(input: {
     heading: tr("Your education application was approved"),
     blocks: [
       { kind: "p", text: tr("Hi {name}, GYMX2 approved your application for general nutrition education.", { name: input.name }) },
-      { kind: "p", text: tr("This approval does not authorize individualized nutrition care, clinical services, member meal assignments, or access to member health records.") },
+      { kind: "p", text: tr("This approval does not authorize individualized nutrition care, clinical services or member meal assignments. You see a member's health information only when that member shares their intake with you.") },
     ],
     button: { label: tr("Open your Nutritionist workspace"), url: `${input.siteUrl}/dashboard` },
     footer: tr("You're getting this because you submitted a nutrition education application on GYMX2."),

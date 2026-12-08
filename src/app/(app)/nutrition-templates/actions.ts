@@ -9,6 +9,7 @@ import {
 } from "@/lib/nutrition-plan-assignments-server";
 import type { NutritionPlanAssignmentActionResult } from "@/lib/nutrition-plan-assignment-ui";
 import { requireAuthenticatedAccount } from "@/lib/auth";
+import { isMyAiDraftPlan } from "@/lib/ai-agents-server";
 import type { ActionState } from "@/lib/types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,6 +37,17 @@ export async function submitNutritionTemplateAction(
 
   if ((await currentTemplateMutationAccess()) === "none") {
     return { error: "This account does not currently have permission to submit template versions." };
+  }
+
+  // Plans an AI agent saved go out only after the owner confirms they reviewed them.
+  if (formText(formData, "reviewed_ai_draft") !== "true") {
+    let aiDraft: boolean;
+    try {
+      aiDraft = await isMyAiDraftPlan(planId);
+    } catch {
+      return { error: "This plan version could not be submitted. Refresh the plan and try again." };
+    }
+    if (aiDraft) return { error: "Tick “I've reviewed this plan” before submitting an AI draft." };
   }
 
   let versionId: string;

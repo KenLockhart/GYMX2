@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   assign: vi.fn(),
   revalidatePath: vi.fn(),
   redirect: vi.fn(),
+  isMyAiDraftPlan: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireAuthenticatedAccount: mocks.requireAuthenticatedAccount }));
@@ -15,6 +16,7 @@ vi.mock("@/lib/nutrition-plan-assignments-server", () => ({
   submitNutritionPlanTemplateForReview: mocks.submit,
   assignNutritionPlanTemplate: mocks.assign,
 }));
+vi.mock("@/lib/ai-agents-server", () => ({ isMyAiDraftPlan: mocks.isMyAiDraftPlan }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 
@@ -36,6 +38,7 @@ describe("nutrition template author actions", () => {
     vi.clearAllMocks();
     mocks.requireAuthenticatedAccount.mockResolvedValue({ profile: { id: "coach-id", role: "coach" } });
     mocks.authoringAccess.mockResolvedValue("approved");
+    mocks.isMyAiDraftPlan.mockResolvedValue(false);
     mocks.redirect.mockImplementation((path: string) => { throw new Error(`NEXT_REDIRECT:${path}`); });
   });
 
@@ -59,6 +62,19 @@ describe("nutrition template author actions", () => {
     mocks.submit.mockResolvedValue(versionId);
 
     await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7" })))
+      .rejects.toThrow(`NEXT_REDIRECT:/nutrition-templates/${versionId}`);
+    expect(mocks.submit).toHaveBeenCalledWith(planId, 7);
+  });
+
+  it("requires the reviewed tick before submitting an AI draft", async () => {
+    mocks.isMyAiDraftPlan.mockResolvedValue(true);
+    mocks.submit.mockResolvedValue(versionId);
+
+    await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7" })))
+      .resolves.toMatchObject({ error: expect.stringContaining("reviewed this plan") });
+    expect(mocks.submit).not.toHaveBeenCalled();
+
+    await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7", reviewed_ai_draft: "true" })))
       .rejects.toThrow(`NEXT_REDIRECT:/nutrition-templates/${versionId}`);
     expect(mocks.submit).toHaveBeenCalledWith(planId, 7);
   });

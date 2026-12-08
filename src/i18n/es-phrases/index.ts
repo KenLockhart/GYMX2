@@ -1,3 +1,4 @@
+import { aiAgents } from "./ai-agents";
 import { coachTools } from "./coach-tools";
 import { coachToolsB } from "./coach-tools-b";
 import { emails } from "./emails";
@@ -9,7 +10,9 @@ import { sharedB } from "./shared-b";
 import { sharedC } from "./shared-c";
 
 // Spanish for phrases used with <T> and tr(), keyed by the English wording. One file per area.
+// AI agents comes first so the older, shared files keep their wording for common words.
 const parts: Record<string, string>[] = [
+  aiAgents,
   coachTools,
   coachToolsB,
   emails,

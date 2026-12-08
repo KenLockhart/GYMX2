@@ -47,6 +47,8 @@ export type NavOptions = {
   trainerProfile?: boolean;
   nutritionAuthor?: boolean;
   nutritionistOnly?: boolean;
+  /** An approved Nutritionist: shows the AI Agents page. */
+  aiAgents?: boolean;
 };
 
 const item = (href: string, label: string, icon: IconName): NavItem => ({
@@ -113,11 +115,16 @@ export function menuGroups(
   const trainerProfile = options.trainerProfile ?? true;
   const nutritionAuthor = options.nutritionAuthor ?? false;
   const nutritionistOnly = options.nutritionistOnly ?? false;
+  const aiAgents = role === "coach" && (options.aiAgents ?? false);
+  const aiAgentsItem = aiAgents ? [item("/ai-agents", "AI Agents", "programs")] : [];
   if (role === "coach" && nutritionistOnly)
     return [
-      ...(nutritionAuthor ? [{
+      ...(nutritionAuthor || aiAgents ? [{
         title: "Nutrition tools",
-        items: [item("/nutrition-templates", "Template workspace", "programs")],
+        items: [
+          ...(nutritionAuthor ? [item("/nutrition-templates", "Template workspace", "programs")] : []),
+          ...aiAgentsItem,
+        ],
       }] : []),
       {
         title: "Content",
@@ -131,6 +138,7 @@ export function menuGroups(
         items: [
           item("/profile/coach", "My profile", "coachProfile"),
           ...(nutritionProfile ? [item("/nutrition", "Nutrition profile", "coachProfile")] : []),
+          ...(nutritionProfile ? [item("/nutrition/members", "Shared intakes", "members")] : []),
           item("/groups", "My community", "groups"),
           item("/moderation", "Reports", "reports"),
         ],
@@ -197,12 +205,17 @@ export function menuGroups(
     ];
   if (role === "coach")
     return [
-      ...(showNutritionAuthoring
+      ...(showNutritionAuthoring || aiAgents
         ? [{
             title: "Nutrition tools",
             items: [
-              item("/nutrition-studio", "Food library and recipes", "library"),
-              item("/nutrition-templates", "Template workspace", "programs"),
+              ...(showNutritionAuthoring
+                ? [
+                    item("/nutrition-studio", "Food library and recipes", "library"),
+                    item("/nutrition-templates", "Template workspace", "programs"),
+                  ]
+                : []),
+              ...aiAgentsItem,
             ],
           }]
         : []),
@@ -211,7 +224,10 @@ export function menuGroups(
         items: [
           item("/profile/coach", "Coach profile", "coachProfile"),
           ...(nutritionProfile
-            ? [item("/nutrition", "Nutrition profile", "coachProfile")]
+            ? [
+                item("/nutrition", "Nutrition profile", "coachProfile"),
+                item("/nutrition/members", "Shared intakes", "members"),
+              ]
             : []),
           ...(trainerProfile
             ? [
@@ -239,6 +255,7 @@ export function menuGroups(
       title: "Your training",
       items: [
         item("/checkin", "Weekly check-in", "checkin"),
+        ...(role === "member" ? [item("/intake/sharing", "Intake sharing", "profile")] : []),
         item("/track", "Track", "track"),
         item("/progress", "Progress", "progress"),
         item("/memos", "Memos", "memos"),
@@ -284,6 +301,7 @@ export const ADMIN_NAV: { overview: NavItem; groups: NavGroup[] } = {
         item("/admin/daily-content", "Daily content", "dailyContent"),
           item("/admin/nutrition-templates", "Nutrition template review", "reviews"),
           item("/admin/food-catalog", "Whole-food catalog review", "reviews"),
+        item("/admin/ai-agents", "AI agents", "admin"),
         item("/admin/emails", "Emails", "emails"),
       ],
     },

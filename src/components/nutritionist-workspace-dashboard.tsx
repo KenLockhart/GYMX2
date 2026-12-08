@@ -40,7 +40,7 @@ const CLASSIFICATION_LABELS: Record<string, string> = {
 function disclaimer() {
   return (
     <footer className="rounded-xl border border-border bg-surface-muted p-4 text-xs leading-5 text-muted">
-      <T>Nutrition coaches on GYMX2 share general nutrition education. This workspace does not include individual nutrition services or access to member health records.</T>{" "}
+      <T>Nutrition coaches on GYMX2 share general nutrition education. This workspace does not include individual nutrition services. You see a member's health information only when that member shares their intake with you.</T>{" "}
       <Link href="/terms" className="font-semibold text-link"><T>Read the coach guidelines</T></Link>
     </footer>
   );

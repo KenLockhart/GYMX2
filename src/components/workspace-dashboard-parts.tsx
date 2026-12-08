@@ -51,7 +51,7 @@ const STATUS_COPY: Record<WorkspaceStatus, { label: string; body: string; tone: 
   },
   approved: {
     label: "Approved nutrition educator",
-    body: "You can publish general nutrition education. This does not authorize individualized care, clinical services, meal plan assignment, or access to member health records.",
+    body: "You can publish general nutrition education. This does not authorize individualized care, clinical services or meal plan assignment. You see a member's health information only when that member shares their intake with you.",
     tone: "border-success/50 bg-success/5",
   },
 };

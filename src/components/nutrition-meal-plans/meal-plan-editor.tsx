@@ -32,6 +32,7 @@ import type { NutritionTemplateAuthoringAccess, NutritionTemplateReviewStatus } 
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import { submitNutritionTemplateAction } from "@/app/(app)/nutrition-templates/actions";
 import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
+import { T } from "@/i18n/t";
 
 type NutritionTemplateEditorVersion = {
   version_id: string;
@@ -52,6 +53,7 @@ export function NutritionMealPlanEditor({
   canSubmitTemplate,
   templateAuthoringMode,
   templateVersions,
+  aiDraft = false,
 }: {
   plan: NutritionMealPlan;
   days: NutritionMealPlanDay[];
@@ -62,6 +64,8 @@ export function NutritionMealPlanEditor({
   canSubmitTemplate: boolean;
   templateAuthoringMode: NutritionTemplateAuthoringAccess;
   templateVersions: NutritionTemplateEditorVersion[];
+  /** Plans an AI agent saved need an explicit "I've reviewed this plan" before submitting. */
+  aiDraft?: boolean;
 }) {
   const router = useRouter();
   const [revision, setRevision] = useState(plan.revision);
@@ -210,6 +214,12 @@ export function NutritionMealPlanEditor({
               <ActionForm action={submitNutritionTemplateAction} className="mt-4 flex flex-wrap items-end gap-3">
                 <input type="hidden" name="plan_id" value={plan.id} />
                 <input type="hidden" name="expected_revision" value={revision} />
+                {aiDraft && (
+                  <label className="flex w-full items-center gap-3 text-sm">
+                    <input className="size-4 accent-accent" type="checkbox" name="reviewed_ai_draft" value="true" required />
+                    <T>I&apos;ve reviewed this plan</T>
+                  </label>
+                )}
                 <SubmitButton pendingText="Submitting…" className="btn-primary">Submit current revision for review</SubmitButton>
                 <FormStatus />
               </ActionForm>
