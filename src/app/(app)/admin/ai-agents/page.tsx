@@ -84,7 +84,7 @@ export default async function AdminAiAgentsPage({
                   <th className="py-2 pr-3"><T>Account</T></th>
                   <th className="py-2 pr-3"><T>AI agents</T></th>
                   <th className="py-2 pr-3"><T>Active keys</T></th>
-                  <th className="py-2 pr-3"><T>Drafts</T></th>
+                  <th className="py-2 pr-3"><T>Meal plan drafts</T></th>
                   <th className="py-2 pr-3"><T>Program drafts</T></th>
                   <th className="py-2 pr-3"><T>Last used</T></th>
                   <th className="py-2"><span className="sr-only"><T>Actions</T></span></th>
@@ -108,9 +108,11 @@ export default async function AdminAiAgentsPage({
                     <td className="py-3 text-right">
                       <ActionForm action={setAiAgentNutritionistAccess} className="inline-flex flex-col items-end gap-1">
                         <input type="hidden" name="user_id" value={row.user_id} />
+                        <input type="hidden" name="kind" value={row.approved ? "nutritionist" : row.coach ? "coach" : "account"} />
                         <input type="hidden" name="enabled" value={row.ai_enabled ? "false" : "true"} />
                         <SubmitButton pendingText="Saving…" className="btn-secondary">
                           {row.ai_enabled ? "Turn off" : "Turn on"}
+                          <span className="sr-only"> AI agents for {row.display_name}</span>
                         </SubmitButton>
                         <FormStatus />
                       </ActionForm>
