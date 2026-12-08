@@ -34,7 +34,7 @@ export default async function NutritionTemplatesPage({
       <header className="space-y-3">
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Private template versions</p>
         <h1 className="text-4xl sm:text-5xl">Nutrition template workspace</h1>
-        <p className="max-w-3xl text-muted">Your private source templates and submission history are owner-scoped. A current template permission is required to submit or assign versions; members cannot edit reviewed content.</p>
+        <p className="max-w-3xl text-muted">Your private source templates and submission history are owner-scoped. A current template permission is required to publish or assign versions; members cannot edit the content you send.</p>
         {authoringAccess === "none" && <p role="status" className="max-w-3xl rounded-xl border border-border bg-surface p-4 text-sm text-muted">This account has no current permission to submit or assign template versions. Your existing source and submission history remain available here.</p>}
         {authoringAccess === "test_only" && <p role="status" className="max-w-3xl rounded-xl border border-border bg-surface p-4 text-sm text-muted">Template actions are limited to the authorized test scope. Only resources explicitly marked as test-only receive the test label.</p>}
         <Link className="btn-secondary inline-flex" href="/nutrition-meal-plans">Open your private meal plans</Link>

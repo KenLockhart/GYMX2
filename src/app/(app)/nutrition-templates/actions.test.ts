@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   requireAuthenticatedAccount: vi.fn(),
   authoringAccess: vi.fn(),
   submit: vi.fn(),
+  publish: vi.fn(),
   assign: vi.fn(),
   revalidatePath: vi.fn(),
   redirect: vi.fn(),
@@ -14,6 +15,7 @@ vi.mock("@/lib/auth", () => ({ requireAuthenticatedAccount: mocks.requireAuthent
 vi.mock("@/lib/nutrition-plan-assignments-server", () => ({
   loadNutritionTemplateAuthoringAccess: mocks.authoringAccess,
   submitNutritionPlanTemplateForReview: mocks.submit,
+  publishNutritionPlanTemplate: mocks.publish,
   assignNutritionPlanTemplate: mocks.assign,
 }));
 vi.mock("@/lib/ai-agents-server", () => ({ isMyAiDraftPlan: mocks.isMyAiDraftPlan }));
@@ -66,25 +68,34 @@ describe("nutrition template author actions", () => {
     expect(mocks.submit).toHaveBeenCalledWith(planId, 7);
   });
 
-  it("requires the reviewed tick before submitting an AI draft", async () => {
+  it("requires the reviewed tick before publishing an AI draft", async () => {
     mocks.isMyAiDraftPlan.mockResolvedValue(true);
-    mocks.submit.mockResolvedValue(versionId);
+    mocks.publish.mockResolvedValue(versionId);
 
-    await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7" })))
+    await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7", general_education_confirmed: "true" })))
       .resolves.toMatchObject({ error: expect.stringContaining("reviewed this plan") });
-    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.publish).not.toHaveBeenCalled();
 
-    await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7", reviewed_ai_draft: "true" })))
-      .rejects.toThrow(`NEXT_REDIRECT:/nutrition-templates/${versionId}`);
-    expect(mocks.submit).toHaveBeenCalledWith(planId, 7);
+    await expect(submitNutritionTemplateAction({}, form({
+      plan_id: planId, expected_revision: "7", reviewed_ai_draft: "true", general_education_confirmed: "true",
+    }))).rejects.toThrow(`NEXT_REDIRECT:/nutrition-templates/${versionId}`);
+    expect(mocks.publish).toHaveBeenCalledWith(planId, 7);
   });
 
-  it("submits the exact current source revision and redirects to its frozen detail", async () => {
-    mocks.submit.mockResolvedValue(versionId);
+  it("makes a verified author confirm general education before publishing", async () => {
     await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7" })))
+      .resolves.toMatchObject({ error: expect.stringContaining("general nutrition education") });
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("publishes a verified author's exact current revision without Admin review and opens it", async () => {
+    mocks.publish.mockResolvedValue(versionId);
+    await expect(submitNutritionTemplateAction({}, form({ plan_id: planId, expected_revision: "7", general_education_confirmed: "true" })))
       .rejects.toThrow(`NEXT_REDIRECT:/nutrition-templates/${versionId}`);
 
-    expect(mocks.submit).toHaveBeenCalledWith(planId, 7);
+    expect(mocks.publish).toHaveBeenCalledWith(planId, 7);
+    expect(mocks.submit).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).toHaveBeenCalledWith(`/nutrition-meal-plans/${planId}`);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/nutrition-templates");
     expect(mocks.redirect).toHaveBeenCalledWith(`/nutrition-templates/${versionId}`);

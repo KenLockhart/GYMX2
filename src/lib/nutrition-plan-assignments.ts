@@ -3,6 +3,15 @@ import type { MealPlanFoodFacts, PlanDayType } from "@/lib/nutrition-meal-plans"
 
 export type NutritionResourceCountry = "US" | "other" | "unknown";
 export type NutritionTemplateReviewStatus = "submitted" | "approved" | "rejected";
+/** The Admin page's lists: the three review states, plus plans authors published themselves. */
+export type AdminNutritionTemplateFilter = NutritionTemplateReviewStatus | "published";
+
+/** What the author sees: an approved version is ready to assign, whether an Admin or the author approved it. */
+export const NUTRITION_TEMPLATE_STATUS_LABELS: Record<NutritionTemplateReviewStatus, string> = {
+  submitted: "waiting for Admin review",
+  approved: "published",
+  rejected: "rejected",
+};
 export type NutritionTemplateAuthoringAccess = "approved" | "test_only" | "none";
 
 export function parseNutritionTemplateAuthoringAccess(value: unknown): NutritionTemplateAuthoringAccess {

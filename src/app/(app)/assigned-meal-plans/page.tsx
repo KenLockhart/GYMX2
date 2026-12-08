@@ -19,7 +19,7 @@ export default async function AssignedMealPlansPage() {
         <Link className="btn-secondary inline-flex" href="/nutrition-journal">Open your private food and water journal</Link>
       </header>
       {assignments.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">When a linked nutrition professional assigns a reviewed version, it will appear here.</p>
+        <p className="rounded-2xl border border-border bg-surface p-6 text-sm text-muted">When a linked nutrition professional sends you a meal plan, it will appear here.</p>
       ) : (
         <ul className="grid gap-4 md:grid-cols-2">
           {assignments.map((assignment) => (

@@ -5,6 +5,7 @@ import {
   collectCompleteNutritionPages,
   parseNutritionPlanTemplateSnapshot,
   parseNutritionTemplateAuthoringAccess,
+  type AdminNutritionTemplateFilter,
   type AdminNutritionTemplateReviewDetail,
   type AdminNutritionTemplateReviewItem,
   type NutritionAssignedPlanRead,
@@ -234,7 +235,7 @@ export async function loadMyNutritionTemplateAssignmentStatus(): Promise<Nutriti
 }
 
 export async function loadAdminNutritionPlanReviews(
-  status: NutritionTemplateReviewStatus,
+  status: AdminNutritionTemplateFilter,
 ): Promise<AdminNutritionTemplateReviewItem[]> {
   return pagedRpc({
     client: await createClient(), rpc: "list_admin_nutrition_plan_template_reviews",
@@ -314,6 +315,15 @@ export async function submitNutritionPlanTemplateForReview(planId: string, expec
     p_plan_id: planId, p_expected_revision: expectedRevision,
   });
   if (error || !isString(data)) throwUnavailable("Template submission");
+  return data;
+}
+
+/** A verified author publishes a revision alone, confirming it's general nutrition education. */
+export async function publishNutritionPlanTemplate(planId: string, expectedRevision: number): Promise<string> {
+  const { data, error } = await lockedMutationRpc(await createClient(), "publish_nutrition_plan_template", {
+    p_plan_id: planId, p_expected_revision: expectedRevision, p_general_education_confirmed: true,
+  });
+  if (error || !isString(data)) throwUnavailable("Template publication");
   return data;
 }
 

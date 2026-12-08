@@ -28,7 +28,7 @@ import type {
   NutritionPlanMealIngredient,
   OwnNutritionRecipe,
 } from "@/lib/nutrition-meal-plans-server";
-import type { NutritionTemplateAuthoringAccess, NutritionTemplateReviewStatus } from "@/lib/nutrition-plan-assignments";
+import { NUTRITION_TEMPLATE_STATUS_LABELS, type NutritionTemplateAuthoringAccess, type NutritionTemplateReviewStatus } from "@/lib/nutrition-plan-assignments";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import { submitNutritionTemplateAction } from "@/app/(app)/nutrition-templates/actions";
 import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
@@ -195,7 +195,7 @@ export function NutritionMealPlanEditor({
             <p className="mt-1 text-sm text-muted">
               {templateAuthoringMode === "test_only"
                 ? "This submission will be marked test-only and can be assigned only to recipients authorized for that exact version. Admin review does not verify professional credentials."
-                : "Submitting freezes this exact revision for Admin review. Approved versions can be assigned only to members returned for that exact version. The shared copy is fixed and read-only."}
+                : "Publishing freezes this exact revision and makes it ready to send to your linked members. No Admin review is needed, but an Admin can stop or recall it. The shared copy is fixed and read-only."}
             </p>
           ) : (
             <p className="mt-1 text-sm text-muted">Your source and prior submissions remain available. This account has no current permission to submit or assign a version.</p>
@@ -206,7 +206,7 @@ export function NutritionMealPlanEditor({
               <div className="mt-3 space-y-3">
                 {currentVersion.is_test_resource && <NutritionTestResourceNotice isTestResource />}
                 <div className="flex flex-wrap items-center gap-3 text-sm">
-                  <span>Current revision status: <strong>{currentVersion.review_status}</strong>{currentVersion.assignment_stopped ? " · new assignments stopped" : ""}{currentVersion.recalled ? " · recalled" : ""}</span>
+                  <span>Current revision status: <strong>{NUTRITION_TEMPLATE_STATUS_LABELS[currentVersion.review_status]}</strong>{currentVersion.assignment_stopped ? " · new assignments stopped" : ""}{currentVersion.recalled ? " · recalled" : ""}</span>
                   <Link className="text-link" href={`/nutrition-templates/${currentVersion.version_id}`}>Open frozen version</Link>
                 </div>
               </div>
@@ -220,7 +220,15 @@ export function NutritionMealPlanEditor({
                     <T>I&apos;ve reviewed this plan</T>
                   </label>
                 )}
-                <SubmitButton pendingText="Submitting…" className="btn-primary">Submit current revision for review</SubmitButton>
+                {templateAuthoringMode === "approved" && (
+                  <label className="flex w-full items-start gap-3 text-sm">
+                    <input className="mt-0.5 size-4 accent-accent" type="checkbox" name="general_education_confirmed" value="true" required />
+                    <span>This plan is general nutrition education. It isn&apos;t personal medical advice, diagnosis or treatment.</span>
+                  </label>
+                )}
+                {templateAuthoringMode === "approved"
+                  ? <SubmitButton pendingText="Publishing…" className="btn-primary">Publish current revision</SubmitButton>
+                  : <SubmitButton pendingText="Submitting…" className="btn-primary">Submit current revision for review</SubmitButton>}
                 <FormStatus />
               </ActionForm>
             ) : null;
@@ -231,7 +239,7 @@ export function NutritionMealPlanEditor({
                 <li key={version.version_id} className="space-y-2 text-sm">
                   {version.is_test_resource && <NutritionTestResourceNotice isTestResource />}
                   <div className="flex flex-wrap items-center gap-3">
-                    <span>Revision {version.source_revision}: <strong>{version.review_status}</strong></span>
+                    <span>Revision {version.source_revision}: <strong>{NUTRITION_TEMPLATE_STATUS_LABELS[version.review_status]}</strong></span>
                     <Link className="text-link" href={`/nutrition-templates/${version.version_id}`}>Open frozen version</Link>
                   </div>
                 </li>

@@ -10,7 +10,7 @@ import {
 } from "@/lib/nutrition-plan-assignments-server";
 import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
 
-export const metadata: Metadata = { title: "Reviewed nutrition template version" };
+export const metadata: Metadata = { title: "Nutrition template version" };
 
 export default async function NutritionTemplateVersionPage({
   params,
@@ -49,7 +49,7 @@ export default async function NutritionTemplateVersionPage({
       <p className="text-xs text-muted">
         {version.is_test_resource
           ? "Only recipients authorized for this exact test version are available. The assignment is a fixed reviewed snapshot, not an editable member plan."
-          : "Only currently linked members may be selected. The assignment is a fixed reviewed snapshot, not an editable member plan."}
+          : "Only currently linked members may be selected. The assignment is a fixed snapshot, not an editable member plan."}
       </p>
     </main>
   );
