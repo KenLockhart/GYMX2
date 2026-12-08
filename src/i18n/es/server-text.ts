@@ -3,6 +3,17 @@ import { options } from "./options";
 // Spanish for messages the server sends back in English (form errors and confirmations). Exact
 // matches first, then patterns for messages with names or numbers in them.
 export const esServerText: Record<string, string> = {
+  // Programs: member checkout and billing.
+  "This program is not available.": "Este programa no está disponible.",
+  "This legacy program is closed to new enrollments.": "Este programa anterior ya no acepta nuevas inscripciones.",
+  "This program access is paused or unavailable.": "El acceso a este programa está pausado o no está disponible.",
+  "Only members can start a program.": "Solo los miembros pueden empezar un programa.",
+  "We couldn't open your program access. Please try again.": "No pudimos abrir tu acceso al programa. Inténtalo de nuevo.",
+  "Checkout isn't available right now.": "El pago no está disponible en este momento.",
+  "We couldn't start checkout right now. Please try again later.": "No pudimos iniciar el pago en este momento. Inténtalo de nuevo más tarde.",
+  "We couldn't update this subscription right now. Please try again later.": "No pudimos actualizar esta suscripción en este momento. Inténtalo de nuevo más tarde.",
+  "Your subscription will end after the current paid period.": "Tu suscripción terminará después del periodo pagado actual.",
+  "Subscription cancellation scheduled.": "Cancelación de la suscripción programada.",
   // AI agents.
   "This draft couldn't be found. Refresh and try again.": "No se encontró este borrador. Actualiza la página e inténtalo de nuevo.",
   "This draft was already added to Programs or discarded.": "Este borrador ya se añadió a Programas o se descartó.",

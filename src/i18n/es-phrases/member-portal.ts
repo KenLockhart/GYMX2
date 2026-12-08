@@ -11,4 +11,47 @@ export const memberPortal: Record<string, string> = {
   "Payout setup is available after removal only when recorded eligible earnings remain unpaid.":
     "Después de la retirada, la configuración de pagos solo está disponible si quedan ganancias elegibles registradas sin pagar.",
   "Set up payouts for recorded earnings": "Configurar pagos de las ganancias registradas",
+
+  // Programs: browsing and buying.
+  "Program purchases and billing": "Compras de programas y facturación",
+  "Available paid programs": "Programas de pago disponibles",
+  "View program": "Ver programa",
+  "1 lesson": "1 lección",
+  "{count} lessons": "{count} lecciones",
+  "{amount} / month": "{amount} / mes",
+  "{amount} one-time": "{amount} pago único",
+  "Open purchased program": "Abrir programa comprado",
+  "Restore program access": "Recuperar acceso al programa",
+  "Continue to secure checkout": "Continuar al pago seguro",
+  "Monthly subscriptions renew each month until canceled. Cancel any time; access continues through the paid period. Any refund, including a partial refund, or a card dispute pauses program access and stops future program subscription charges. Access does not resume automatically.":
+    "Las suscripciones mensuales se renuevan cada mes hasta que las canceles. Cancela cuando quieras; el acceso continúa durante el periodo pagado. Cualquier reembolso, incluso parcial, o una disputa con la tarjeta pausa el acceso al programa y detiene los cobros futuros de la suscripción. El acceso no se reanuda automáticamente.",
+  "Any refund, including a partial refund, or a card dispute pauses program access. Access does not resume automatically.":
+    "Cualquier reembolso, incluso parcial, o una disputa con la tarjeta pausa el acceso al programa. El acceso no se reanuda automáticamente.",
+  "Before you buy, read:": "Antes de comprar, lee:",
+  Terms: "Términos",
+  "Refund Policy": "Política de reembolsos",
+  "This paid program includes {lessons}. Lesson titles, instructions, and private videos are available after purchase.":
+    "Este programa de pago incluye {lessons}. Los títulos de las lecciones, las instrucciones y los videos privados están disponibles después de la compra.",
+
+  // Programs: purchases and billing.
+  "Back to Programs": "Volver a Programas",
+  "Member billing": "Facturación del miembro",
+  "Program purchases": "Compras de programas",
+  "Program subscriptions are separate from GYMX2 membership. Canceling normally keeps access through the paid period. Any refund, including a partial refund, or a card dispute pauses access and stops future Program charges.":
+    "Las suscripciones a programas son independientes de la membresía de GYMX2. Al cancelar, normalmente conservas el acceso durante el periodo pagado. Cualquier reembolso, incluso parcial, o una disputa con la tarjeta pausa el acceso y detiene los cobros futuros del programa.",
+  "We couldn't load your program purchases. Refresh to try again.":
+    "No pudimos cargar tus compras de programas. Actualiza la página para intentarlo de nuevo.",
+  "Your program purchases will appear here.": "Tus compras de programas aparecerán aquí.",
+  "Cancel subscription": "Cancelar suscripción",
+  "Cancel this Program subscription at the end of its current paid period?":
+    "¿Cancelar esta suscripción al programa al final del periodo pagado actual?",
+  "Scheduling…": "Programando…",
+  "Access paused for payment review": "Acceso pausado por revisión del pago",
+  "Renews {date}": "Se renueva el {date}",
+  "Access through {date}": "Acceso hasta el {date}",
+  "Cancellation scheduled · access through {date}": "Cancelación programada · acceso hasta el {date}",
+  "Cancellation scheduled": "Cancelación programada",
+  Purchased: "Comprado",
+  "Payment needs attention": "El pago requiere atención",
+  "Checkout pending": "Pago pendiente",
 };

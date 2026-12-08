@@ -13,7 +13,9 @@ import { ProgramStudioForm } from "@/components/program-studio";
 import { PILLARS } from "@/lib/achievements";
 import { LOCALE_TAG, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/messages";
-import { getLocale, getT } from "@/i18n/server";
+import { getLocale, getT, getTr } from "@/i18n/server";
+import { T } from "@/i18n/t";
+import { formatProgramPrice, lessonCount } from "@/lib/program-purchases-view";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import {
   canPreviewProgramIntro,
@@ -653,6 +655,7 @@ export default async function ProgramPage({
     : 0;
   const upNext = enrollment ? nextDay(days, completed, unlocked) : null;
   const percent = progressPercent(completed.size, displayedDayCount);
+  const tr = await getTr();
 
   return (
     <div className="space-y-8">
@@ -666,7 +669,7 @@ export default async function ProgramPage({
         <h1 className="mt-1 text-5xl">{program.title}</h1>
         <p className="mt-2 text-sm text-muted">
           {isPaidOffer
-            ? `${displayedDayCount} lessons · ${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format((program.price_cents as number) / 100)}${paidPricingMode === "monthly" ? " / month" : " one-time"}`
+            ? `${lessonCount(displayedDayCount, tr)} · ${formatProgramPrice(program.price_cents as number, paidPricingMode as "one_time" | "monthly", tr)}`
             : t.weeks(displayedDayCount)}
         </p>
         {program.description && (
@@ -702,22 +705,22 @@ export default async function ProgramPage({
             <input type="hidden" name="program_id" value={program.id} />
             <SubmitButton pendingText={t.starting} className="btn-primary">
               {hasPaidAccess
-                ? "Open purchased program"
-                : enrollment ? "Restore program access" : "Continue to secure checkout"}
+                ? tr("Open purchased program")
+                : enrollment ? tr("Restore program access") : tr("Continue to secure checkout")}
             </SubmitButton>
             {!hasPaidAccess && (
               <div className="mt-4 max-w-2xl space-y-2 text-sm text-muted">
                 {paidPricingMode === "monthly" ? (
                   <p>
-                    Monthly subscriptions renew each month until canceled. Cancel any time; access continues through the paid period. Any refund, including a partial refund, or a card dispute pauses program access and stops future program subscription charges. Access does not resume automatically.
+                    <T>Monthly subscriptions renew each month until canceled. Cancel any time; access continues through the paid period. Any refund, including a partial refund, or a card dispute pauses program access and stops future program subscription charges. Access does not resume automatically.</T>
                   </p>
                 ) : (
                   <p>
-                    Any refund, including a partial refund, or a card dispute pauses program access. Access does not resume automatically.
+                    <T>Any refund, including a partial refund, or a card dispute pauses program access. Access does not resume automatically.</T>
                   </p>
                 )}
                 <p>
-                  Read the <Link href="/terms" className="text-link">Terms</Link> and <Link href="/refunds" className="text-link">Refund Policy</Link>.
+                  <T>Before you buy, read:</T> <Link href="/terms" className="text-link"><T>Terms</T></Link> · <Link href="/refunds" className="text-link"><T>Refund Policy</T></Link>
                 </p>
               </div>
             )}
@@ -727,7 +730,7 @@ export default async function ProgramPage({
       )}
       {isPaidOffer && days.length === 0 && displayedDayCount > 0 && (
         <p className="max-w-2xl rounded-xl border border-border bg-surface p-5 text-sm text-muted">
-          This paid program includes {displayedDayCount} lessons. Lesson titles, instructions, and private videos are available after purchase.
+          {tr("This paid program includes {lessons}. Lesson titles, instructions, and private videos are available after purchase.", { lessons: lessonCount(displayedDayCount, tr) })}
         </p>
       )}
       <ol className="space-y-3">
