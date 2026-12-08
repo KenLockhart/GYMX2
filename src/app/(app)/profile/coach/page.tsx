@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CoachProfileEditor } from "@/components/coach-editor/editor";
+import { PayoutSetupPanel } from "@/components/payout-setup-panel";
+import { loadPayoutStatus } from "@/lib/payout-status-server";
 import { requireCoach } from "@/lib/auth";
 import { loadDraft, signedCoachPhoto } from "@/lib/coach-profile-server";
 import { loadOwnCredentials } from "@/lib/credentials-server";
@@ -31,7 +34,7 @@ export default async function CoachProfileEditorPage({
       .eq("coach_id", profile.id)
       .maybeSingle(),
   ]);
-  const [photoUrl, credentials, identity, capabilityResult, params] = await Promise.all([
+  const [photoUrl, credentials, identity, capabilityResult, params, payoutStatus] = await Promise.all([
     signedCoachPhoto(draft.photoPath),
     loadOwnCredentials(profile.id),
     loadNutritionistWorkspaceIdentity(profile.role, profile.id),
@@ -39,7 +42,10 @@ export default async function CoachProfileEditorPage({
       .select("id, coach_id, capability, classification, status, jurisdiction_country, jurisdiction_region, credential_id, credential_revision, review_note, source, created_at")
       .eq("coach_id", profile.id).eq("capability", "nutrition_education").order("created_at", { ascending: false }),
     searchParams,
+    // Stripe is the source of truth, so the payout status is refreshed whenever the profile opens.
+    loadPayoutStatus(profile.id, { refresh: true }),
   ]);
+  if (identity.nutritionistOnly && params.tab === "payouts") redirect("/armory/payouts");
   if (identity.nutritionistOnly && !capabilityResult.error) {
     const review = nutritionWorkspaceReview(
       (capabilityResult.data ?? []) as unknown as NutritionWorkspaceCapability[],
@@ -83,6 +89,9 @@ export default async function CoachProfileEditorPage({
         reviewNote={draft.reviewNote}
         published={Boolean(published)}
         initialCredentials={credentials}
+        payouts={<PayoutSetupPanel status={payoutStatus} returnTo="profile" />}
+        payoutsReady={payoutStatus?.charges_enabled === true}
+        initialStep={params.tab}
       />
     </>
   );
