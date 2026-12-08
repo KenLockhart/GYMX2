@@ -5,6 +5,15 @@ insert into auth.users (id, email, raw_user_meta_data) values
   ('b0000000-0000-0000-0000-000000000002', 'game-coach@example.test', '{"display_name":"Coach"}'),
   ('b0000000-0000-0000-0000-000000000004', 'game-member@example.test', '{"display_name":"Member"}');
 update public.profiles set role = 'coach' where id = 'b0000000-0000-0000-0000-000000000002';
+-- Since 20261202110000_nutrition_professional_capabilities, role = 'coach' alone does not grant
+-- trainer access; seed the approved trainer capability that existing coaches received there.
+insert into public.coach_professional_capabilities (
+  coach_id, capability, classification, status, source, review_note, reviewed_at
+)
+select id, 'fitness_training', 'fitness_trainer', 'approved', 'legacy_seed',
+  'Synthetic test trainer.', now()
+from public.profiles
+where id = 'b0000000-0000-0000-0000-000000000002';
 insert into public.coach_members (coach_id, member_id)
 values ('b0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000004');
 insert into public.videos (id, coach_id, cloudflare_uid, title, status)

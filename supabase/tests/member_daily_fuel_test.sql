@@ -142,7 +142,7 @@ select lives_ok(
 );
 select throws_ok(
   $$select public.set_member_daily_fuel_bookmark('84000000-0000-0000-0000-000000000012', true)$$,
-  '42501', 'Only a featured video can be saved',
+  '42501', 'Only today’s featured video can be saved',
   'a member cannot save an unrelated private video'
 );
 select is(

@@ -17,11 +17,13 @@ update public.profiles set role = 'moderator' where id = 'b7000000-0000-4000-800
 insert into public.coach_members(coach_id, member_id)
   values ('b7000000-0000-4000-8000-000000000002', 'b7000000-0000-4000-8000-000000000001');
 select set_config('test.today', private.current_nutrition_journal_day()::text, true);
-set local role service_role;
+-- Owner-scoped legacy Foods are trusted fixtures: since 20261205110000_whole_food_catalog the
+-- service role may only insert ownerless USDA rows.
 insert into public.nutrition_foods(id, owner_id, name, brand, basis_kind, basis_amount, basis_unit, nutrients, allergen_statement)
 values
   ('b7100000-0000-4000-8000-000000000001', 'b7000000-0000-4000-8000-000000000001', 'Legacy oats', '', 'per_100g', 100, 'g', '{"energy_kcal":400,"protein_g":10}', 'Contains wheat'),
   ('b7100000-0000-4000-8000-000000000002', 'b7000000-0000-4000-8000-000000000002', 'Coach private food', '', 'per_100g', 100, 'g', '{"energy_kcal":300}', 'Unknown');
+set local role service_role;
 insert into public.nutrition_recipes(id, owner_id, title, description, instructions, servings)
 values ('b7200000-0000-4000-8000-000000000001', 'b7000000-0000-4000-8000-000000000001', 'Legacy oat bowl', 'Old recipe', 'Mix.', 2);
 insert into public.nutrition_recipe_ingredients(
@@ -162,9 +164,11 @@ select is((select recipe_snapshot->>'title' from public.nutrition_journal_entrie
 select is((select recipe_snapshot->'ingredients'->0->'food'->'nutrients'->>'energy_kcal' from public.nutrition_journal_entries where id = current_setting('test.saved_recipe_entry')::uuid),
   '400', 'saved recipe snapshots preserve ingredient facts');
 reset role;
-set local role service_role;
+-- Edit the owner-scoped legacy Food as a trusted fixture (no JWT caller), then continue as service role.
+select set_config('request.jwt.claims', '', true);
 update public.nutrition_foods set nutrients = '{"energy_kcal":999}'
 where id = 'b7100000-0000-4000-8000-000000000001';
+set local role service_role;
 delete from public.nutrition_recipes where id = 'b7200000-0000-4000-8000-000000000001';
 delete from public.nutrition_foods where id = 'b7100000-0000-4000-8000-000000000001';
 reset role;

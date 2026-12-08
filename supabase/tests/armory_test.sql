@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(17);
 
 insert into auth.users (id, email, raw_user_meta_data) values
   ('50000000-0000-0000-0000-000000000001', 'arm-admin@example.test', '{"display_name":"Admin"}'),
@@ -27,13 +27,22 @@ set local role anon;
 select throws_ok('select id from public.armory_items', '42501', null, 'anonymous visitors cannot see the Armory');
 reset role;
 
--- A coach adds items
+-- A coach adds items. Since 20261202130000_coach_armory_ebooks, coaches may create
+-- downloadable e-books only, so the coach-owned fixtures are e-books.
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"50000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select lives_ok(
+select throws_ok(
   $$insert into public.armory_items (coach_id, kind, category, title, price_cents, buy_url, required_membership_tier)
-    values ('50000000-0000-0000-0000-000000000002', 'link', 'gear', 'Bands', 2499, 'https://shop.example.com/bands', 'everyone')$$,
-  'a coach can add an outside-link item'
+    values ('50000000-0000-0000-0000-000000000002', 'link', 'gear', 'Outside bands', 2499, 'https://shop.example.com/bands', 'everyone')$$,
+  '42501',
+  'Coaches may create and manage downloadable e-books only',
+  'a coach cannot add an outside-link item (e-book-only policy)'
+);
+select lives_ok(
+  $$insert into public.armory_items (coach_id, kind, category, title, price_cents, file_path, file_name, required_membership_tier)
+    values ('50000000-0000-0000-0000-000000000002', 'paid', 'ebook', 'Bands', 2499,
+            '50000000-0000-0000-0000-000000000002/bands.pdf', 'bands.pdf', 'everyone')$$,
+  'a coach can add a paid e-book'
 );
 select lives_ok(
   $$insert into public.armory_items (coach_id, kind, title, file_path, file_name, required_membership_tier)
@@ -42,8 +51,9 @@ select lives_ok(
   'a coach can add a free download'
 );
 select lives_ok(
-  $$insert into public.armory_items (coach_id, kind, title, buy_url, visible_to_all, required_membership_tier)
-    values ('50000000-0000-0000-0000-000000000002', 'link', 'Public guide', 'https://shop.example.com/guide', true, 'everyone')$$,
+  $$insert into public.armory_items (coach_id, kind, title, file_path, file_name, visible_to_all, required_membership_tier)
+    values ('50000000-0000-0000-0000-000000000002', 'download', 'Public guide',
+            '50000000-0000-0000-0000-000000000002/guide.pdf', 'guide.pdf', true, 'everyone')$$,
   'a coach can share an item with everyone'
 );
 select throws_ok(
@@ -53,13 +63,6 @@ select throws_ok(
   '23514',
   null,
   'a coach cannot point an item at another coach''s file'
-);
-select throws_ok(
-  $$insert into public.armory_items (coach_id, kind, title, buy_url, required_membership_tier)
-    values ('50000000-0000-0000-0000-000000000002', 'link', 'Insecure', 'http://shop.example.com', 'everyone')$$,
-  '23514',
-  null,
-  'a buy link must use https'
 );
 select throws_ok(
   $$insert into public.armory_items (coach_id, kind, title, buy_url, required_membership_tier)
@@ -113,6 +116,13 @@ reset role;
 -- Admins see and can remove everything
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"50000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.armory_items (coach_id, kind, title, buy_url, required_membership_tier)
+    values ('50000000-0000-0000-0000-000000000001', 'link', 'Insecure', 'http://shop.example.com', 'everyone')$$,
+  '23514',
+  null,
+  'a buy link must use https'
+);
 select is((select count(*)::int from public.armory_items), 3, 'an admin sees every item');
 delete from public.armory_items where title = 'Public guide';
 select is((select count(*)::int from public.armory_items), 2, 'an admin can remove an item');

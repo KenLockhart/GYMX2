@@ -11,15 +11,25 @@ update public.profiles set role = 'admin' where id = '80000000-0000-0000-0000-00
 update public.profiles set role = 'coach'
 where id in ('80000000-0000-0000-0000-000000000002', '80000000-0000-0000-0000-000000000003');
 
--- A coach lists a shirt
+-- Since 20261202130000_coach_armory_ebooks, coaches may create downloadable e-books only.
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"80000000-0000-0000-0000-000000000002","role":"authenticated"}';
-select lives_ok(
+select throws_ok(
   $$insert into public.armory_items (coach_id, kind, category, title, price_cents, shipping_cents, sizes, visible_to_all, required_membership_tier)
-    values ('80000000-0000-0000-0000-000000000002', 'product', 'gear', 'Shirt', 4995, 599,
+    values ('80000000-0000-0000-0000-000000000002', 'product', 'gear', 'New shirt', 4995, 599,
             array['S', 'M', 'L'], true, 'everyone')$$,
-  'a coach can list gear with sizes and a shipping fee'
+  '42501',
+  'Coaches may create and manage downloadable e-books only',
+  'a coach cannot list new gear (e-book-only policy)'
 );
+reset role;
+
+-- Legacy coach gear and the table's gear constraints are seeded and checked as trusted
+-- fixtures (no JWT caller), so the coach e-book trigger does not mask the 23514 checks.
+select set_config('request.jwt.claims', '', true);
+insert into public.armory_items (coach_id, kind, category, title, price_cents, shipping_cents, sizes, visible_to_all, required_membership_tier)
+values ('80000000-0000-0000-0000-000000000002', 'product', 'gear', 'Shirt', 4995, 599,
+        array['S', 'M', 'L'], true, 'everyone');
 select throws_ok(
   $$insert into public.armory_items (coach_id, kind, title, shipping_cents, required_membership_tier)
     values ('80000000-0000-0000-0000-000000000002', 'product', 'No price', 500, 'everyone')$$,
