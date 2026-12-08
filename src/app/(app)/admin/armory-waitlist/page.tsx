@@ -49,7 +49,7 @@ export default async function ArmoryWaitlistAdminPage() {
   );
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto w-full max-w-6xl space-y-6">
       <Link href="/admin" className="text-link text-sm">Back to Admin</Link>
       <div>
         <h1 className="text-4xl">Armory Waitlist</h1>
@@ -92,6 +92,6 @@ export default async function ArmoryWaitlistAdminPage() {
         </div>
       )}
       {statusError && <p role="status" className="text-sm text-muted">Delivery status is temporarily unavailable.</p>}
-    </main>
+    </div>
   );
 }
