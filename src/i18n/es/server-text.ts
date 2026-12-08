@@ -4,6 +4,15 @@ import { options } from "./options";
 // matches first, then patterns for messages with names or numbers in them.
 export const esServerText: Record<string, string> = {
   // AI agents.
+  "This draft couldn't be found. Refresh and try again.": "No se encontró este borrador. Actualiza la página e inténtalo de nuevo.",
+  "This draft was already added to Programs or discarded.": "Este borrador ya se añadió a Programas o se descartó.",
+  "We couldn't add this program. Check the price and who it's for, then try again.": "No pudimos añadir este programa. Revisa el precio y para quién es, e inténtalo de nuevo.",
+  "The draft couldn't be discarded. Refresh and try again.": "No se pudo descartar el borrador. Actualiza la página e inténtalo de nuevo.",
+  "Set a supported price of at least $10.00.": "Pon un precio válido de al menos $10.00.",
+  "Choose who can see this program.": "Elige quién puede ver este programa.",
+  "Choose valid linked members.": "Elige miembros vinculados válidos.",
+  "Select at least one linked member.": "Selecciona al menos un miembro vinculado.",
+  "Agree to collect all program payments through GYMX2.": "Acepta cobrar todos los pagos del programa a través de GYMX2.",
   "Name the key with 1 to 80 characters.": "Ponle a la clave un nombre de 1 a 80 caracteres.",
   "You already have 10 active API keys. Revoke one before creating another.": "Ya tienes 10 claves de API activas. Revoca una antes de crear otra.",
   "AI agents aren't available for your account right now.": "Los agentes de IA no están disponibles para tu cuenta en este momento.",

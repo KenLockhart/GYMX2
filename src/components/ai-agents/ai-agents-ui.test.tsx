@@ -40,6 +40,14 @@ describe("ConnectPanel", () => {
     expect(html).toMatch(/share their intake with you and allow AI access/);
   });
 
+  it("gives Coaches program prompts instead of meal plan prompts", () => {
+    const html = renderToStaticMarkup(createElement(ConnectPanel, { origin: "https://gymx2.test", focus: "programs" }));
+    expect(html).toContain("List my programs and program drafts");
+    expect(html).toContain("Your agent saves programs as drafts");
+    expect(html).toContain("validate_program");
+    expect(html).not.toMatch(/Show my members who allow AI access|create_meal_plan_draft/);
+  });
+
   it("speaks Spanish", () => {
     const html = renderToStaticMarkup(<I18nProvider locale="es"><ConnectPanel origin="https://gymx2.test" /></I18nProvider>);
     expect(html).toContain("Elige tu agente");

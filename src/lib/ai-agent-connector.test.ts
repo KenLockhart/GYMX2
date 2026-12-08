@@ -249,13 +249,35 @@ describe("handleMcpHttpRequest", () => {
     const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint === true).map((tool) => tool.name).sort();
     const writes = tools.filter((tool) => tool.annotations?.readOnlyHint === false).map((tool) => tool.name).sort();
     expect(readOnly).toEqual([
-      "get_food", "get_meal_plan", "get_member_context", "get_recipe", "list_my_meal_plans", "list_my_members",
-      "search_foods", "search_recipes", "validate_meal_plan", "whoami",
+      "get_food", "get_meal_plan", "get_member_context", "get_program", "get_program_draft", "get_recipe",
+      "list_my_meal_plans", "list_my_members", "list_my_programs", "search_foods", "search_recipes",
+      "validate_meal_plan", "validate_program", "whoami",
     ]);
-    expect(writes).toEqual(["create_meal_plan_draft", "create_recipe", "request_food", "update_meal_plan_draft"]);
-    expect(tools).toHaveLength(14);
+    expect(writes).toEqual([
+      "create_meal_plan_draft", "create_program_draft", "create_recipe", "request_food", "update_meal_plan_draft",
+      "update_program_draft",
+    ]);
+    expect(tools).toHaveLength(20);
     expect(tools.every((tool) => tool.annotations?.destructiveHint === false)).toBe(true);
     expect(tools.some((tool) => /publish|delete|assign|price|send/.test(tool.name))).toBe(false);
+  });
+
+  it("saves a program draft through create_program_draft and refuses a bad pillar before the database", async () => {
+    const program = { title: "Strength", days: [{ day: 1, title: "Start", pillar: "body" }] };
+    const saved = { saved: true, draft_id: FOOD_ID, version: 1, review_path: `/ai-agents/program-drafts/${FOOD_ID}`, warnings: [] };
+    const { deps, calls } = fakeDeps({ ai_agent_create_program_draft: { ok: true, data: saved } });
+    const response = await handleMcpHttpRequest(mcpRequest(call("create_program_draft", { program })), deps);
+    const result = (await response.json()).result;
+    expect(result.isError).toBeFalsy();
+    const tools = () => calls.filter((entry) => entry.fn !== "ai_agent_check_access");
+    expect(tools().at(-1)).toEqual({ fn: "ai_agent_create_program_draft", args: { p_api_key: KEY, p_channel: "mcp", p_program: program } });
+
+    const before = tools().length;
+    const bad = await handleMcpHttpRequest(
+      mcpRequest(call("create_program_draft", { program: { ...program, days: [{ day: 1, title: "x", pillar: "cardio" }] } })), deps);
+    const badResult = (await bad.json()).result ?? {};
+    expect(badResult.isError ?? true).toBe(true);
+    expect(tools().length).toBe(before);
   });
 
   it("passes the key and validated inputs to search_foods", async () => {

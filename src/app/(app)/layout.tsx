@@ -62,10 +62,10 @@ export default async function AppLayout({
   const [{ nutritionProfile, nutritionistOnly, reviewStatus }, { data: trainerCapabilityRows }, aiAgentStatus] = await Promise.all([
     loadNutritionistWorkspaceIdentity(role, profile.id),
     role === "coach" ? supabase.rpc("list_trainer_profiles") : Promise.resolve({ data: [] }),
-    // The AI Agents page is listed only for approved Nutritionists.
+    // The AI Agents page is listed for Coaches (programs) and approved Nutritionists (meal plans).
     role === "coach" ? loadMyAiAgentStatus() : Promise.resolve(null),
   ]);
-  const aiAgents = Boolean(aiAgentStatus?.approved);
+  const aiAgents = Boolean(aiAgentStatus?.approved || aiAgentStatus?.coach);
   const trainerProfiles = trainerCapabilityRows as Array<{ coach_id: string }> | null;
   const trainerProfile = Boolean(
     trainerProfiles?.some((row) => row.coach_id === profile.id),

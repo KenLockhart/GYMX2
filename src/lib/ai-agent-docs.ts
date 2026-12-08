@@ -37,6 +37,12 @@ export const REST_ROUTES: Record<AiAgentToolName, { method: "GET" | "POST" | "PU
   request_food: { method: "POST", path: "/food-requests" },
   list_my_members: { method: "GET", path: "/members" },
   get_member_context: { method: "GET", path: "/members/{id}/context" },
+  validate_program: { method: "POST", path: "/program-drafts/validate" },
+  create_program_draft: { method: "POST", path: "/program-drafts" },
+  update_program_draft: { method: "PUT", path: "/program-drafts/{id}" },
+  list_my_programs: { method: "GET", path: "/programs" },
+  get_program: { method: "GET", path: "/programs/{id}" },
+  get_program_draft: { method: "GET", path: "/program-drafts/{id}" },
 };
 
 /** Tools in the spec that don't exist yet. Docs name them only as coming later. None today. */
@@ -181,6 +187,17 @@ function workflowMarkdown() {
   ].join("\n");
 }
 
+function programWorkflowMarkdown() {
+  return [
+    "1. Call `whoami` and check that can_build_programs is true.",
+    "2. Ask one question at a time: goal, experience level, number of days, sessions per week, equipment and time per session.",
+    "3. Write each day with a title, instructions and a pillar: mind, body or spirit.",
+    "4. Send the program to `validate_program`. Fix every error and tell the Coach about any warnings.",
+    "5. Save it with `create_program_draft` (or `update_program_draft` for a new version), then show the review link.",
+    "6. Stop there. The Coach reviews the draft in GYMX2, adds lesson videos, decides who it's for and what it costs, and publishes it.",
+  ].join("\n");
+}
+
 function rulesMarkdown() {
   return SERVER_INSTRUCTIONS.split("\n").filter((line) => line.trim() !== "Rules:").join("\n");
 }
@@ -188,7 +205,7 @@ function rulesMarkdown() {
 function connectMarkdown(origin: string) {
   return [
     `- MCP server (Streamable HTTP): ${mcpUrl(origin)}`,
-    `- Authentication: an API key in the header \`Authorization: Bearer ${KEY_PLACEHOLDER}\`. The Nutritionist creates keys on the AI Agents page in GYMX2 and sees each one once. Keep the key in an environment variable such as ${KEY_ENV_VAR}; never put it in a URL, a shared file or the chat.`,
+    `- Authentication: an API key in the header \`Authorization: Bearer ${KEY_PLACEHOLDER}\`. The Coach or Nutritionist creates keys on the AI Agents page in GYMX2 and sees each one once. Keep the key in an environment variable such as ${KEY_ENV_VAR}; never put it in a URL, a shared file or the chat.`,
     "- Sign-in with a GYMX2 login (OAuth) is not available yet, so the URL alone won't connect: every client needs the key in the Authorization header.",
     `- REST API v1: ${restUrl(origin)} with the same key and rules. OpenAPI: ${restUrl(origin)}/openapi.json`,
     `- Setup steps for each agent: ${origin}/agents/setup`,
@@ -216,7 +233,8 @@ function limitsMarkdown() {
     "- Plans run 1 to 28 days, with amounts in grams of each food.",
     `- Requests are limited to ${MAX_MCP_REQUEST_BYTES / 1024} KB.`,
     "- Tool descriptions give each tool's own limits, such as new drafts per hour.",
-    "- Each Nutritionist can make up to 60 tool calls and 120 requests a minute across all their keys, and each key up to 30 calls a minute to any one tool.",
+    "- Programs have 1 to 365 days. Each day has a title, up to 2000 characters of instructions and a pillar.",
+    "- Each account can make up to 60 tool calls and 120 requests a minute across all their keys, and each key up to 30 calls a minute to any one tool.",
     "- A limited call fails with code rate_limited and retry_after_seconds (REST: HTTP 429 with a Retry-After header). Wait that long, then try again; don't retry in a loop.",
   ].join("\n");
 }
@@ -226,7 +244,7 @@ export function buildLlmsTxt(origin: string) {
   return [
     "# GYMX2",
     "",
-    "> GYMX2 is a fitness and nutrition platform. Approved GYMX2 Nutritionists connect an AI agent to build meal plans from GYMX2's whole-food catalog. Everything an agent saves is a private draft that the Nutritionist reviews and publishes in GYMX2.",
+    "> GYMX2 is a fitness and nutrition platform. GYMX2 Coaches connect an AI agent to build Programs, and approved GYMX2 Nutritionists connect one to build meal plans from GYMX2's whole-food catalog. Everything an agent saves is a private draft that the Coach or Nutritionist reviews and publishes in GYMX2.",
     "",
     "## Connect",
     connectMarkdown(origin),
@@ -236,6 +254,9 @@ export function buildLlmsTxt(origin: string) {
     "",
     "## How to build a plan",
     workflowMarkdown(),
+    "",
+    "## How to build a program",
+    programWorkflowMarkdown(),
     "",
     "## Tools",
     toolReferenceMarkdown(),
@@ -263,18 +284,21 @@ export function buildSkillMd(origin: string) {
   return [
     "---",
     "name: gymx2",
-    "description: Build GYMX2 meal plans from GYMX2's whole-food catalog with the GYMX2 MCP server, and save them as private drafts for a GYMX2 Nutritionist to review. Use when the user asks to build, check or revise a GYMX2 meal plan or recipe.",
+    "description: Build GYMX2 Programs for a GYMX2 Coach, or meal plans from GYMX2's whole-food catalog for a GYMX2 Nutritionist, with the GYMX2 MCP server, and save them as private drafts for them to review. Use when the user asks to build, check or revise a GYMX2 program, meal plan or recipe.",
     "---",
     "",
-    "# GYMX2 meal plans",
+    "# GYMX2 programs and meal plans",
     "",
-    "Use this skill when a GYMX2 Nutritionist asks you to build, check or revise a meal plan or recipe in GYMX2.",
+    "Use this skill when a GYMX2 Coach asks you to build, check or revise a program, or a GYMX2 Nutritionist asks you to build, check or revise a meal plan or recipe in GYMX2.",
     "",
     "## Connect",
     connectMarkdown(origin),
     "",
-    "## Workflow",
+    "## Workflow: meal plans",
     workflowMarkdown(),
+    "",
+    "## Workflow: programs",
+    programWorkflowMarkdown(),
     "",
     "## Rules",
     rulesMarkdown(),

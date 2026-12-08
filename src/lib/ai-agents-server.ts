@@ -7,6 +7,8 @@ import {
   type AiAgentStatus,
   type AiDraftReview,
   type AiDraftRow,
+  type AiProgramDraft,
+  type AiProgramDraftRow,
   type AuditFilters,
   type AuditRow,
 } from "@/lib/ai-agents";
@@ -62,6 +64,33 @@ export async function loadMyAiDraftReview(planId: string): Promise<AiDraftReview
   return (data ?? null) as AiDraftReview | null;
 }
 
+const PROGRAM_DRAFT_COLUMNS = "id, title, version, day_count, status, imported_program_id, created_at";
+
+/** The Coach's program drafts from AI agents, newest first. Row security limits them to the owner. */
+export async function loadMyAiProgramDrafts(limit = 10): Promise<AiProgramDraftRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ai_agent_program_drafts")
+    .select(PROGRAM_DRAFT_COLUMNS)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error("Unable to load program drafts.");
+  return (data ?? []) as AiProgramDraftRow[];
+}
+
+/** One program draft with its days, or null when it isn't the caller's. */
+export async function loadMyAiProgramDraft(id: string): Promise<AiProgramDraft | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("ai_agent_program_drafts")
+    .select(`${PROGRAM_DRAFT_COLUMNS}, parent_draft_id, description, notes, days, suggested_audience, suggested_pricing_mode, suggested_price_cents`)
+    .eq("id", id)
+    .maybeSingle();
+  if (error || !data) return null;
+  const draft = data as unknown as AiProgramDraft;
+  return { ...draft, days: Array.isArray(draft.days) ? [...draft.days].sort((a, b) => a.day - b.day) : [] };
+}
+
 export type AdminAiAgentSettings = {
   connector_enabled: boolean;
   member_data_enabled: boolean;
@@ -73,6 +102,8 @@ export type AdminAiAgentSettings = {
     active_keys: number;
     last_used_at: string | null;
     drafts_created: number;
+    coach?: boolean;
+    program_drafts_created?: number;
   }[];
 };
 
