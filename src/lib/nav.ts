@@ -47,7 +47,7 @@ export type NavOptions = {
   trainerProfile?: boolean;
   nutritionAuthor?: boolean;
   nutritionistOnly?: boolean;
-  /** An approved Nutritionist: shows the AI Agents page. */
+  /** A Coach or an approved Nutritionist: shows the AI Agents page. */
   aiAgents?: boolean;
 };
 
@@ -205,17 +205,12 @@ export function menuGroups(
     ];
   if (role === "coach")
     return [
-      ...(showNutritionAuthoring || aiAgents
+      ...(showNutritionAuthoring
         ? [{
             title: "Nutrition tools",
             items: [
-              ...(showNutritionAuthoring
-                ? [
-                    item("/nutrition-studio", "Food library and recipes", "library"),
-                    item("/nutrition-templates", "Template workspace", "programs"),
-                  ]
-                : []),
-              ...aiAgentsItem,
+              item("/nutrition-studio", "Food library and recipes", "library"),
+              item("/nutrition-templates", "Template workspace", "programs"),
             ],
           }]
         : []),
@@ -223,6 +218,7 @@ export function menuGroups(
         title: trainerProfile ? "Coaching" : "Professional",
         items: [
           item("/profile/coach", "Coach profile", "coachProfile"),
+          ...aiAgentsItem,
           ...(nutritionProfile
             ? [
                 item("/nutrition", "Nutrition profile", "coachProfile"),

@@ -139,11 +139,15 @@ describe("what the docs promise", () => {
     // Any sentence about publishing, pricing, assigning, or sending a plan or a message to someone must
     // say the agent can't or mustn't (sending a plan *to GYMX2* for checking is fine).
     const action = /\b(publish(es|ing)?\b|pric(e|ed|es|ing)|assign|messag(e|es|ing)\b|send(s|ing)? (a |the )?plans?\b)/i;
-    const allowed = /never|can't|cannot|not available|don't|Stop there|Nutritionist (reviews|does)|reviews and publishes|is never/i;
+    const allowed = /never|can't|cannot|not available|don't|Stop there|(Nutritionist|Coach) (reviews|does|sets|decides)|reviews and publishes|is never/i;
     let checked = 0;
     for (const text of allDocs()) {
-      for (const sentence of text.split(/(?<=[.:])\s+|\n/)) {
-        if (!action.test(sentence) || /send the plan to `?validate_meal_plan/i.test(sentence)) continue;
+      // Names in backticks (such as `suggested_price_usd`) are field names, not instructions.
+      const masked = text
+        .replace(/send the (plan|program) to `?validate_(meal_plan|program)`?/gi, "check it")
+        .replace(/`[^`]*`/g, "`name`");
+      for (const sentence of masked.split(/(?<=[.:])\s+|\n/)) {
+        if (!action.test(sentence)) continue;
         checked += 1;
         expect(sentence, sentence).toMatch(allowed);
       }

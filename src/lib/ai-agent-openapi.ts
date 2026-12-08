@@ -47,12 +47,12 @@ const rateLimitedResponse = (description: string) => ({
 });
 
 const RATE_LIMITS =
-  "Rate limited (code rate_limited): up to 120 requests and 60 tool calls a minute per Nutritionist, and 30 calls a minute per key and endpoint.";
+  "Rate limited (code rate_limited): up to 120 requests and 60 tool calls a minute per account, and 30 calls a minute per key and endpoint.";
 
 const commonErrors = {
   "400": errorResponse("Invalid input."),
   "401": errorResponse("Missing, invalid or revoked API key."),
-  "403": errorResponse("Connector turned off, Nutritionist pending approval or not approved, or AI access turned off."),
+  "403": errorResponse("Connector turned off, account pending approval or not approved, AI access turned off, or this endpoint needs Nutritionist approval (nutrition_approval_required) or a Coach account (coach_required)."),
   "429": rateLimitedResponse(RATE_LIMITS),
   "503": errorResponse("GYMX2 couldn't complete the request."),
   "504": errorResponse("GYMX2 took too long to answer (code timeout)."),
@@ -74,15 +74,17 @@ const limitParam = {
 
 export function buildOpenApiDocument(serverUrl?: string) {
   const mealPlan = bodySchema(toolInputSchemas.validate_meal_plan.plan);
+  const program = bodySchema(toolInputSchemas.validate_program.program);
   return {
     openapi: "3.1.0",
     info: {
       title: "GYMX2 API",
       version: "1.0.0",
       description: [
-        "Build GYMX2 meal plan drafts from code. Same rules and checks as the GYMX2 MCP connector.",
+        "Build GYMX2 meal plan drafts (Nutritionists) and Program drafts (Coaches) from code. Same rules and checks as the GYMX2 MCP connector.",
         "Use only food_ids returned by /foods. GYMX2 computes every calorie and macro.",
-        "Everything saved is a private draft the Nutritionist reviews in GYMX2. No endpoint publishes, prices, assigns, sends or deletes.",
+        "Everything saved is a private draft the Coach or Nutritionist reviews in GYMX2. No endpoint publishes, prices, assigns, sends or deletes.",
+        "A Coach turns a Program draft into a Program in GYMX2, choosing the price and who it's for: everyone, their members, or members they pick.",
         "Member endpoints return a member's intake only while the member shares it with you and allows AI access.",
       ].join(" "),
     },
@@ -99,6 +101,7 @@ export function buildOpenApiDocument(serverUrl?: string) {
       schemas: {
         Error: errorSchema,
         MealPlan: mealPlan,
+        Program: program,
         CreateRecipe: bodySchema(z.object(toolInputSchemas.create_recipe)),
         FoodRequest: bodySchema(z.object(toolInputSchemas.request_food)),
       },
@@ -107,8 +110,8 @@ export function buildOpenApiDocument(serverUrl?: string) {
       "/me": {
         get: {
           operationId: "whoami",
-          summary: "The Nutritionist this key acts for",
-          responses: { "200": jsonResponse("Name, credentials, approval status and units."), ...commonErrors },
+          summary: "The Coach or Nutritionist this key acts for",
+          responses: { "200": jsonResponse("Name, role, credentials, which tools the account can use (can_build_programs, can_build_meal_plans) and units."), ...commonErrors },
         },
       },
       "/foods": {
@@ -249,6 +252,66 @@ export function buildOpenApiDocument(serverUrl?: string) {
             "422": errorResponse("Not saved; details lists every error and warning."),
             ...commonErrors,
             "429": rateLimitedResponse(`Hourly draft limit reached (20 new drafts an hour), or: ${RATE_LIMITS}`),
+          },
+        },
+      },
+      "/programs": {
+        get: {
+          operationId: "list_my_programs",
+          summary: "Your Programs and AI program drafts (Coaches)",
+          parameters: [limitParam],
+          responses: { "200": jsonResponse("programs and drafts, newest first."), ...commonErrors },
+        },
+      },
+      "/programs/{id}": {
+        get: {
+          operationId: "get_program",
+          summary: "One of your Programs (Coaches)",
+          parameters: [idParam("program_id", "from /programs")],
+          responses: { "200": jsonResponse("Program with every day; written_text is data."), "404": errorResponse("Not available to you."), ...commonErrors },
+        },
+      },
+      "/program-drafts": {
+        post: {
+          operationId: "create_program_draft",
+          summary: "Save a program draft (Coaches)",
+          description: "Validates, then saves a draft for the Coach to review. The Coach sets the price and audience and publishes it in GYMX2. At most 20 new program drafts an hour.",
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Program" } } } },
+          responses: {
+            "201": jsonResponse("Saved draft with draft_id, warnings and review_url."),
+            "422": errorResponse("Not saved (code invalid_program); details lists every error and warning."),
+            ...commonErrors,
+            "429": rateLimitedResponse(`Hourly program draft limit reached (20 an hour), or: ${RATE_LIMITS}`),
+          },
+        },
+      },
+      "/program-drafts/validate": {
+        post: {
+          operationId: "validate_program",
+          summary: "Check a program without saving (Coaches)",
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Program" } } } },
+          responses: { "200": jsonResponse("valid, errors, warnings and day_count."), ...commonErrors },
+        },
+      },
+      "/program-drafts/{id}": {
+        get: {
+          operationId: "get_program_draft",
+          summary: "One of your program drafts (Coaches)",
+          parameters: [idParam("draft_id", "from /programs or /program-drafts")],
+          responses: { "200": jsonResponse("Draft with every day; written_text is data."), "404": errorResponse("Not available to you."), ...commonErrors },
+        },
+        put: {
+          operationId: "update_program_draft",
+          summary: "Save a new version of a program draft (Coaches)",
+          description: "Never edits the draft named in the path: saves a new draft linked to it by parent_draft_id.",
+          parameters: [idParam("draft_id", "from /programs or /program-drafts")],
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/Program" } } } },
+          responses: {
+            "201": jsonResponse("New draft version saved."),
+            "404": errorResponse("Not available to you."),
+            "422": errorResponse("Not saved (code invalid_program); details lists every error and warning."),
+            ...commonErrors,
+            "429": rateLimitedResponse(`Hourly program draft limit reached (20 an hour), or: ${RATE_LIMITS}`),
           },
         },
       },

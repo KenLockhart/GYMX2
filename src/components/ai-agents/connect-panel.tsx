@@ -7,8 +7,11 @@ import {
   AGENTS,
   AGENT_DOC_LINKS,
   METHOD_LABELS,
+  PROGRAM_PROMPT_CHIPS,
+  PROGRAM_SAMPLE_PROMPT,
   PROMPT_CHIPS,
   SAMPLE_PROMPT,
+  programStarterPrompt,
   starterPrompt,
   connectSteps,
   defaultChoice,
@@ -21,10 +24,12 @@ import {
 
 // Pick an agent, its app and how to connect, then follow the numbered steps. API keys and the
 // Master prompt work today; sign-in and sign-in installs are shown as coming soon.
-export function ConnectPanel({ origin }: { origin: string }) {
+export function ConnectPanel({ origin, focus = "meal_plans" }: { origin: string; focus?: "meal_plans" | "programs" }) {
   const tr = useTr();
+  const programs = focus === "programs";
+  const chips = programs ? PROGRAM_PROMPT_CHIPS : PROMPT_CHIPS;
   const [choice, setChoice] = useState(() => defaultChoice("claude"));
-  const [prompt, setPrompt] = useState(SAMPLE_PROMPT);
+  const [prompt, setPrompt] = useState(programs ? PROGRAM_SAMPLE_PROMPT : SAMPLE_PROMPT);
   const agent = findAgent(choice.agentId);
   const app = agent.apps.find((entry) => entry.id === choice.appId) ?? agent.apps[0];
   const steps = connectSteps(agent.id, app.id, choice.method, origin);
@@ -155,13 +160,15 @@ export function ConnectPanel({ origin }: { origin: string }) {
       {agent.id !== "api" && (
         <section aria-labelledby="ai-agent-ask" className="space-y-4 rounded-2xl border border-border bg-surface p-5">
           <h2 id="ai-agent-ask" className="text-xl font-semibold"><T>Once connected, just ask</T></h2>
-          <p className="text-sm text-muted"><T vars={{ app: app.id === "any_mcp" ? tr("your app") : app.name }}>{"Type requests like this in {app}. Your agent saves plans as drafts for you to review."}</T></p>
+          <p className="text-sm text-muted">{programs
+            ? <T vars={{ app: app.id === "any_mcp" ? tr("your app") : app.name }}>{"Type requests like this in {app}. Your agent saves programs as drafts for you to review."}</T>
+            : <T vars={{ app: app.id === "any_mcp" ? tr("your app") : app.name }}>{"Type requests like this in {app}. Your agent saves plans as drafts for you to review."}</T>}</p>
           <div className="space-y-3 rounded-xl bg-[#111] p-4 text-white">
             <p className="font-mono text-sm">{tr(prompt)}</p>
             <CopyButton value={tr(prompt)} />
           </div>
           <div className="flex flex-wrap gap-2">
-            {PROMPT_CHIPS.map((chip) => (
+            {chips.map((chip) => (
               <button
                 key={chip}
                 type="button"
@@ -175,8 +182,12 @@ export function ConnectPanel({ origin }: { origin: string }) {
           </div>
           <details>
             <summary className="cursor-pointer text-sm font-semibold"><T>Full starter prompt</T></summary>
-            <p className="mt-2 text-sm text-muted"><T>Paste this at the start of a chat. It walks your agent through building a plan the GYMX2 way.</T></p>
-            <div className="mt-3"><CopyBlock label={tr("Full starter prompt")} value={starterPrompt(origin)} /></div>
+            <p className="mt-2 text-sm text-muted">
+              {programs
+                ? <T>Paste this at the start of a chat. It walks your agent through turning a program into a GYMX2 draft.</T>
+                : <T>Paste this at the start of a chat. It walks your agent through building a plan the GYMX2 way.</T>}
+            </p>
+            <div className="mt-3"><CopyBlock label={tr("Full starter prompt")} value={programs ? programStarterPrompt(origin) : starterPrompt(origin)} /></div>
           </details>
           <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
             {AGENT_DOC_LINKS.map((link) => (

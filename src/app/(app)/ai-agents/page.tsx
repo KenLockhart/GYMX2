@@ -12,6 +12,7 @@ import {
   loadMyAiAgentMemberCounts,
   loadMyAiAgentStatus,
   loadMyAiDrafts,
+  loadMyAiProgramDrafts,
   siteOrigin,
 } from "@/lib/ai-agents-server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
@@ -24,12 +25,13 @@ export default async function AiAgentsPage() {
   const { profile } = await requireAuthenticatedAccount();
   if (profile.role !== "coach") notFound();
   const status = await loadMyAiAgentStatus();
-  // Hidden until the Nutritionist is approved; a pending application gets a short note.
-  if (!status || (!status.approved && status.state !== "pending_approval")) notFound();
+  // Coaches build programs. Nutritionists build meal plans once approved; a pending application gets a short note.
+  const coach = status?.coach === true;
+  if (!status || (!status.approved && !coach && status.state !== "pending_approval")) notFound();
   const tr = await getTr();
   const locale = await getLocale();
 
-  if (!status.approved) {
+  if (!status.approved && !coach) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
         <h1 className="text-4xl sm:text-5xl"><T>AI Agents</T></h1>
@@ -40,10 +42,12 @@ export default async function AiAgentsPage() {
     );
   }
 
-  const [connections, drafts, memberCounts] = await Promise.all([
+  const nutrition = status.approved;
+  const [connections, drafts, memberCounts, programDrafts] = await Promise.all([
     loadMyAiAgentConnections(),
-    loadMyAiDrafts(10),
-    loadMyAiAgentMemberCounts(),
+    nutrition ? loadMyAiDrafts(10) : Promise.resolve([]),
+    nutrition ? loadMyAiAgentMemberCounts() : Promise.resolve(null),
+    coach ? loadMyAiProgramDrafts(10) : Promise.resolve([]),
   ]);
   const ready = status.state === "ready";
   const origin = siteOrigin();
@@ -52,11 +56,18 @@ export default async function AiAgentsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-8">
       <header className="space-y-3">
-        <p className="text-xs font-bold uppercase tracking-widest text-accent">GYMX2 · <T>Nutrition</T></p>
+        <p className="text-xs font-bold uppercase tracking-widest text-accent">GYMX2 · {nutrition ? <T>Nutrition</T> : <T>Programs</T>}</p>
         <h1 className="text-4xl sm:text-5xl"><T>AI Agents</T></h1>
-        <p className="max-w-3xl text-muted">
-          <T>Build meal plans by chatting with Claude, ChatGPT or another AI assistant. They land in your Meal Plans as drafts, and nothing goes live until you publish it.</T>
-        </p>
+        {nutrition && (
+          <p className="max-w-3xl text-muted">
+            <T>Build meal plans by chatting with Claude, ChatGPT or another AI assistant. They land in your Meal Plans as drafts, and nothing goes live until you publish it.</T>
+          </p>
+        )}
+        {coach && (
+          <p className="max-w-3xl text-muted">
+            <T>Bring the programs you built with Claude, ChatGPT or another AI assistant into GYMX2. Your agent saves each one as a draft here; you set the price and who it&apos;s for, and nothing goes live until you publish it.</T>
+          </p>
+        )}
       </header>
 
       {!ready && (
@@ -67,8 +78,33 @@ export default async function AiAgentsPage() {
         </p>
       )}
 
-      {ready && <ConnectPanel origin={origin} />}
+      {ready && <ConnectPanel origin={origin} focus={nutrition ? "meal_plans" : "programs"} />}
 
+      {coach && (
+        <section aria-labelledby="ai-agent-program-can" className="grid gap-4 rounded-2xl border border-border bg-surface p-5 sm:grid-cols-2 sm:p-6">
+          <h2 id="ai-agent-program-can" className="text-2xl font-semibold sm:col-span-2"><T>What your agent can do with programs</T></h2>
+          <div>
+            <h3 className="font-semibold"><T>It can</T></h3>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
+              <li><T>Read your programs and program drafts</T></li>
+              <li><T>Check a program&apos;s days before saving it</T></li>
+              <li><T>Save a program as a private draft for you to review</T></li>
+              <li><T>Suggest who it&apos;s for and what it costs</T></li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-semibold"><T>It can&apos;t</T></h3>
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">
+              <li><T>Publish, price, assign, send or delete anything</T></li>
+              <li><T>Choose members: you pick them in GYMX2</T></li>
+              <li><T>Add payment links or take payments outside GYMX2</T></li>
+              <li><T>See other Coaches&apos; programs</T></li>
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {nutrition && (
       <section aria-labelledby="ai-agent-can" className="grid gap-4 rounded-2xl border border-border bg-surface p-5 sm:grid-cols-2 sm:p-6">
         <h2 id="ai-agent-can" className="text-2xl font-semibold sm:col-span-2"><T>What your agent can do</T></h2>
         <div>
@@ -96,6 +132,7 @@ export default async function AiAgentsPage() {
           </ul>
         </div>
       </section>
+      )}
 
       <ApiKeysPanel
         connections={connections}
@@ -104,6 +141,40 @@ export default async function AiAgentsPage() {
         revokeAction={revokeAiAgentApiKey}
       />
 
+      {coach && (
+        <section aria-labelledby="ai-agent-program-drafts" className="space-y-4 rounded-2xl border border-border bg-surface p-5 sm:p-6">
+          <h2 id="ai-agent-program-drafts" className="text-2xl font-semibold"><T>Program drafts from your agents</T></h2>
+          {programDrafts.length === 0 ? (
+            <p className="text-sm text-muted"><T>Programs your agents save will appear here.</T></p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {programDrafts.map((draft) => (
+                <li key={draft.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div>
+                    <p className="font-medium">{draft.title}</p>
+                    <p className="text-sm text-muted">
+                      {tr("{count} days", { count: draft.day_count })} · {date(draft.created_at)}
+                      {draft.version > 1 ? ` · ${tr("version {version}", { version: draft.version })}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${draft.status === "draft" ? "bg-success/15 text-success" : "bg-surface-muted"}`}>
+                      {draft.status === "draft" ? tr("Ready to review") : draft.status === "imported" ? tr("Added to Programs") : tr("Discarded")}
+                    </span>
+                    {draft.status === "imported" && draft.imported_program_id ? (
+                      <Link className="btn-secondary" href={`/programs/${draft.imported_program_id}`}><T>Open program</T></Link>
+                    ) : (
+                      <Link className="btn-secondary" href={`/ai-agents/program-drafts/${draft.id}`}><T>Review</T></Link>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {nutrition && (
       <section aria-labelledby="ai-agent-drafts" className="space-y-4 rounded-2xl border border-border bg-surface p-5 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 id="ai-agent-drafts" className="text-2xl font-semibold"><T>Recent AI drafts</T></h2>
@@ -139,6 +210,7 @@ export default async function AiAgentsPage() {
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 }

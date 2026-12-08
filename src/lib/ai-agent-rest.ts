@@ -19,8 +19,8 @@ import {
 
 // GYMX2 REST API v1: a thin layer over the same database functions as the MCP tools,
 // called with channel "rest". API keys only, JSON in and out, no CORS. No endpoint
-// publishes, prices, assigns, sends or deletes. Member endpoints wait on the Phase 4
-// privacy decision.
+// publishes, prices, assigns, sends or deletes. Program endpoints save drafts that the
+// Coach turns into a Program in GYMX2.
 
 export type RestDeps = {
   rpc: ConnectorRpc;
@@ -42,7 +42,12 @@ export type RestRoute =
   | "meal_plan"
   | "meal_plans_validate"
   | "members"
-  | "member_context";
+  | "member_context"
+  | "programs"
+  | "program"
+  | "program_drafts"
+  | "program_draft"
+  | "program_drafts_validate";
 
 const ROUTE_METHODS: Record<RestRoute, string[]> = {
   me: ["GET"],
@@ -56,6 +61,11 @@ const ROUTE_METHODS: Record<RestRoute, string[]> = {
   meal_plans_validate: ["POST"],
   members: ["GET"],
   member_context: ["GET"],
+  programs: ["GET"],
+  program: ["GET"],
+  program_drafts: ["POST"],
+  program_draft: ["GET", "PUT"],
+  program_drafts_validate: ["POST"],
 };
 
 const BASE_HEADERS = {
@@ -128,6 +138,8 @@ const plansQuery = z.object({
 });
 
 const mealPlanBody = toolInputSchemas.validate_meal_plan.plan;
+const programBody = toolInputSchemas.validate_program.program;
+const programsQuery = z.object({ limit: optionalInt(1, 25, 10) });
 const createRecipeBody = z.object(toolInputSchemas.create_recipe).strict();
 const requestFoodBody = z.object(toolInputSchemas.request_food).strict();
 
@@ -140,7 +152,7 @@ function queryObject(url: URL, keys: string[]) {
   return out;
 }
 
-const REVIEW_PATH = /^\/nutrition-meal-plans\/[0-9a-f-]{36}$/;
+const REVIEW_PATH = /^\/(nutrition-meal-plans|ai-agents\/program-drafts)\/[0-9a-f-]{36}$/;
 
 /** Calls one connector function on the REST channel and maps its envelope to HTTP. */
 async function callRest(
@@ -163,21 +175,22 @@ const savedSchema = z.looseObject({
   saved: z.boolean().optional(),
   plan_id: z.string().optional(),
   recipe_id: z.string().optional(),
+  draft_id: z.string().optional(),
   review_path: z.string().optional(),
 });
 
 /** A save the database refused for validation reasons is a 422 that keeps every problem. */
-function writeShape(deps: RestDeps, kind: "plan" | "recipe") {
+const NOT_SAVED = {
+  plan: { code: "invalid_plan", message: "The plan was not saved. Fix the errors in details and try again." },
+  recipe: { code: "invalid_recipe", message: "The recipe was not saved. Fix the errors in details and try again." },
+  program: { code: "invalid_program", message: "The program was not saved. Fix the errors in details and try again." },
+} as const;
+
+function writeShape(deps: RestDeps, kind: "plan" | "recipe" | "program") {
   return (data: unknown) => {
     const parsed = savedSchema.parse(data);
     if (parsed.saved === false) {
-      return errorResponse({
-        code: kind === "plan" ? "invalid_plan" : "invalid_recipe",
-        message: kind === "plan"
-          ? "The plan was not saved. Fix the errors in details and try again."
-          : "The recipe was not saved. Fix the errors in details and try again.",
-        details: data,
-      });
+      return errorResponse({ ...NOT_SAVED[kind], details: data });
     }
     const headers: Record<string, string> = {};
     let body: Record<string, unknown> = parsed;
@@ -189,6 +202,12 @@ function writeShape(deps: RestDeps, kind: "plan" | "recipe") {
     }
     if (kind === "recipe" && parsed.recipe_id && uuid.safeParse(parsed.recipe_id).success) {
       headers.Location = `/api/v1/recipes/${parsed.recipe_id}`;
+    }
+    if (kind === "program" && parsed.draft_id && uuid.safeParse(parsed.draft_id).success) {
+      headers.Location = `/api/v1/program-drafts/${parsed.draft_id}`;
+      if (deps.siteOrigin && parsed.review_path && REVIEW_PATH.test(parsed.review_path)) {
+        body = { ...parsed, review_url: `${deps.siteOrigin}${parsed.review_path}` };
+      }
     }
     return json(201, body, headers);
   };
@@ -331,6 +350,44 @@ export async function handleRestRequest(
 
     case "member_context":
       return callRest(deps, apiKey, "ai_agent_get_member_context", { p_member_id: params.id });
+
+    case "programs": {
+      const query = programsQuery.safeParse(queryObject(url, ["limit"]));
+      if (!query.success) return inputError("Use limit 1-25.", query.error.issues);
+      return callRest(deps, apiKey, "ai_agent_list_my_programs", { p_limit: query.data.limit });
+    }
+
+    case "program":
+      return callRest(deps, apiKey, "ai_agent_get_program", { p_program_id: params.id });
+
+    case "program_drafts": {
+      const body = await readJsonBody(request);
+      if (!body.ok) return body.response;
+      const parsed = programBody.safeParse(body.value);
+      if (!parsed.success) return inputError("Send a program as described in the OpenAPI file.", parsed.error.issues);
+      return callRest(deps, apiKey, "ai_agent_create_program_draft", { p_program: parsed.data },
+        writeShape(deps, "program"));
+    }
+
+    case "program_draft": {
+      if (request.method === "PUT") {
+        const body = await readJsonBody(request);
+        if (!body.ok) return body.response;
+        const parsed = programBody.safeParse(body.value);
+        if (!parsed.success) return inputError("Send a program as described in the OpenAPI file.", parsed.error.issues);
+        return callRest(deps, apiKey, "ai_agent_update_program_draft", { p_draft_id: params.id, p_program: parsed.data },
+          writeShape(deps, "program"));
+      }
+      return callRest(deps, apiKey, "ai_agent_get_program_draft", { p_draft_id: params.id });
+    }
+
+    case "program_drafts_validate": {
+      const body = await readJsonBody(request);
+      if (!body.ok) return body.response;
+      const parsed = programBody.safeParse(body.value);
+      if (!parsed.success) return inputError("Send a program as described in the OpenAPI file.", parsed.error.issues);
+      return callRest(deps, apiKey, "ai_agent_validate_program", { p_program: parsed.data });
+    }
 
     case "meal_plans_validate": {
       const body = await readJsonBody(request);

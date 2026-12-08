@@ -35,7 +35,7 @@ export default async function AdminAiAgentsPage({
         <p className="text-xs font-bold uppercase tracking-widest text-accent"><T>Admin Console</T></p>
         <h1 className="text-4xl"><T>AI agents</T></h1>
         <p className="max-w-3xl text-muted">
-          <T>Turn the AI agent connector on or off, choose which Nutritionists can use it, and read what agents did. Agents can only save private drafts.</T>
+          <T>Turn the AI agent connector on or off, choose which Coaches and Nutritionists can use it, and read what agents did. Agents can only save private drafts.</T>
         </p>
       </header>
 
@@ -45,7 +45,7 @@ export default async function AdminAiAgentsPage({
           <div>
             <p className="font-semibold"><T>AI agent connector</T></p>
             <p className="text-sm text-muted">
-              {settings.connector_enabled ? <T>On: approved, enabled Nutritionists can connect agents.</T> : <T>Off: every agent request is refused.</T>}
+              {settings.connector_enabled ? <T>On: enabled Coaches and approved, enabled Nutritionists can connect agents.</T> : <T>Off: every agent request is refused.</T>}
             </p>
           </div>
           <ActionForm
@@ -72,19 +72,20 @@ export default async function AdminAiAgentsPage({
       </section>
 
       <section aria-labelledby="ai-nutritionists" className="space-y-4 rounded-2xl border border-border bg-surface p-5 sm:p-6">
-        <h2 id="ai-nutritionists" className="text-2xl font-semibold"><T>Nutritionists</T></h2>
-        <p className="text-sm text-muted"><T>Each approved Nutritionist starts turned off. Turning one off refuses their agents on the next request.</T></p>
+        <h2 id="ai-nutritionists" className="text-2xl font-semibold"><T>Coaches and Nutritionists</T></h2>
+        <p className="text-sm text-muted"><T>Each Coach and approved Nutritionist starts turned off. Turning one off refuses their agents on the next request. Coaches build program drafts; approved Nutritionists build meal plan drafts.</T></p>
         {settings.nutritionists.length === 0 ? (
-          <p className="text-sm text-muted"><T>No approved Nutritionists yet.</T></p>
+          <p className="text-sm text-muted"><T>No Coaches or approved Nutritionists yet.</T></p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[44rem] text-left text-sm">
               <thead className="text-xs uppercase tracking-wider text-muted">
                 <tr>
-                  <th className="py-2 pr-3"><T>Nutritionist</T></th>
+                  <th className="py-2 pr-3"><T>Account</T></th>
                   <th className="py-2 pr-3"><T>AI agents</T></th>
                   <th className="py-2 pr-3"><T>Active keys</T></th>
                   <th className="py-2 pr-3"><T>Drafts</T></th>
+                  <th className="py-2 pr-3"><T>Program drafts</T></th>
                   <th className="py-2 pr-3"><T>Last used</T></th>
                   <th className="py-2"><span className="sr-only"><T>Actions</T></span></th>
                 </tr>
@@ -94,11 +95,15 @@ export default async function AdminAiAgentsPage({
                   <tr key={row.user_id} className="border-t border-border">
                     <td className="py-3 pr-3">
                       <Link className="font-medium text-link" href={auditHref({ user: row.user_id })}>{row.display_name}</Link>
-                      {!row.approved && <span className="ml-2 text-xs text-muted"><T>(not approved)</T></span>}
+                      <span className="ml-2 text-xs text-muted">
+                        {row.approved ? <T>Nutritionist</T> : row.coach ? <T>Coach</T> : <T>(not approved)</T>}
+                        {row.approved && row.coach ? <> · <T>Coach</T></> : null}
+                      </span>
                     </td>
                     <td className="py-3 pr-3">{row.ai_enabled ? <T>On</T> : <T>Off</T>}</td>
                     <td className="py-3 pr-3">{row.active_keys}</td>
                     <td className="py-3 pr-3">{row.drafts_created}</td>
+                    <td className="py-3 pr-3">{row.program_drafts_created ?? 0}</td>
                     <td className="py-3 pr-3">{when(row.last_used_at)}</td>
                     <td className="py-3 text-right">
                       <ActionForm action={setAiAgentNutritionistAccess} className="inline-flex flex-col items-end gap-1">
@@ -123,7 +128,7 @@ export default async function AdminAiAgentsPage({
         <p className="text-sm text-muted"><T>Every agent call: who, which tool, the channel and the result. Times are UTC. Arguments aren&apos;t shown.</T></p>
         <form method="get" action="/admin/ai-agents#audit" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <label className="block space-y-1.5">
-            <span className="text-sm font-medium"><T>Nutritionist</T></span>
+            <span className="text-sm font-medium"><T>Account</T></span>
             <select className="field-input" name="user" defaultValue={filters.user}>
               <option value=""><T>Everyone</T></option>
               {settings.nutritionists.map((row) => (
@@ -164,7 +169,7 @@ export default async function AdminAiAgentsPage({
               <thead className="text-xs uppercase tracking-wider text-muted">
                 <tr>
                   <th className="py-2 pr-3"><T>Time</T></th>
-                  <th className="py-2 pr-3"><T>Nutritionist</T></th>
+                  <th className="py-2 pr-3"><T>Account</T></th>
                   <th className="py-2 pr-3"><T>Tool</T></th>
                   <th className="py-2 pr-3"><T>Channel</T></th>
                   <th className="py-2 pr-3"><T>Result</T></th>

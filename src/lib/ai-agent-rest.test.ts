@@ -38,7 +38,16 @@ function req(path: string, init: RequestInit & { key?: string | null } = {}) {
   return new Request(`${BASE}${path}`, { ...rest, headers });
 }
 
-const ID_ROUTES: RestRoute[] = ["food", "recipe", "meal_plan"];
+const PROGRAM_ID = "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const program = {
+  title: "Four-week strength",
+  suggested_audience: "my_members",
+  suggested_pricing_mode: "monthly",
+  suggested_price_usd: 29,
+  days: [{ day: 1, title: "Start", instructions: "Three rounds of squats.", pillar: "body" }],
+};
+
+const ID_ROUTES: RestRoute[] = ["food", "recipe", "meal_plan", "program", "program_draft"];
 const idFor = (route: RestRoute, path: string) => (ID_ROUTES.includes(route) ? { id: path.split("/")[2] } : {});
 
 const ok = (data: unknown) => ({ ok: true, data });
@@ -275,6 +284,42 @@ describe("REST writes", () => {
     expect(calls[0].args).toEqual({ p_api_key: KEY, p_channel: "rest", p_plan_id: PLAN_ID, p_plan: plan });
   });
 
+  it("saves a program draft with 201, a Location header and a review link, and 422 when it can't", async () => {
+    const { deps, calls } = fakeDeps({
+      ai_agent_create_program_draft: (args: Record<string, unknown>) =>
+        (args.p_program as { title: string }).title === program.title
+          ? ok({ saved: true, draft_id: PROGRAM_ID, version: 1, review_path: `/ai-agents/program-drafts/${PROGRAM_ID}`, warnings: [] })
+          : ok({ saved: false, errors: [{ path: "days[0].pillar", code: "invalid_pillar", message: "x" }] }),
+    }, { siteOrigin: "https://gymx2.test" });
+    const saved = await handleRestRequest(req("/program-drafts", { method: "POST", body: JSON.stringify(program) }), "program_drafts", {}, deps);
+    expect(saved.status).toBe(201);
+    expect(saved.headers.get("location")).toBe(`/api/v1/program-drafts/${PROGRAM_ID}`);
+    expect((await saved.json()).review_url).toBe(`https://gymx2.test/ai-agents/program-drafts/${PROGRAM_ID}`);
+    expect(calls[0]).toEqual({ fn: "ai_agent_create_program_draft", args: { p_api_key: KEY, p_channel: "rest", p_program: program } });
+
+    const rejected = await handleRestRequest(
+      req("/program-drafts", { method: "POST", body: JSON.stringify({ ...program, title: "Other" }) }), "program_drafts", {}, deps);
+    expect(rejected.status).toBe(422);
+    expect((await rejected.json()).error.code).toBe("invalid_program");
+    expect(rejected.headers.get("location")).toBeNull();
+  });
+
+  it("saves a new program draft version on PUT and refuses a program with no days before calling the database", async () => {
+    const { deps, calls } = fakeDeps({
+      ai_agent_update_program_draft: ok({ saved: true, draft_id: OTHER_PLAN_ID, version: 2, warnings: [] }),
+    });
+    const response = await handleRestRequest(
+      req(`/program-drafts/${PROGRAM_ID}`, { method: "PUT", body: JSON.stringify(program) }), "program_draft", { id: PROGRAM_ID }, deps);
+    expect(response.status).toBe(201);
+    expect(response.headers.get("location")).toBe(`/api/v1/program-drafts/${OTHER_PLAN_ID}`);
+    expect(calls[0].args).toEqual({ p_api_key: KEY, p_channel: "rest", p_draft_id: PROGRAM_ID, p_program: program });
+
+    const noDays = await handleRestRequest(
+      req("/program-drafts", { method: "POST", body: JSON.stringify({ title: "x" }) }), "program_drafts", {}, deps);
+    expect(noDays.status).toBe(400);
+    expect(calls).toHaveLength(1);
+  });
+
   it("saves a private recipe and returns 422 with every problem when it can't", async () => {
     const recipeBody = { name: "Oat bowl", servings: 2, ingredients: [{ food_id: FOOD_ID, grams: 80 }] };
     const { deps, calls } = fakeDeps({
@@ -346,6 +391,11 @@ describe("Nothing publishes, prices, sends or deletes", () => {
     ["meal_plans", "/meal-plans", ["GET", "POST"]],
     ["meal_plan", `/meal-plans/${PLAN_ID}`, ["GET", "PUT"]],
     ["meal_plans_validate", "/meal-plans/validate", ["POST"]],
+    ["programs", "/programs", ["GET"]],
+    ["program", `/programs/${PROGRAM_ID}`, ["GET"]],
+    ["program_drafts", "/program-drafts", ["POST"]],
+    ["program_draft", `/program-drafts/${PROGRAM_ID}`, ["GET", "PUT"]],
+    ["program_drafts_validate", "/program-drafts/validate", ["POST"]],
   ];
 
   it("answers DELETE, PATCH, OPTIONS and other unsupported methods with 405 and no database call", async () => {
@@ -366,6 +416,8 @@ describe("Nothing publishes, prices, sends or deletes", () => {
       "ai_agent_whoami", "ai_agent_search_foods", "ai_agent_get_food", "ai_agent_search_recipes", "ai_agent_get_recipe",
       "ai_agent_validate_meal_plan", "ai_agent_create_meal_plan_draft", "ai_agent_update_meal_plan_draft",
       "ai_agent_list_my_meal_plans", "ai_agent_get_meal_plan", "ai_agent_create_recipe", "ai_agent_request_food",
+      "ai_agent_validate_program", "ai_agent_create_program_draft", "ai_agent_update_program_draft",
+      "ai_agent_list_my_programs", "ai_agent_get_program", "ai_agent_get_program_draft",
     ]);
     const seen = new Set<string>();
     const rpc: ConnectorRpc = vi.fn(async (fn) => {
@@ -378,6 +430,7 @@ describe("Nothing publishes, prices, sends or deletes", () => {
         const body = method === "GET" ? undefined
           : route === "recipes" ? JSON.stringify({ name: "x", servings: 1, ingredients: [{ food_id: FOOD_ID, grams: 1 }] })
           : route === "food_requests" ? JSON.stringify({ name: "Teff" })
+          : route.startsWith("program") ? JSON.stringify(program)
           : JSON.stringify(plan);
         await handleRestRequest(req(path, { method, body }), route, idFor(route, path), deps);
       }
@@ -396,8 +449,11 @@ describe("OpenAPI document", () => {
     expect(doc.components.securitySchemes.apiKey).toMatchObject({ type: "http", scheme: "bearer" });
     expect(Object.keys(doc.paths).sort()).toEqual([
       "/food-requests", "/foods", "/foods/{id}", "/me", "/meal-plans", "/meal-plans/validate", "/meal-plans/{id}",
-      "/members", "/members/{id}/context", "/recipes", "/recipes/{id}",
+      "/members", "/members/{id}/context", "/program-drafts", "/program-drafts/validate", "/program-drafts/{id}",
+      "/programs", "/programs/{id}", "/recipes", "/recipes/{id}",
     ]);
+    expect(doc.paths["/program-drafts"].post.operationId).toBe("create_program_draft");
+    expect(doc.paths["/programs"].get.operationId).toBe("list_my_programs");
     expect(doc.paths["/members"].get.operationId).toBe("list_my_members");
     expect(doc.paths["/members/{id}/context"].get.operationId).toBe("get_member_context");
   });

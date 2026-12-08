@@ -146,9 +146,10 @@ select throws_ok($$select public.create_my_ai_agent_api_key('Claude')$$, '42501'
   'Your Nutritionist profile is pending approval. AI agents can connect once GYMX2 approves it.',
   'a pending Nutritionist sees the pending-approval message');
 set local request.jwt.claims = '{"sub":"a6200000-0000-4000-8000-000000000005","role":"authenticated"}';
-select throws_ok($$select public.create_my_ai_agent_api_key('Claude')$$, '42501',
-  'Only approved GYMX2 Nutritionists can use the AI agent connector.',
-  'a trainer-only coach cannot create keys');
+-- Coach programs: a trainer-only Coach the admin enabled may now create a key; the
+-- Nutritionist-only tools still refuse them (ai_agent_coach_programs_test.sql).
+select ok((public.create_my_ai_agent_api_key('Claude')::jsonb ->> 'api_key') like 'gx2_live_%',
+  'a trainer-only coach the admin enabled can create keys');
 
 set local request.jwt.claims = '{"sub":"a6200000-0000-4000-8000-000000000002","role":"authenticated"}';
 select throws_ok($$select public.create_my_ai_agent_api_key('   ')$$, '22023',
