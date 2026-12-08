@@ -145,4 +145,20 @@ describe("ProgramStudioForm", () => {
     expect(emptyRoster).toContain("Find your members from your coach dashboard");
     expect(emptyRoster).not.toContain('name="member_id"');
   });
+
+  it("labels the preview of a published program as published, not as a draft", () => {
+    const initial = {
+      id: "program-live",
+      title: "Live program",
+      description: "",
+      introVideoId: null,
+      pricingMode: "one_time" as const,
+      priceCents: 1500,
+      audience: "everyone" as const,
+      selectedMemberIds: [],
+    };
+    expect(renderForm({ initial: { ...initial, published: true } })).toMatch(/>Published<\/span>/);
+    expect(renderForm({ initial: { ...initial, published: true } })).not.toMatch(/>Draft<\/span>/);
+    expect(renderForm({ initial })).toMatch(/>Draft<\/span>/);
+  });
 });

@@ -431,6 +431,7 @@ export default async function ProgramPage({
                 priceCents: program.price_cents as number,
                 audience: paidAudience,
                 selectedMemberIds,
+                published: program.published,
               }}
             />
             <div className="flex flex-wrap items-center gap-3">

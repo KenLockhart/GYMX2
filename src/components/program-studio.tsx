@@ -37,6 +37,8 @@ export type ProgramStudioFormProps = {
     priceCents: number;
     audience: ProgramStudioAudience;
     selectedMemberIds: string[];
+    /** A saved program that members can already see; the preview badge says so. */
+    published?: boolean;
   };
   locked?: boolean;
 };
@@ -558,7 +560,7 @@ export function ProgramStudioForm({
             </h2>
           </div>
           <span className="rounded-full border border-border px-2.5 py-1 text-[0.65rem] font-semibold uppercase tracking-wide text-muted">
-            Draft
+            {initial?.published ? "Published" : "Draft"}
           </span>
         </div>
 
