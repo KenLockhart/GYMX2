@@ -88,6 +88,24 @@ describe("NutritionMealPlanEditor template permission separation", () => {
     }]);
 
     expect(html).toContain("<strong>waiting for Admin review</strong>");
+    // Sent for review before authors could publish alone: the author can still publish it.
+    expect(html).toContain("instead of waiting for an Admin");
+    expect(html).toContain("Publish current revision");
+    expect(html).toMatch(/<input[^>]*required=""[^>]*name="general_education_confirmed"/);
+  });
+
+  it("keeps a test-lane version waiting for Admin review", () => {
+    const waiting = {
+      version_id: "ba000000-0000-4000-8000-000000000003",
+      source_revision: 1,
+      review_status: "submitted" as const,
+      assignment_stopped: false,
+      recalled: false,
+      is_test_resource: true,
+    };
+    expect(render("test_only", [waiting])).not.toContain("Publish current revision");
+    expect(render("test_only", [waiting])).not.toContain("Submit current revision for review");
+    expect(render("approved", [{ ...waiting, review_status: "approved" }])).not.toContain("Publish current revision");
   });
 
   it("keeps test submission history visible without submit controls after access is lost", () => {
