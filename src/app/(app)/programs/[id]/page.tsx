@@ -13,7 +13,8 @@ import { ProgramStudioForm } from "@/components/program-studio";
 import { PILLARS } from "@/lib/achievements";
 import { LOCALE_TAG, type Locale } from "@/i18n/config";
 import type { Messages } from "@/i18n/messages";
-import { getLocale, getT } from "@/i18n/server";
+import { getLocale, getT, getTr } from "@/i18n/server";
+import { T } from "@/i18n/t";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import {
   canPreviewProgramIntro,
@@ -351,12 +352,13 @@ export default async function ProgramPage({
       program.platform_owned ? Promise.resolve(null) : loadPayoutStatus(profile.id),
     ]);
     const payoutsMissing = isPaidOffer && !program.platform_owned && payoutStatus?.charges_enabled !== true;
+    const tr = await getTr();
     const audienceNote = paidAudience === "everyone"
-      ? "Every GYMX2 member can see and buy this program."
+      ? tr("Every GYMX2 member can see and buy this program.")
       : paidAudience === "coach_members"
-        ? "Your linked members can see and buy this program."
+        ? tr("Your linked members can see and buy this program.")
         : paidAudience === "selected_members"
-          ? "The members you chose can see and buy this program while they stay linked to you."
+          ? tr("The members you chose can see and buy this program while they stay linked to you.")
           : null;
     const allVideos = (videoData ?? []) as ProgramIntroCandidate[];
     const candidateThumbnailRevisions = await getActiveLibraryThumbnailRevisions(
@@ -432,35 +434,35 @@ export default async function ProgramPage({
               }}
             />
             <div className="flex flex-wrap items-center gap-3">
-              <Link href={`/library/upload?programId=${program.id}`} className="btn-secondary">Upload private lesson video</Link>
+              <Link href={`/library/upload?programId=${program.id}`} className="btn-secondary"><T>Upload private lesson video</T></Link>
               <ActionForm action={setProgramPublished}>
                 <input type="hidden" name="program_id" value={program.id} />
                 <input type="hidden" name="published" value={program.published ? "false" : "true"} />
-                <SubmitButton pendingText="Saving…" className="btn-primary">
-                  {program.published ? "Unpublish program" : "Publish paid program"}
+                <SubmitButton pendingText={t.saving} className="btn-primary">
+                  {program.published ? <T>Unpublish program</T> : <T>Publish paid program</T>}
                 </SubmitButton>
                 <FormStatus />
               </ActionForm>
-              <span className="text-sm text-muted">{program.published ? "Published" : "Draft"}</span>
+              <span className="text-sm text-muted">{program.published ? t.published : t.draft}</span>
             </div>
             {!program.published ? (
               <p role="status" className="max-w-2xl rounded-lg border border-accent bg-surface p-4 text-sm">
-                This program is a draft. Members can&apos;t see or buy it until you publish it.
+                <T>This program is a draft. Members can&apos;t see or buy it until you publish it.</T>
               </p>
             ) : audienceNote && (
               <p className="max-w-2xl text-sm text-muted">{audienceNote}</p>
             )}
             {payoutsMissing && (
               <p role="status" className="max-w-2xl rounded-lg border border-accent bg-surface p-4 text-sm">
-                Members can&apos;t pay for this program until you connect Stripe to get paid.{" "}
-                <Link href="/profile/coach?tab=payouts" className="text-link">Set up payouts</Link>
+                <T>Members can&apos;t pay for this program until you connect Stripe to get paid.</T>{" "}
+                <Link href="/profile/coach?tab=payouts" className="text-link"><T>Set up payouts</T></Link>
               </p>
             )}
           </div>
         ) : (
           <div className="space-y-4">
             <p className="max-w-2xl rounded-lg border border-border bg-surface p-4 text-sm text-muted">
-              This is a grandfathered program. Existing members keep their progress; new starts are closed. Create a paid successor from the Programs page.
+              <T>This is a grandfathered program. Existing members keep their progress; new starts are closed. Create a paid successor from the Programs page.</T>
             </p>
             <ActionForm action={updateProgram} className="max-w-2xl space-y-3">
               <input type="hidden" name="program_id" value={program.id} />

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ProgramArtwork } from "@/components/program-artwork";
-import { getT } from "@/i18n/server";
+import { getT, getTr } from "@/i18n/server";
+import type { Tr } from "@/i18n/phrases";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { progressPercent, unlockedThrough } from "@/lib/programs";
 import { todayKey } from "@/lib/reminders";
@@ -28,12 +29,18 @@ type Program = {
   coach: { display_name: string } | null;
 };
 
-function priceLabel(program: Pick<Program, "price_cents" | "pricing_mode">) {
-  if (program.price_cents == null || !program.pricing_mode) return "Legacy program";
+// English unless a translator is passed (the creator list passes one).
+const english: Tr = (text, vars) =>
+  Object.entries(vars ?? {}).reduce((out, [key, value]) => out.replaceAll(`{${key}}`, String(value)), text);
+
+function priceLabel(program: Pick<Program, "price_cents" | "pricing_mode">, tr: Tr = english) {
+  if (program.price_cents == null || !program.pricing_mode) return tr("Legacy program");
   const amount = new Intl.NumberFormat("en-US", {
     style: "currency", currency: "USD", minimumFractionDigits: 2,
   }).format(program.price_cents / 100);
-  return program.pricing_mode === "monthly" ? `${amount} / month` : `${amount} one-time`;
+  return program.pricing_mode === "monthly"
+    ? tr("{amount} / month", { amount })
+    : tr("{amount} one-time", { amount });
 }
 
 export default async function ProgramsPage() {
@@ -43,6 +50,7 @@ export default async function ProgramsPage() {
   const isCreator = profile.role === "coach" || profile.role === "admin";
 
   if (isCreator) {
+    const tr = await getTr();
     let query = supabase
       .from("programs")
       .select("id, coach_id, title, description, published, platform_owned, pricing_mode, price_cents, intro_video_id, coach:profiles!coach_id(display_name), program_days(count), program_enrollments(count)")
@@ -95,13 +103,13 @@ export default async function ProgramsPage() {
             <p className="mt-2 max-w-2xl text-muted">{profile.role === "coach" ? t.introCoach : t.introAdmin}</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Link href="/programs/purchases" className="text-link">Your purchases and billing</Link>
-            <Link href="/programs/new" className="btn-primary">Create paid program</Link>
+            <Link href="/programs/purchases" className="text-link">{tr("Your purchases and billing")}</Link>
+            <Link href="/programs/new" className="btn-primary">{tr("Create paid program")}</Link>
           </div>
         </header>
         {accessibleMine.length > 0 && (
           <section className="space-y-3">
-            <h2 className="text-2xl">Your programs</h2>
+            <h2 className="text-2xl">{tr("Programs you joined")}</h2>
             <ul className="grid gap-3 md:grid-cols-2">
               {accessibleMine.map((row) => {
                 const program = row.program!;
@@ -129,7 +137,7 @@ export default async function ProgramsPage() {
           </section>
         )}
         <section className="space-y-3">
-          <h2 className="text-2xl">Your created programs</h2>
+          <h2 className="text-2xl">{tr("Your created programs")}</h2>
         {programs.length === 0 ? (
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.none}</p>
         ) : (
@@ -149,15 +157,15 @@ export default async function ProgramsPage() {
                 <div>
                   <Link href={`/programs/${program.id}`} className="text-link font-semibold">{program.title}</Link>
                   <p className="text-sm text-muted">
-                    {priceLabel(program)} · {program.program_days[0]?.count ?? 0} lessons · {program.program_enrollments[0]?.count ?? 0} enrolled · {program.published ? t.published : t.draft}
+                    {priceLabel(program, tr)} · {tr("{count} lessons", { count: program.program_days[0]?.count ?? 0 })} · {tr("{count} enrolled", { count: program.program_enrollments[0]?.count ?? 0 })} · {program.published ? t.published : t.draft}
                   </p>
                 </div>
                 <span className="text-xs text-muted">
                   {program.platform_owned
-                    ? "GYMX2"
+                    ? t.platform
                     : program.coach_id === profile.id
-                      ? "Your program"
-                      : `Coach: ${program.coach?.display_name ?? "unknown"}`}
+                      ? tr("Your program")
+                      : tr("Coach: {name}", { name: program.coach?.display_name ?? tr("unknown") })}
                 </span>
               </li>
               );

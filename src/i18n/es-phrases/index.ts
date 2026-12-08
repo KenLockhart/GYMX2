@@ -1,4 +1,5 @@
 import { aiAgents } from "./ai-agents";
+import { coachPortal } from "./coach-portal";
 import { coachTools } from "./coach-tools";
 import { coachToolsB } from "./coach-tools-b";
 import { emails } from "./emails";
@@ -13,6 +14,7 @@ import { sharedC } from "./shared-c";
 // AI agents comes first so the older, shared files keep their wording for common words.
 const parts: Record<string, string>[] = [
   aiAgents,
+  coachPortal,
   coachTools,
   coachToolsB,
   emails,
