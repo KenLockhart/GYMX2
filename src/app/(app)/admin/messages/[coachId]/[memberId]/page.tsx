@@ -22,6 +22,9 @@ function formatUtc(iso: string) {
   })} UTC`;
 }
 
+// The API returns at most 1,000 rows, so the newest messages are read first and shown in order.
+const MESSAGE_LIMIT = 1000;
+
 export default async function ReviewConversationPage({
   params,
   searchParams,
@@ -43,11 +46,14 @@ export default async function ReviewConversationPage({
   const [messageResult, peopleResult, connectionResult] = await Promise.all([
     supabase
       .from("messages")
-      .select("id, coach_id, member_id, sender_id, body, read_at, created_at")
+      .select("id, coach_id, member_id, sender_id, body, read_at, created_at", {
+        count: "exact",
+      })
       .eq("coach_id", coachId)
       .eq("member_id", memberId)
-      .order("created_at")
-      .limit(2000),
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(MESSAGE_LIMIT),
     supabase
       .from("profiles")
       .select("id, display_name")
@@ -60,7 +66,8 @@ export default async function ReviewConversationPage({
       .maybeSingle(),
   ]);
 
-  const messages = (messageResult.data ?? []) as Message[];
+  const messages = ((messageResult.data ?? []) as Message[]).toReversed();
+  const total = Math.max(messageResult.count ?? 0, messages.length);
   if (!messageResult.error && messages.length === 0) notFound();
   const photos = await loadMessagePhotos(messages.map((m) => m.id));
   const names = new Map(
@@ -90,7 +97,7 @@ export default async function ReviewConversationPage({
         <p className="mt-2 text-sm text-muted">
           Coach: {coachName} · Member: {memberName} ·{" "}
           {connectionResult.data ? "Still connected" : "No longer connected"} ·{" "}
-          {messages.length} messages ·{" "}
+          {total} messages ·{" "}
           {flaggedCount > 0 && (
             <span className="font-semibold text-danger">
               {flaggedCount} flagged ·{" "}
@@ -99,6 +106,13 @@ export default async function ReviewConversationPage({
           Read-only
         </p>
       </div>
+
+      {!messageResult.error && total > messages.length && (
+        <p role="status" className="text-sm text-muted">
+          Showing the newest {messages.length} of {total} messages. Search from
+          the conversations list to find older ones.
+        </p>
+      )}
 
       {messageResult.error ? (
         <p role="alert" className="text-danger">
