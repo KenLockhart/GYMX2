@@ -1,6 +1,6 @@
 -- Coach self-registration, activation and per-credential review (spec section 11).
 begin;
-select plan(91);
+select plan(93);
 
 -- Test helper (rolled back with the test): a credential id by its unique title.
 create function public._t_cred(target_title text) returns uuid
@@ -348,6 +348,15 @@ select is(private.registration_plan('c0ac0000-0000-4000-8000-0000000000e2'), 'co
   'a Coach + Nutritionist applicant needs one combined plan');
 select is(private.registration_plan('c0ac0000-0000-4000-8000-0000000000b1'), null,
   'a Member has no professional plan');
+update public.profiles set coach_requested = true, requested_professional_classification = 'fitness_trainer'
+where id = 'c0ac0000-0000-4000-8000-0000000000b1';
+select is(private.registration_plan('c0ac0000-0000-4000-8000-0000000000b1'), 'coach',
+  'a Member who asks to coach from their profile pays the Coach plan');
+update public.profiles set requested_professional_classification = 'nutritionist', requested_professional_region = 'NY'
+where id = 'c0ac0000-0000-4000-8000-0000000000b1';
+select is(private.registration_plan('c0ac0000-0000-4000-8000-0000000000b1'), null,
+  'a nutrition request without an application stays on the reviewed path');
+update public.profiles set coach_requested = false, requested_professional_classification = 'fitness_trainer', requested_professional_region = null where id = 'c0ac0000-0000-4000-8000-0000000000b1';
 insert into public.platform_test_entitlements (member_id, tier, grant_reason, granted_by)
 values ('c0ac0000-0000-4000-8000-0000000000e1', 'coach', 'QA wrong plan', 'c0ac0000-0000-4000-8000-0000000000a1');
 select ok(not private.coach_membership_paid('c0ac0000-0000-4000-8000-0000000000e1'),

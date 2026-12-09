@@ -319,7 +319,9 @@ on public.coach_activations for select to authenticated
 using (coach_id = (select auth.uid()) or (select private.is_admin()));
 
 -- The professional plan an account pays for: the registered plan, or for an applicant the plan
--- implied by the disciplines requested at signup (both = combined). Null for everyone else.
+-- implied by the disciplines requested at signup or in a nutrition application (both = combined).
+-- A Member who asked to coach from their profile has no such row: their fitness_trainer request
+-- means the Coach plan. Null for everyone else.
 create function private.registration_plan(target_user_id uuid)
 returns text
 language sql
@@ -335,13 +337,15 @@ as $$
           then 'coach_nutritionist'
         when bool_or(c.capability = 'nutrition_education') then 'nutritionist'
         when bool_or(c.capability = 'fitness_training') then 'coach'
+        when p.requested_professional_classification = 'fitness_trainer' then 'coach'
       end
-      from public.coach_professional_capabilities c
-      join public.profiles p on p.id = c.coach_id
-      where c.coach_id = target_user_id
+      from public.profiles p
+      left join public.coach_professional_capabilities c
+        on c.coach_id = p.id and c.source in ('signup', 'nutrition_application')
+      where p.id = target_user_id
         and p.role::text = 'member'
         and p.coach_requested
-        and c.source in ('signup', 'nutrition_application')
+      group by p.requested_professional_classification
     )
   );
 $$;
