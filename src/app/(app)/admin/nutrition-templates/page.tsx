@@ -30,7 +30,7 @@ export default async function AdminNutritionTemplatesPage({
   const items = await loadAdminNutritionPlanReviews(status);
 
   return (
-    <main className="mx-auto max-w-6xl space-y-7">
+    <div className="mx-auto max-w-6xl space-y-7">
       <header className="space-y-3">
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Admin review only</p>
         <h1 className="text-4xl sm:text-5xl">Nutrition template review</h1>
@@ -62,6 +62,6 @@ export default async function AdminNutritionTemplatesPage({
           ))}
         </ul>
       )}
-    </main>
+    </div>
   );
 }

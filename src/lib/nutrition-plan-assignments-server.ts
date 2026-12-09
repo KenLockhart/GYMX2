@@ -259,7 +259,8 @@ export async function loadAdminNutritionPlanReviewDetail(
   const snapshot = parseNutritionPlanTemplateSnapshot(row.snapshot);
   if (!snapshot) throwUnavailable("Nutrition template review snapshot");
   const { total_count: _total, ...detail } = item;
-  return { ...detail, snapshot };
+  // Older databases don't return the flag; those versions read as Admin-reviewed, as before.
+  return { ...detail, snapshot, published_by_author: row.published_by_author === true };
 }
 
 export async function loadMyAssignedNutritionPlans(): Promise<NutritionAssignedPlanSummary[]> {

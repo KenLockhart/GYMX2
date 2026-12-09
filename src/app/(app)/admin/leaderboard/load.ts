@@ -209,37 +209,32 @@ export async function loadSalesSince(since: string) {
 // Ratings for the average, coach photos for avatars, and item photos for the best sellers.
 export async function loadLeaderboardExtras(itemIds: string[]) {
   const db = createAdminClient();
-  const [{ data: ratings }, { data: profiles }, { data: items }] =
-    await Promise.all([
-      db
-        .from("coach_reviews")
-        .select("rating")
-        .eq("hidden", false)
-        .limit(10000),
-      db
-        .from("coach_profiles_public")
-        .select("coach_id, photo_path")
-        .not("photo_path", "is", null),
-      itemIds.length
-        ? db
-            .from("armory_items")
-            .select("id, image_path, kind")
-            .in("id", itemIds)
-        : Promise.resolve({
-            data: [] as {
-              id: string;
-              image_path: string | null;
-              kind: string;
-            }[],
-          }),
-    ]);
+  // Every visible rating, read in pages: one request stops at 1,000 rows.
+  const [ratings, { data: profiles }, { data: items }] = await Promise.all([
+    readAll<{ rating: number }>(() =>
+      db.from("coach_reviews").select("rating").eq("hidden", false).order("id"),
+    ),
+    db
+      .from("coach_profiles_public")
+      .select("coach_id, photo_path")
+      .not("photo_path", "is", null),
+    itemIds.length
+      ? db.from("armory_items").select("id, image_path, kind").in("id", itemIds)
+      : Promise.resolve({
+          data: [] as {
+            id: string;
+            image_path: string | null;
+            kind: string;
+          }[],
+        }),
+  ]);
   const paths = (profiles ?? []).map((p) => p.photo_path as string);
   const { data: signed } = paths.length
     ? await db.storage.from(PHOTO_BUCKET).createSignedUrls(paths, 60 * 60)
     : { data: [] };
   const byPath = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
   return {
-    ratings: (ratings ?? []).map((r) => r.rating as number),
+    ratings: ratings.map((r) => r.rating),
     coachPhotos: new Map(
       (profiles ?? []).flatMap((p) => {
         const url = byPath.get(p.photo_path as string);
