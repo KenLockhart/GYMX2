@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { isCoachApplicant } from "@/lib/coach-registration";
+import { applicantPlan, type ProfessionalPlan } from "@/lib/coach-registration";
 import {
   COACH_REGISTRATION_COOKIE,
   coachRegistrationSecret,
@@ -14,9 +14,9 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // The signed-out applicant this browser registered, if the claim is valid and the account is still
-// a Coach applicant whose email is not verified yet. Anything else returns null.
+// a professional applicant whose email is not verified yet. Anything else returns null.
 export async function readCoachRegistrationApplicant(): Promise<
-  { id: string; email: string } | null
+  { id: string; email: string; plan: ProfessionalPlan } | null
 > {
   const store = await cookies();
   const claim = verifyCoachRegistrationToken(
@@ -25,28 +25,30 @@ export async function readCoachRegistrationApplicant(): Promise<
   );
   if (!claim) return null;
   const db = createAdminClient();
-  const [{ data: profile, error: profileError }, { data: user, error: userError }] =
-    await Promise.all([
-      db
-        .from("profiles")
-        .select("role, coach_requested, requested_professional_classification")
-        .eq("id", claim.userId)
-        .maybeSingle(),
-      db.auth.admin.getUserById(claim.userId),
-    ]);
-  if (profileError || userError || !profile || !user?.user?.email) return null;
-  if (!isCoachApplicant(profile)) return null;
+  const [
+    { data: profile, error: profileError },
+    { data: user, error: userError },
+    { data: capabilities, error: capabilityError },
+  ] = await Promise.all([
+    db
+      .from("profiles")
+      .select("role, coach_requested, requested_professional_classification")
+      .eq("id", claim.userId)
+      .maybeSingle(),
+    db.auth.admin.getUserById(claim.userId),
+    db.from("coach_professional_capabilities").select("capability, source").eq("coach_id", claim.userId),
+  ]);
+  if (profileError || userError || capabilityError || !profile || !user?.user?.email) return null;
+  const plan = applicantPlan(profile, capabilities ?? []);
+  if (!plan) return null;
   // Once verified, the applicant signs in like everyone else.
   if (user.user.email_confirmed_at) return null;
-  return { id: claim.userId, email: user.user.email };
+  return { id: claim.userId, email: user.user.email, plan };
 }
 
 // Payment status always comes from the database rows the Stripe webhook/server sync writes (or an
 // Admin test grant), never from the URL.
-export async function coachMembershipStatus(
-  accountId: string,
-  plan: ProfessionalPlatformTier = "coach",
-) {
+export async function coachMembershipStatus(accountId: string, plan: ProfessionalPlatformTier) {
   const [entitlement, billing] = await Promise.all([
     getPlatformEntitlement(accountId),
     getPlatformBillingState(accountId),

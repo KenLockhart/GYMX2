@@ -1,4 +1,4 @@
-// Spanish for Coach registration (/join), Coach onboarding and activation, the Coach
+// Spanish for professional registration (/join), onboarding and activation, the professional
 // membership notices and the credential review statuses.
 export const coachRegistration: Record<string, string> = {
   "Your profile is hidden from members until your Coach membership is paid.":
@@ -70,4 +70,73 @@ export const coachRegistration: Record<string, string> = {
   "Not submitted": "No enviada",
   "Additional information required": "Se necesita más información",
   "Revoked": "Revocada",
+  // Professional registration: Nutritionist and Coach + Nutritionist plans.
+  "Professional registration":
+    "Registro profesional",
+  "{plan} registration":
+    "Registro de {plan}",
+  "Your {plan} membership":
+    "Tu membresía de {plan}",
+  "Your {plan} membership needs payment":
+    "Tu membresía de {plan} necesita un pago",
+  "Set up your professional profile":
+    "Configura tu perfil profesional",
+  "Nutritionist":
+    "Nutricionista",
+  "Coach + Nutritionist":
+    "Coach + Nutricionista",
+  "Your membership is paid. Enter the code we emailed you, or use the link in that email. You'll go straight into onboarding.":
+    "Tu membresía está pagada. Escribe el código que te enviamos por correo o usa el enlace de ese correo. Pasarás directamente a la incorporación.",
+  "{plan} account type selected":
+    "Tipo de cuenta {plan} seleccionado",
+  "{plan} membership paid":
+    "Membresía de {plan} pagada",
+  "Credentials: needed to unlock nutrition tools, reviewed separately":
+    "Credenciales: necesarias para desbloquear las herramientas de nutrición; se revisan por separado",
+  "Nutrition tools and nutrition discovery stay locked until GYMX2 approves a credential that matches your classification and US state. Your dashboard, messages, scheduling and general content work as soon as you activate.":
+    "Las herramientas de nutrición y la búsqueda de nutrición siguen bloqueadas hasta que GYMX2 apruebe una credencial que coincida con tu clasificación y tu estado de EE. UU. Tu panel, tus mensajes, tu agenda y el contenido general funcionan en cuanto activas tu cuenta.",
+  "Your account stays active, and your public profile stays up until {date}. Pay to keep it visible.":
+    "Tu cuenta sigue activa y tu perfil público seguirá visible hasta el {date}. Paga para mantenerlo visible.",
+  "Your public profile is hidden until your membership is paid. Your professional tools still work.":
+    "Tu perfil público está oculto hasta que pagues tu membresía. Tus herramientas profesionales siguen funcionando.",
+  "Your account already has another GYMX2 plan. Contact support to move it to your professional membership so you aren't billed twice.":
+    "Tu cuenta ya tiene otro plan de GYMX2. Contacta con soporte para pasarlo a tu membresía profesional y que no se te cobre dos veces.",
+  "Continue checkout":
+    "Continuar con el pago",
+  "We couldn't finish your registration. Please refresh the page or contact support.":
+    "No pudimos terminar tu registro. Actualiza la página o contacta con soporte.",
+  "A public profile members can open once onboarding is done":
+    "Un perfil público que los miembros pueden abrir al terminar la incorporación",
+  "Your professional dashboard, messages, scheduling and general content from day one":
+    "Tu panel profesional, mensajes, agenda y contenido general desde el primer día",
+  "Nutrition tools and nutrition discovery unlock when GYMX2 approves a credential for your US state":
+    "Las herramientas de nutrición y la búsqueda de nutrición se desbloquean cuando GYMX2 aprueba una credencial para tu estado de EE. UU.",
+  "One membership for both: a Coach profile in coach discovery once onboarding is done":
+    "Una sola membresía para ambos: un perfil de Coach en la búsqueda de coaches al terminar la incorporación",
+  "Onboarding: complete your public profile, then choose Finish onboarding and go live. Your account activates and your profile is published straight away. Nutrition tools unlock separately, when GYMX2 approves a credential for your US state.":
+    "Incorporación: completa tu perfil público y luego elige Terminar la incorporación y publicar. Tu cuenta se activa y tu perfil se publica de inmediato. Las herramientas de nutrición se desbloquean por separado, cuando GYMX2 aprueba una credencial para tu estado de EE. UU.",
+  "We couldn't start checkout. Please try again.":
+    "No pudimos iniciar el pago. Inténtalo de nuevo.",
+  "Membership payments aren't available right now. Please try again later.":
+    "Los pagos de membresía no están disponibles ahora. Inténtalo más tarde.",
+  "Your membership is already paid. Refresh this page to continue.":
+    "Tu membresía ya está pagada. Actualiza esta página para continuar.",
+  "A checkout is already open. Finish it in the Stripe tab, or try again in a moment.":
+    "Ya hay un pago abierto. Termínalo en la pestaña de Stripe o inténtalo de nuevo en un momento.",
+  "We couldn't verify your membership. Please refresh and try again.":
+    "No pudimos verificar tu membresía. Actualiza la página e inténtalo de nuevo.",
+  "We couldn't start checkout. Please try again later.":
+    "No pudimos iniciar el pago. Inténtalo más tarde.",
+  "Start professional registration from the signup page.":
+    "Inicia el registro profesional desde la página de registro.",
+  "Professional applicants pay their membership in professional registration.":
+    "Los solicitantes profesionales pagan su membresía en el registro profesional.",
+  "Your membership payment is not confirmed yet.":
+    "El pago de tu membresía aún no está confirmado.",
+  "Your profile is hidden from members until your membership is paid.":
+    "Tu perfil está oculto para los miembros hasta que pagues tu membresía.",
+  "Your membership payment didn't go through.":
+    "No se pudo cobrar el pago de tu membresía.",
+  "Update billing":
+    "Actualizar la facturación",
 };

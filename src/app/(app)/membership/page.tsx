@@ -16,9 +16,9 @@ import {
   MEMBER_PLATFORM_PLANS,
   platformPlan,
 } from "@/lib/platform-memberships";
-import { PROFESSIONAL_JOIN_PATH, isCoachApplicant } from "@/lib/coach-registration";
+import { PROFESSIONAL_JOIN_PATH } from "@/lib/coach-registration";
 import { formatMoney } from "@/lib/armory";
-import { requireAuthenticatedAccount } from "@/lib/auth";
+import { getApplicantPlan, requireAuthenticatedAccount } from "@/lib/auth";
 import {
   openPlatformBillingPortal,
   resumePlatformPlan,
@@ -39,8 +39,8 @@ export default async function PlatformMembershipPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { profile } = await requireAuthenticatedAccount();
-  // Coach applicants pay the Coach membership in Coach registration, never on the Member plan page.
-  if (isCoachApplicant(profile)) redirect(PROFESSIONAL_JOIN_PATH);
+  // Professional applicants pay their plan in professional registration, never on the Member plan page.
+  if (await getApplicantPlan(profile)) redirect(PROFESSIONAL_JOIN_PATH);
   const params = await searchParams;
   const checkout = requestedValue(params.checkout);
   const portalReturn = requestedValue(params.plan);

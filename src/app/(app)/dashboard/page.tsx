@@ -34,7 +34,8 @@ export default async function DashboardPage() {
   // New members answer a few questions first (they can skip).
   if (profile.role === "member" && !profile.onboarded_at) redirect("/welcome");
   if (profile.role === "coach") {
-    // A self-registered Coach whose membership lapsed: 30 days' grace, then the profile is hidden.
+    // A self-registered professional whose membership lapsed: 30 days' grace, then the profile is
+    // hidden. Coaches and Nutritionists see the same notice.
     const notice = coachMembershipNotice(
       await getCoachActivation(profile.id).catch(() => null),
     );
@@ -45,9 +46,9 @@ export default async function DashboardPage() {
       >
         <p className="font-semibold">
           {notice.hidden ? (
-            <T>Your profile is hidden from members until your Coach membership is paid.</T>
+            <T>Your profile is hidden from members until your membership is paid.</T>
           ) : (
-            <T>Your Coach membership payment didn&apos;t go through.</T>
+            <T>Your membership payment didn&apos;t go through.</T>
           )}
         </p>
         <p className="text-muted">
@@ -65,7 +66,7 @@ export default async function DashboardPage() {
           )}
         </p>
         <Link href={PROFESSIONAL_JOIN_PATH} className="btn-primary mt-3 inline-block px-4 py-2 text-sm">
-          <T>Update Coach billing</T>
+          <T>Update billing</T>
         </Link>
       </div>
     );
@@ -73,15 +74,19 @@ export default async function DashboardPage() {
       const workspace = await loadNutritionistWorkspaceDashboard(profile.id);
       if (workspace) {
         return (
-          <NutritionistWorkspaceDashboard
-            profile={profile}
-            data={workspace}
-            locale={await getLocale()}
-          />
+          <>
+            {membershipBanner}
+            <NutritionistWorkspaceDashboard
+              profile={profile}
+              data={workspace}
+              locale={await getLocale()}
+            />
+          </>
         );
       }
       return (
         <div className="mx-auto max-w-3xl space-y-6">
+          {membershipBanner}
           <header className="space-y-2">
             <p className="text-sm font-semibold uppercase tracking-widest text-accent">
               {t.common.roles.coach}

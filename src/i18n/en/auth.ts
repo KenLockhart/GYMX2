@@ -34,18 +34,20 @@ export const auth = {
     coachChoice: "Coach",
     coachChoiceHint: "Coach membership: your public Coach profile, the full Coach dashboard and coaching tools. Paid at registration.",
     nutritionistChoice: "Nutritionist",
-    nutritionistChoiceHint: "Request tools for sharing general nutrition education.",
+    nutritionistChoiceHint: "Nutritionist membership: your public profile and professional dashboard. Nutrition tools unlock after GYMX2 approves a credential for your state. Paid at registration.",
     combinedChoice: "Coach + Nutritionist",
-    combinedChoiceHint: "Request both coach and nutrition education tools.",
+    combinedChoiceHint: "One membership for both: Coach tools at activation, nutrition tools after GYMX2 approves a credential for your state. Paid at registration.",
     professionalRegion: "US state where you expect to practice",
     chooseProfessionalRegion: "Choose a state",
     coachPriceNotice:
-      "The Coach membership is charged when you continue to payment, before your account is activated. You can cancel any time.",
+      "Your membership is charged when you continue to payment, before your account is activated. You can cancel any time.",
     coachActivationNotice:
       "After payment and email verification you go straight into Coach onboarding. Your account activates and your profile is published when onboarding is done. Credentials are optional and reviewed separately; they never hold up activation.",
     coachEmailNotice:
-      "Next you'll pay the Coach membership. We'll also email you a verification code; verify it to continue into Coach onboarding.",
-    coachSubmit: "Continue to Coach payment",
+      "Next you'll pay your membership. We'll also email you a verification code; verify it to continue into onboarding.",
+    coachSubmit: "Continue to payment",
+    nutritionActivationNotice:
+      "After payment and email verification you go straight into onboarding. Your account activates and your profile is published when onboarding is done. Nutrition tools and nutrition discovery unlock only when GYMX2 approves a credential that matches your classification and US state. Choosing this option does not claim or grant a professional license.",
     professionalReviewNotice:
       "Professional access starts with a member account and requires administrator review. The nutritionist option requests a general education role; it does not claim or grant a professional license.",
     agreeBefore: "By creating an account, you agree to the",

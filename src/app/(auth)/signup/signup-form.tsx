@@ -308,7 +308,7 @@ export function SignupForm({
           </div>
         </fieldset>
         <p className="text-xs text-muted">
-          {accountType === "coach"
+          {accountType !== "member"
             ? t.auth.signup.coachPriceNotice
             : t.auth.signup.professionalPriceNotice}
         </p>
@@ -333,7 +333,7 @@ export function SignupForm({
           <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
             {accountType === "coach"
               ? t.auth.signup.coachActivationNotice
-              : t.auth.signup.professionalReviewNotice}
+              : t.auth.signup.nutritionActivationNotice}
           </p>
         )}
         <p className="text-sm text-muted">
@@ -349,7 +349,7 @@ export function SignupForm({
           {t.auth.signup.agreeAfter}
         </p>
         <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
-          {accountType === "coach"
+          {accountType !== "member"
             ? t.auth.signup.coachEmailNotice
             : t.auth.signup.emailRequiredNotice}
         </p>
@@ -361,7 +361,7 @@ export function SignupForm({
         <button type="submit" disabled={signupPending} className="btn-primary w-full">
           {signupPending
             ? t.auth.signup.pending
-            : accountType === "coach"
+            : accountType !== "member"
               ? t.auth.signup.coachSubmit
               : t.auth.signup.submit}
         </button>

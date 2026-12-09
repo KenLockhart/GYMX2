@@ -174,12 +174,8 @@ describe("signup email verification actions", () => {
       coach_requested: coach_requested ? "" : "on",
     }));
 
-    const defaultNext =
-      account_type === "member"
-        ? "/dashboard"
-        : account_type === "coach"
-          ? "/join"
-          : "/profile";
+    // Every professional account type continues in professional registration (/join).
+    const defaultNext = account_type === "member" ? "/dashboard" : "/join";
     expect(client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({
       options: expect.objectContaining({
         data: expect.objectContaining({

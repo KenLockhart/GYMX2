@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAuthenticatedAccount } from "@/lib/auth";
+import { getApplicantPlan, requireAuthenticatedAccount } from "@/lib/auth";
 import {
   createPlatformBillingPortalSession,
   createPlatformCheckoutSession,
@@ -10,7 +10,6 @@ import {
   resumePlatformMembership,
 } from "@/lib/platform-membership-server";
 import { isMemberPlatformTier } from "@/lib/platform-memberships";
-import { isCoachApplicant } from "@/lib/coach-registration";
 import type { ActionState } from "@/lib/types";
 
 function messageForPlatformError(error: unknown) {
@@ -47,10 +46,10 @@ export async function startPlatformCheckout(
 ): Promise<ActionState> {
   const { profile, email } = await requireAuthenticatedAccount();
   const tier = formData.get("tier");
-  // The Coach plan is sold only in Coach registration.
+  // Professional plans are sold only in professional registration.
   if (!isMemberPlatformTier(tier)) return { error: "Choose a platform plan." };
-  if (isCoachApplicant(profile)) {
-    return { error: "Coach applicants pay the Coach membership in Coach registration." };
+  if (await getApplicantPlan(profile)) {
+    return { error: "Professional applicants pay their membership in professional registration." };
   }
   if (tier === "regular" && profile.role !== "member") {
     return { error: "Regular membership is available to members. Choose Premium to access items marked Premium across all categories." };

@@ -7,7 +7,11 @@ import { rememberLocale } from "@/i18n/actions";
 import { isLocale } from "@/i18n/config";
 import { REFERRAL_COOKIE } from "@/lib/affiliates";
 import { getSiteUrl } from "@/lib/supabase/env";
-import { PROFESSIONAL_JOIN_PATH, signupNextPath } from "@/lib/coach-registration";
+import {
+  PROFESSIONAL_JOIN_PATH,
+  isProfessionalAccountType,
+  signupNextPath,
+} from "@/lib/coach-registration";
 import {
   COACH_REGISTRATION_COOKIE,
   COACH_REGISTRATION_TTL_SECONDS,
@@ -101,8 +105,8 @@ export async function signUp(
     requested_professional_region,
   } = parsed.data;
   const defaultNext = account_type === "member" ? "/dashboard" : "/profile";
-  // A Coach applicant always continues in Coach registration (payment, then onboarding), including
-  // after the email verification link.
+  // A professional applicant always continues in professional registration (payment, then
+  // onboarding), including after the email verification link.
   const next = signupNextPath(
     account_type,
     safeRedirectPath(text(formData, "next"), defaultNext),
@@ -146,10 +150,14 @@ export async function signUp(
 
   if (data.session && data.user?.email_confirmed_at) redirect(next);
 
-  // Coach applicants pay the Coach membership now, before they can sign in. A signed, short-lived,
+  // Professional applicants pay their membership now, before they can sign in. A signed, short-lived,
   // httpOnly cookie ties this browser to the new account so the server can start that account's own
   // checkout. An email that already has an account comes back with no identities: no cookie then.
-  if (account_type === "coach" && data.user && (data.user.identities?.length ?? 0) > 0) {
+  if (
+    isProfessionalAccountType(account_type) &&
+    data.user &&
+    (data.user.identities?.length ?? 0) > 0
+  ) {
     const secret = coachRegistrationSecret();
     if (secret.length >= 32) {
       store.set(COACH_REGISTRATION_COOKIE, createCoachRegistrationToken(data.user.id, secret), {

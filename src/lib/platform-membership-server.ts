@@ -7,6 +7,7 @@ import {
   hasCurrentPaidPlatformMembership,
   isPlatformTier,
   isProfessionalTier,
+  PLATFORM_PLANS,
   tierIncludes,
   platformPlan,
   platformTierForPrice,
@@ -20,6 +21,8 @@ const PRICE_ENV: Record<PlatformTier, string> = {
   regular: "STRIPE_PLATFORM_REGULAR_PRICE_ID",
   premium: "STRIPE_PLATFORM_PREMIUM_PRICE_ID",
   coach: "STRIPE_PLATFORM_COACH_PRICE_ID",
+  nutritionist: "STRIPE_PLATFORM_NUTRITIONIST_PRICE_ID",
+  coach_nutritionist: "STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID",
 };
 
 const PORTAL_CONFIGURATION_ENV = {
@@ -119,12 +122,10 @@ export class PlatformMembershipError extends Error {
 }
 
 function configuredPriceIds(): Record<PlatformTier, string | null> {
-  const ids: Record<PlatformTier, string | null> = {
-    regular: process.env[PRICE_ENV.regular] ?? null,
-    premium: process.env[PRICE_ENV.premium] ?? null,
-    coach: process.env[PRICE_ENV.coach] ?? null,
-  };
-  for (const tier of ["regular", "premium", "coach"] as const) {
+  const ids = Object.fromEntries(
+    PLATFORM_PLANS.map((plan) => [plan.tier, process.env[PRICE_ENV[plan.tier]] ?? null]),
+  ) as Record<PlatformTier, string | null>;
+  for (const { tier } of PLATFORM_PLANS) {
     if (!ids[tier] || !/^price_[A-Za-z0-9]+$/.test(ids[tier] ?? "")) {
       ids[tier] = null;
     }
@@ -132,7 +133,10 @@ function configuredPriceIds(): Record<PlatformTier, string | null> {
   // One Stripe price must never map to two plans.
   const configured = Object.values(ids).filter(Boolean);
   if (new Set(configured).size !== configured.length) {
-    return { regular: null, premium: null, coach: null };
+    return Object.fromEntries(PLATFORM_PLANS.map((plan) => [plan.tier, null])) as Record<
+      PlatformTier,
+      string | null
+    >;
   }
   return ids;
 }
@@ -237,7 +241,13 @@ async function readPlatformRows(memberId: string) {
   };
 }
 
-const TIER_RANK: Record<PlatformTier, number> = { regular: 0, premium: 1, coach: 2 };
+const TIER_RANK: Record<PlatformTier, number> = {
+  regular: 0,
+  premium: 1,
+  coach: 2,
+  nutritionist: 2,
+  coach_nutritionist: 3,
+};
 
 export async function getPlatformEntitlement(
   memberId: string,

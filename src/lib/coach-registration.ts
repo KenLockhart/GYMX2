@@ -1,5 +1,10 @@
-// Coach registration journey: choose Coach → pay the Coach membership → verify email → onboarding →
-// activation. Pure rules shared by the server pages, actions and tests.
+// Professional registration journey (Coach, Nutritionist, or Coach + Nutritionist): choose the
+// account type → pay that plan → verify email → onboarding → activation. Pure rules shared by the
+// server pages, actions and tests.
+
+import type { ProfessionalPlatformTier } from "@/lib/platform-memberships";
+
+export type ProfessionalPlan = ProfessionalPlatformTier;
 
 export const PROFESSIONAL_JOIN_PATH = "/join";
 
@@ -13,17 +18,44 @@ type ApplicantProfile = {
   requested_professional_classification: string | null;
 };
 
-// Someone who chose Coach at signup and has not finished registration yet. Nutrition applicants
-// keep the Admin-reviewed path, because that service is credential-gated.
-export function isCoachApplicant(profile: ApplicantProfile) {
-  return (
-    profile.role === "member" &&
-    profile.coach_requested &&
-    profile.requested_professional_classification === "fitness_trainer"
+type CapabilityRequest = { capability: string; source: string };
+
+// The plan a Member-role applicant pays for, or null when the account is not an applicant. Mirrors
+// private.registration_plan: the disciplines requested at signup or in a nutrition application
+// decide the plan (both = the combined plan); a Member who asked to coach from their profile has no
+// such row and pays the Coach plan. A nutrition request without an application stays on the
+// Admin-reviewed path.
+export function applicantPlan(
+  profile: ApplicantProfile,
+  capabilities: readonly CapabilityRequest[],
+): ProfessionalPlan | null {
+  if (profile.role !== "member" || !profile.coach_requested) return null;
+  const requested = capabilities.filter(
+    (row) => row.source === "signup" || row.source === "nutrition_application",
   );
+  const fitness = requested.some((row) => row.capability === "fitness_training");
+  const nutrition = requested.some((row) => row.capability === "nutrition_education");
+  if (fitness && nutrition) return "coach_nutritionist";
+  if (nutrition) return "nutritionist";
+  if (fitness) return "coach";
+  return profile.requested_professional_classification === "fitness_trainer" ? "coach" : null;
+}
+
+// What each plan is called in registration copy.
+export const PROFESSIONAL_PLAN_LABEL: Record<ProfessionalPlan, string> = {
+  coach: "Coach",
+  nutritionist: "Nutritionist",
+  coach_nutritionist: "Coach + Nutritionist",
+};
+
+// Fitness coaching unlocks at activation; nutrition education always waits for an approved
+// credential for the professional's state.
+export function planIncludesNutrition(plan: ProfessionalPlan) {
+  return plan === "nutritionist" || plan === "coach_nutritionist";
 }
 
 export type CoachActivationState = {
+  plan?: ProfessionalPlan;
   activated_at: string | null;
   onboarding_completed_at: string | null;
   membership_lapsed_at: string | null;
@@ -90,9 +122,15 @@ export function coachMembershipNotice(
   return { hiddenFrom, hidden: now.getTime() >= Date.parse(hiddenFrom) };
 }
 
-// Where a signup should continue. Coach applicants always go to Coach registration so that email
-// verification can never land them on the Member plan page.
+export function isProfessionalAccountType(accountType: string) {
+  return (
+    accountType === "coach" || accountType === "nutritionist" || accountType === "coach_nutritionist"
+  );
+}
+
+// Where a signup should continue. Professional applicants always go to professional registration
+// so that email verification can never land them on the Member plan page.
 export function signupNextPath(accountType: string, requestedNext: string) {
-  if (accountType === "coach") return PROFESSIONAL_JOIN_PATH;
+  if (isProfessionalAccountType(accountType)) return PROFESSIONAL_JOIN_PATH;
   return requestedNext;
 }

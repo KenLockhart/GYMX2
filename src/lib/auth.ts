@@ -6,7 +6,8 @@ import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import {
   PROFESSIONAL_JOIN_PATH,
   type CoachActivationState,
-  isCoachApplicant,
+  type ProfessionalPlan,
+  applicantPlan,
 } from "@/lib/coach-registration";
 import type { Profile } from "@/lib/types";
 import { readMyTrackingPreferences } from "@/lib/profile-read-server";
@@ -51,7 +52,7 @@ export const getCoachActivation = cache(
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("coach_activations")
-      .select("activated_at, onboarding_completed_at, membership_lapsed_at")
+      .select("plan, activated_at, onboarding_completed_at, membership_lapsed_at")
       .eq("coach_id", coachId)
       .maybeSingle<CoachActivationState>();
     if (error) {
@@ -63,6 +64,22 @@ export const getCoachActivation = cache(
   },
 );
 
+// The professional plan a signed-in Member-role applicant is registering for (null for everyone
+// else). Only applicants pay a database read here.
+export const getApplicantPlan = cache(
+  async (profile: Profile): Promise<ProfessionalPlan | null> => {
+    if (profile.role !== "member" || !profile.coach_requested) return null;
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("coach_professional_capabilities")
+      .select("capability, source")
+      .eq("coach_id", profile.id);
+    // On a failed read the profile request alone still identifies a Coach applicant.
+    if (error) console.error("applicant plan lookup failed", error.code);
+    return applicantPlan(profile, error ? [] : (data ?? []));
+  },
+);
+
 type AccountOptions = {
   // Coach onboarding pages (profile editor, credentials) are open before activation.
   allowCoachOnboarding?: boolean;
@@ -70,9 +87,9 @@ type AccountOptions = {
 
 export async function requireAccount(options: AccountOptions = {}) {
   const account = await requireAuthenticatedAccount();
-  // A Coach applicant pays the Coach membership in Coach registration. They must never be sent to
-  // the Member plan page.
-  if (isCoachApplicant(account.profile)) redirect(PROFESSIONAL_JOIN_PATH);
+  // A professional applicant pays their plan in professional registration. They must never be sent
+  // to the Member plan page.
+  if (await getApplicantPlan(account.profile)) redirect(PROFESSIONAL_JOIN_PATH);
   if (account.profile.role === "coach" && !options.allowCoachOnboarding) {
     const activation = await getCoachActivation(account.profile.id);
     if (activation && !activation.activated_at) redirect(PROFESSIONAL_JOIN_PATH);

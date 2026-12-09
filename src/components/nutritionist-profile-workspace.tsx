@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { CoachProfileEditor } from "@/components/coach-editor/editor";
 import { CredentialsStep } from "@/components/coach-editor/credentials-step";
@@ -21,6 +22,7 @@ export function NutritionistProfileWorkspace({
   initialCredentials,
   review,
   initialTab,
+  selfPublish,
 }: {
   coachId: string;
   coachName: string;
@@ -32,6 +34,8 @@ export function NutritionistProfileWorkspace({
   initialCredentials: OwnCredential[];
   review: NutritionWorkspaceReview;
   initialTab: "profile" | "credentials";
+  // A self-registered Nutritionist activates and publishes from the editor (no Admin review).
+  selfPublish?: { activated: boolean };
 }) {
   const [active, setActive] = useState(initialTab);
   const [credentials, setCredentials] = useState(initialCredentials);
@@ -42,6 +46,12 @@ export function NutritionistProfileWorkspace({
         <p className="text-xs font-bold uppercase tracking-widest text-accent"><T>Nutritionist workspace</T></p>
         <h1 className="text-4xl font-semibold sm:text-5xl"><T>My profile</T></h1>
         <p className="max-w-3xl text-sm text-muted"><T>Manage what people see on your profile and the separate nutrition education credential application.</T></p>
+        {selfPublish && !selfPublish.activated && (
+          <p role="status" className="rounded-lg border border-accent bg-surface p-4 text-sm">
+            <T>Onboarding: complete your public profile, then choose Finish onboarding and go live. Your account activates and your profile is published straight away. Nutrition tools unlock separately, when GYMX2 approves a credential for your US state.</T>{" "}
+            <Link href="/join" className="text-link"><T>Back to your registration checklist</T></Link>
+          </p>
+        )}
       </header>
       <div role="tablist" aria-label="Profile sections" className="flex flex-wrap gap-2 border-b border-border pb-3">
         <button
@@ -74,6 +84,7 @@ export function NutritionistProfileWorkspace({
             initialCredentials={credentials}
             hideCredentialStep
             title="Your public profile"
+            selfPublish={selfPublish}
           />
         ) : (
           <div className="space-y-6">

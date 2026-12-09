@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   account: vi.fn(),
   activation: vi.fn(),
+  plan: vi.fn(),
   applicant: vi.fn(),
   checkout: vi.fn(),
   portal: vi.fn(),
@@ -12,7 +13,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
-vi.mock("@/lib/auth", () => ({ getCurrentAccount: mocks.account, getCoachActivation: mocks.activation }));
+vi.mock("@/lib/auth", () => ({
+  getCurrentAccount: mocks.account,
+  getCoachActivation: mocks.activation,
+  getApplicantPlan: mocks.plan,
+}));
 vi.mock("@/lib/coach-registration-server", () => ({ readCoachRegistrationApplicant: mocks.applicant }));
 vi.mock("@/lib/platform-membership-server", () => ({
   createPlatformBillingPortalSession: mocks.portal,
@@ -39,17 +44,43 @@ beforeEach(() => {
   mocks.account.mockResolvedValue(null);
   mocks.applicant.mockResolvedValue(null);
   mocks.activation.mockResolvedValue(null);
+  // A Member-role account that asked to coach is a Coach applicant; the real rule is unit-tested in
+  // coach-registration.test.ts.
+  mocks.plan.mockImplementation(async (profile: typeof applicantProfile) =>
+    profile.role === "member" && profile.coach_requested ? "coach" : null,
+  );
   mocks.checkout.mockResolvedValue("https://checkout.stripe.test/coach");
   mocks.portal.mockResolvedValue("https://billing.stripe.test/coach");
 });
 
 describe("Coach checkout", () => {
   it("charges the signed-out applicant this browser registered, at the Coach price only", async () => {
-    mocks.applicant.mockResolvedValue({ id: "u1", email: "coach@example.test" });
+    mocks.applicant.mockResolvedValue({ id: "u1", email: "coach@example.test", plan: "coach" });
     await expect(startCoachCheckout({}, new FormData())).rejects.toThrow(
       "redirect:https://checkout.stripe.test/coach",
     );
     expect(mocks.checkout).toHaveBeenCalledWith({ id: "u1", email: "coach@example.test" }, "coach");
+  });
+
+  it("charges each applicant their own plan, never one from the form", async () => {
+    mocks.applicant.mockResolvedValue({ id: "u1", email: "n@example.test", plan: "nutritionist" });
+    const form = new FormData();
+    form.set("tier", "coach");
+    await expect(startCoachCheckout({}, form)).rejects.toThrow("redirect:");
+    expect(mocks.checkout).toHaveBeenLastCalledWith({ id: "u1", email: "n@example.test" }, "nutritionist");
+
+    mocks.applicant.mockResolvedValue(null);
+    mocks.account.mockResolvedValue({ email: "j@example.test", profile: applicantProfile });
+    mocks.plan.mockResolvedValue("coach_nutritionist");
+    await expect(startCoachCheckout({}, form)).rejects.toThrow("redirect:");
+    expect(mocks.checkout).toHaveBeenLastCalledWith({ id: "u1", email: "j@example.test" }, "coach_nutritionist");
+  });
+
+  it("charges a registered professional the plan fixed at registration", async () => {
+    mocks.account.mockResolvedValue({ email: "n@example.test", profile: { ...applicantProfile, role: "coach" } });
+    mocks.activation.mockResolvedValue({ plan: "nutritionist", activated_at: null });
+    await expect(startCoachCheckout({}, new FormData())).rejects.toThrow("redirect:");
+    expect(mocks.checkout).toHaveBeenLastCalledWith({ id: "u1", email: "n@example.test" }, "nutritionist");
   });
 
   it("charges a signed-in applicant the Coach plan, never a Member plan", async () => {
@@ -74,10 +105,10 @@ describe("Coach checkout", () => {
   });
 
   it("resumes rather than double-charging when a checkout or membership already exists", async () => {
-    mocks.applicant.mockResolvedValue({ id: "u1", email: "coach@example.test" });
+    mocks.applicant.mockResolvedValue({ id: "u1", email: "coach@example.test", plan: "coach" });
     mocks.checkout.mockRejectedValueOnce(new PlatformMembershipError("active_membership" as never));
     expect(await startCoachCheckout({}, new FormData())).toEqual({
-      error: "Your Coach membership is already paid. Refresh this page to continue.",
+      error: "Your membership is already paid. Refresh this page to continue.",
     });
   });
 

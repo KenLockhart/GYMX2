@@ -65,6 +65,7 @@ export default async function CoachProfileEditorPage({
         initialCredentials={credentials}
         review={review}
         initialTab={params.tab === "credentials" ? "credentials" : "profile"}
+        selfPublish={activation ? { activated: Boolean(activation.activated_at) } : undefined}
       />
     );
   }

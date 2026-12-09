@@ -5,7 +5,7 @@ import {
   coachJoinStep,
   coachMembershipNotice,
   coachProfileHiddenFrom,
-  isCoachApplicant,
+  applicantPlan,
   signupNextPath,
 } from "./coach-registration";
 
@@ -21,20 +21,37 @@ const activated = {
 };
 const notActivated = { activated_at: null, onboarding_completed_at: null, membership_lapsed_at: null };
 
-describe("Coach applicants", () => {
-  it("recognises only a Member-role account that chose Coach (fitness trainer)", () => {
-    expect(isCoachApplicant(applicant)).toBe(true);
-    expect(isCoachApplicant({ ...applicant, coach_requested: false })).toBe(false);
-    expect(isCoachApplicant({ ...applicant, role: "coach" })).toBe(false);
-    // Nutrition applicants keep the Admin-reviewed path.
-    expect(
-      isCoachApplicant({ ...applicant, requested_professional_classification: "registered_dietitian" }),
-    ).toBe(false);
+const fitness = { capability: "fitness_training", source: "signup" };
+const nutrition = { capability: "nutrition_education", source: "nutrition_application" };
+const nutritionApplicant = {
+  ...applicant,
+  requested_professional_classification: "nutritionist",
+};
+
+describe("Professional applicants", () => {
+  it("derives the plan from the disciplines requested at signup", () => {
+    expect(applicantPlan(applicant, [fitness])).toBe("coach");
+    expect(applicantPlan(nutritionApplicant, [nutrition])).toBe("nutritionist");
+    expect(applicantPlan(nutritionApplicant, [fitness, nutrition])).toBe("coach_nutritionist");
   });
 
-  it("always continues a Coach signup to Coach registration, never the Member plan page", () => {
+  it("treats a profile Coach request without signup rows as the Coach plan", () => {
+    expect(applicantPlan(applicant, [])).toBe("coach");
+    // A nutrition request without an application stays on the Admin-reviewed path.
+    expect(applicantPlan(nutritionApplicant, [])).toBeNull();
+  });
+
+  it("ignores capabilities an Admin or activation added, and non-applicants", () => {
+    expect(applicantPlan(nutritionApplicant, [{ capability: "nutrition_education", source: "admin_role" }])).toBeNull();
+    expect(applicantPlan({ ...applicant, coach_requested: false }, [fitness])).toBeNull();
+    expect(applicantPlan({ ...applicant, role: "coach" }, [fitness])).toBeNull();
+  });
+
+  it("always continues a professional signup to registration, never the Member plan page", () => {
     expect(signupNextPath("coach", "/membership?issue=required")).toBe(PROFESSIONAL_JOIN_PATH);
     expect(signupNextPath("coach", "/dashboard")).toBe("/join");
+    expect(signupNextPath("nutritionist", "/profile")).toBe("/join");
+    expect(signupNextPath("coach_nutritionist", "/profile")).toBe("/join");
     expect(signupNextPath("member", "/dashboard")).toBe("/dashboard");
   });
 });

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   profile: {} as Record<string, unknown>,
   activation: null as null | Record<string, string | null>,
+  capabilities: [] as Array<{ capability: string; source: string }>,
   entitlement: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`redirect:${path}`);
@@ -26,6 +27,9 @@ vi.mock("@/lib/supabase/server", () => ({
           table === "profiles"
             ? { data: mocks.profile, error: null }
             : { data: mocks.activation, error: null },
+        // The applicant's own requested capability rows (coach_professional_capabilities).
+        then: (resolve: (value: unknown) => unknown) =>
+          resolve({ data: mocks.capabilities, error: null }),
       };
       return query;
     },
@@ -49,6 +53,7 @@ const base = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.activation = null;
+  mocks.capabilities = [];
   mocks.entitlement.mockResolvedValue({ ok: true, entitlement: null });
 });
 
@@ -61,6 +66,24 @@ describe("Coach registration routing", () => {
     };
     await expect(requireAccount()).rejects.toThrow("redirect:/join");
     expect(mocks.redirect).not.toHaveBeenCalledWith(expect.stringContaining("/membership"));
+    expect(mocks.entitlement).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [[{ capability: "nutrition_education", source: "nutrition_application" }]],
+    [[
+      { capability: "fitness_training", source: "signup" },
+      { capability: "nutrition_education", source: "nutrition_application" },
+    ]],
+  ])("sends a Nutritionist or combined applicant to registration, not the Member plan page", async (rows) => {
+    mocks.profile = {
+      ...base,
+      coach_requested: true,
+      requested_professional_classification: "nutritionist",
+      requested_professional_region: "NY",
+    };
+    mocks.capabilities = rows;
+    await expect(requireAccount()).rejects.toThrow("redirect:/join");
     expect(mocks.entitlement).not.toHaveBeenCalled();
   });
 

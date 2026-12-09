@@ -18,6 +18,8 @@ describe("platform plans", () => {
       ["regular", 800],
       ["premium", 2495],
       ["coach", 4000],
+      ["nutritionist", 5000],
+      ["coach_nutritionist", 7500],
     ]);
   });
 
@@ -110,7 +112,13 @@ describe("paid membership access", () => {
 });
 
 describe("trusted Stripe prices", () => {
-  const ids = { regular: "price_regular", premium: "price_premium", coach: "price_coach" };
+  const ids = {
+    regular: "price_regular",
+    premium: "price_premium",
+    coach: "price_coach",
+    nutritionist: "price_nutritionist",
+    coach_nutritionist: "price_combined",
+  };
   const price = (overrides: Partial<Parameters<typeof platformTierForPrice>[0]> = {}) => ({
     id: "price_regular",
     active: true,
@@ -135,6 +143,26 @@ describe("trusted Stripe prices", () => {
     ).toBeNull();
     expect(platformTierForPrice(price({ active: false }), ids)).toBeNull();
     expect(platformTierForPrice(price({ id: "price_from_client" }), ids)).toBeNull();
+  });
+
+  it("maps the Nutritionist and combined prices only at their trusted amounts", () => {
+    expect(platformTierForPrice(price({ id: "price_nutritionist", unit_amount: 5000 }), ids)).toBe(
+      "nutritionist",
+    );
+    expect(platformTierForPrice(price({ id: "price_combined", unit_amount: 7500 }), ids)).toBe(
+      "coach_nutritionist",
+    );
+    expect(platformTierForPrice(price({ id: "price_nutritionist", unit_amount: 4000 }), ids)).toBeNull();
+    expect(platformTierForPrice(price({ id: "price_combined", unit_amount: 5000 }), ids)).toBeNull();
+  });
+
+  it("lets each professional plan include Premium but only its own discipline", () => {
+    expect(tierIncludes("nutritionist", "premium")).toBe(true);
+    expect(tierIncludes("nutritionist", "coach")).toBe(false);
+    expect(tierIncludes("coach", "nutritionist")).toBe(false);
+    expect(tierIncludes("coach_nutritionist", "coach")).toBe(true);
+    expect(tierIncludes("coach_nutritionist", "nutritionist")).toBe(true);
+    expect(tierIncludes("premium", "nutritionist")).toBe(false);
   });
 
   it("maps the Coach price only at the trusted $40 monthly amount", () => {

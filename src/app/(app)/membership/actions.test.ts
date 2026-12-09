@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   account: vi.fn(),
+  plan: vi.fn(),
   checkout: vi.fn(),
   redirect: vi.fn((path: string) => {
     throw new Error(`redirect:${path}`);
@@ -10,7 +11,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
-vi.mock("@/lib/auth", () => ({ requireAuthenticatedAccount: mocks.account }));
+vi.mock("@/lib/auth", () => ({
+  requireAuthenticatedAccount: mocks.account,
+  getApplicantPlan: mocks.plan,
+}));
 vi.mock("@/lib/platform-membership-server", () => ({
   createPlatformBillingPortalSession: vi.fn(),
   createPlatformCheckoutSession: mocks.checkout,
@@ -35,16 +39,26 @@ const member = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.checkout.mockResolvedValue("https://checkout.stripe.test/session");
+  mocks.plan.mockResolvedValue(null);
 });
 
 describe("Member plan checkout", () => {
-  it("never starts a Member checkout for a Coach applicant", async () => {
+  it.each(["coach", "nutritionist", "coach_nutritionist"])(
+    "never starts a Member checkout for a %s applicant",
+    async (plan) => {
+    mocks.plan.mockResolvedValue(plan);
     mocks.account.mockResolvedValue({
-      email: "coach@example.test",
+      email: "pro@example.test",
       profile: { ...member, coach_requested: true, requested_professional_classification: "fitness_trainer" },
     });
     expect(await startPlatformCheckout({}, tier("regular"))).toHaveProperty("error");
     expect(await startPlatformCheckout({}, tier("premium"))).toHaveProperty("error");
+    expect(mocks.checkout).not.toHaveBeenCalled();
+  });
+
+  it.each(["nutritionist", "coach_nutritionist"])("does not sell the %s plan on the Member plan page", async (plan) => {
+    mocks.account.mockResolvedValue({ email: "m@example.test", profile: member });
+    expect(await startPlatformCheckout({}, tier(plan))).toEqual({ error: "Choose a platform plan." });
     expect(mocks.checkout).not.toHaveBeenCalled();
   });
 
