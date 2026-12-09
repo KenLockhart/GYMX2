@@ -50,7 +50,7 @@ export default async function NutritionProfessionalPage() {
         <p className="text-xs font-bold uppercase tracking-widest text-accent">Professional tools</p>
         <h1 className="text-4xl sm:text-5xl"><T>Nutrition education profile</T></h1>
         <p className="max-w-2xl text-muted">
-          <T>Apply to publish general nutrition education, including general meal plans you send to your own linked members once approved. This status does not authorize individualized nutrition coaching or clinical nutrition services. You see a member's health information only when that member shares their intake with you.</T>
+          <T>Apply to publish general nutrition education, including general meal plans you send to your own linked members once approved. This status does not authorize individualized nutrition coaching or clinical nutrition services. You see a member&apos;s health information only when that member shares their intake with you.</T>
         </p>
       </header>
 

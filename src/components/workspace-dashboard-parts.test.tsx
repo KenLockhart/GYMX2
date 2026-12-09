@@ -1,4 +1,3 @@
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { I18nProvider } from "@/i18n/client";
@@ -10,7 +9,7 @@ const items = [
 ];
 
 const render = (locale: "en" | "es") => renderToStaticMarkup(
-  createElement(I18nProvider, { locale }, createElement(WorkspaceApprovalBanner, { status: "pending", items })),
+  <I18nProvider locale={locale}><WorkspaceApprovalBanner status="pending" items={items} /></I18nProvider>,
 );
 
 describe("WorkspaceApprovalBanner", () => {
