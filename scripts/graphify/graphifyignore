@@ -1,0 +1,50 @@
+# GYMX2 Graphify exclusions. `node scripts/graphify/gymx2-graph.mjs update` copies this file
+# to <main checkout>/.graphifyignore before every build. .gitignore rules also apply.
+
+# Secrets, credentials and environment files (never send to a model or put in the graph)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.jwk
+**/secrets/**
+**/credentials*
+supabase/.temp/
+supabase/.branches/
+.vercel/
+
+# Local data, exports and personal records (may hold customer, payment or health data)
+output/
+*.csv
+*.tsv
+*.xlsx
+*.sqlite
+*.db
+*.dump
+*.backup
+supabase/seed*.sql
+supabase/snapshots/
+
+# Generated or third-party files with no architectural value
+graphify-out/
+.next/
+coverage/
+node_modules/
+next-env.d.ts
+tsconfig.tsbuildinfo
+package-lock.json
+
+# Images, icons and email templates: no architecture in them, and the semantic pass would
+# spend tokens describing photos
+public/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.ico
+*.svg
+supabase/templates/
