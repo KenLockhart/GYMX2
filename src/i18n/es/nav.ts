@@ -40,7 +40,6 @@ export const nav: Messages["nav"] = {
     "/messages": "Mensajes",
     "/intake/sharing": "Compartir mi cuestionario",
     "/nutrition/members": "Cuestionarios compartidos",
-    "/nutrition-meal-plans": "Planes de comidas y compras",
   },
   nutritionistLinks: {
     "/dashboard": "Inicio",
