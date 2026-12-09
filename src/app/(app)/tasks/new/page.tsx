@@ -24,11 +24,14 @@ export default async function NewTaskPage() {
 
   const supabase = await createClient();
   const [videoResult, memberResult] = await Promise.all([
+    // Private paid-program lessons stay out: only a Program's buyers can open them, so a
+    // member given one as a Task would land on a page they can't see.
     supabase
       .from("videos")
       .select("id, title")
       .eq("coach_id", profile.id)
       .eq("status", "ready")
+      .eq("paid_program_exclusive", false)
       .order("created_at", { ascending: false }),
     supabase
       .from("coach_members")

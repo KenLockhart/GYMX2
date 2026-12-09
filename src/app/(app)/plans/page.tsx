@@ -171,7 +171,7 @@ export default async function PlansPage() {
           <Link href="/profile/coach?tab=payouts" className="text-link">
             <T>Set up payouts</T>
           </Link>
-          . You can create plans now.
+          <T>. You can create plans now.</T>
         </p>
       )}
 
