@@ -7,9 +7,24 @@ export const goalsForm = {
 
 export const profile = {
   title: "Your profile",
+  accountTitle: "Account settings",
   coachProfileLink: "Your coach profile",
   coachProfileHint:
     "Photo, story, coaching style, pricing and more: the page members see when they find you.",
+  nutritionistProfileLink: "My profile",
+  nutritionistProfileHint:
+    "Your public profile, credentials and nutrition application are there.",
+  onThisPage: "On this page",
+  jump: {
+    account: "Name and email",
+    goals: "Goals",
+    specialties: "Specialties",
+    publicPage: "Public page",
+    notifications: "Notifications",
+    affiliate: "Affiliate program",
+    data: "Your data",
+    delete: "Delete account",
+  },
   photo: {
     title: "Your account photo",
     body: "Personalize your GYMX2 account with a photo.",

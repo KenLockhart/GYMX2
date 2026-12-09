@@ -88,6 +88,8 @@ export default async function AppLayout({
                 ? (t.nav.nutritionistLinks[entry.href] ?? entry.label)
                 : entry.href === "/groups" && role === "coach"
               ? t.nav.coachGroups
+              : entry.href === "/profile" && role === "coach"
+              ? t.nav.coachAccount
               : (t.nav.links[entry.href] ?? entry.label),
         };
   const group = (g: NavGroup): NavGroup => ({

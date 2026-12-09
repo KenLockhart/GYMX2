@@ -24,6 +24,7 @@ export const memos = {
 
 export const notificationsPage = {
   title: "Notifications",
+  settings: "Notification settings",
   intro:
     "Likes, comments, replies and announcements from the community. Choose what you get in Profile, Notifications.",
   someone: "Someone",

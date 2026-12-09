@@ -136,8 +136,9 @@ export function menuGroups(
       {
         title: "Professional",
         items: [
+          // Credentials and the nutrition application are a tab of My profile, so there's no
+          // separate Nutrition profile link (/nutrition redirects there).
           item("/profile/coach", "My profile", "coachProfile"),
-          ...(nutritionProfile ? [item("/nutrition", "Nutrition profile", "coachProfile")] : []),
           ...(nutritionProfile ? [item("/nutrition/members", "Shared intakes", "members")] : []),
           item("/groups", "My community", "groups"),
           item("/moderation", "Reports", "reports"),
@@ -153,13 +154,13 @@ export function menuGroups(
       {
         title: "Account",
         items: [
-          item("/profile", "Profile and settings", "profile"),
+          // Notification settings are a section of Account settings, linked from Notifications.
+          item("/profile", "Account settings", "profile"),
           item("/notifications", "Notifications", "notifications"),
           item("/nutrition-meal-plans", "Meal plans and groceries", "library"),
           item("/affiliate", "Affiliate program", "affiliate"),
           item("/membership", "Platform membership", "memberships"),
           item("/armory/purchases", "My purchases", "purchases"),
-          item("/profile#notifications", "Settings and notifications", "profile"),
         ],
       },
     ];
@@ -167,7 +168,8 @@ export function menuGroups(
   const account: NavGroup = {
     title: "Account",
     items: [
-      item("/profile", "Profile and settings", "profile"),
+      // Coaches have a separate public profile, so theirs is only account settings.
+      item("/profile", role === "coach" ? "Account settings" : "Profile and settings", "profile"),
       item("/notifications", "Notifications", "notifications"),
       ...(role === "member"
         ? [

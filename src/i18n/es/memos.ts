@@ -27,6 +27,7 @@ export const memos: Messages["memos"] = {
 
 export const notificationsPage: Messages["notificationsPage"] = {
   title: "Notificaciones",
+  settings: "Configuración de notificaciones",
   intro:
     "Me gusta, comentarios, respuestas y anuncios de la comunidad. Elige qué recibes en Perfil, Notificaciones.",
   someone: "Alguien",
