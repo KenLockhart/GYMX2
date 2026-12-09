@@ -589,6 +589,53 @@ describe("confirmation and portal reconciliation", () => {
     expect(baselineIndex).toBeLessThan(subscriptionReadIndex);
   });
 
+  it("confirms a checkout that a promotion code made free", async () => {
+    const session = {
+      id: "cs_platform_free_synthetic",
+      mode: "subscription",
+      status: "complete",
+      payment_status: "no_payment_required",
+      subscription: "sub_synthetic_platform",
+      client_reference_id: MEMBER_ID,
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        checkout_request_id: REQUEST_ID,
+      },
+    };
+    queueCheckoutSessions(session);
+    queueRevision(3);
+    queueNotDeleting();
+    queueStripeSubscriptions(subscription("premium", "active"));
+    queueRpc("sync_platform_membership", ok("applied"));
+
+    await expect(confirmPlatformCheckout(session.id, MEMBER_ID)).resolves.toBe(true);
+    expect(syncCalls()[0]).toMatchObject({
+      target_member_id: MEMBER_ID,
+      target_checkout_request_id: REQUEST_ID,
+    });
+  });
+
+  it("does not confirm a complete checkout that is still unpaid", async () => {
+    queueCheckoutSessions({
+      id: "cs_platform_unpaid_synthetic",
+      mode: "subscription",
+      status: "complete",
+      payment_status: "unpaid",
+      subscription: "sub_synthetic_platform",
+      client_reference_id: MEMBER_ID,
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        checkout_request_id: REQUEST_ID,
+      },
+    });
+
+    await expect(confirmPlatformCheckout("cs_platform_unpaid_synthetic", MEMBER_ID)).resolves.toBe(false);
+    expect(mocks.stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+    expect(syncCalls()).toHaveLength(0);
+  });
+
   it("does not confirm a session whose client reference belongs to someone else", async () => {
     queueCheckoutSessions({
       id: "cs_platform_synthetic",
@@ -926,6 +973,8 @@ describe("platform checkout lifecycle", () => {
     expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledWith(
       expect.objectContaining({
         payment_method_types: ["card"],
+        allow_promotion_codes: true,
+        payment_method_collection: "if_required",
         expires_at: Math.floor(Date.parse(expiresAt) / 1000),
         metadata: expect.objectContaining({
           kind: "platform_membership",

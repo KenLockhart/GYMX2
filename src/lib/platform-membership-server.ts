@@ -582,7 +582,9 @@ export async function confirmPlatformCheckout(
   if (
     session.mode !== "subscription" ||
     session.status !== "complete" ||
-    session.payment_status !== "paid" ||
+    // A promotion code that covers the whole price completes as "no_payment_required".
+    (session.payment_status !== "paid" &&
+      session.payment_status !== "no_payment_required") ||
     session.metadata?.kind !== "platform_membership" ||
     session.metadata.member_id !== memberId ||
     session.client_reference_id !== memberId
@@ -1005,6 +1007,10 @@ async function createPlatformCheckoutSessionAttempt(
   const params: Stripe.Checkout.SessionCreateParams = {
     mode: "subscription",
     payment_method_types: ["card"],
+    // Promotion codes are created in Stripe. Without one the normal price applies, and a card is
+    // still required whenever there is anything to pay.
+    allow_promotion_codes: true,
+    payment_method_collection: "if_required",
     line_items: [{ price: price.id, quantity: 1 }],
     client_reference_id: member.id,
     customer_email: billing.state.latestSubscription?.stripe_customer_id
