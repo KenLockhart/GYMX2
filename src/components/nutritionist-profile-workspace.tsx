@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CoachProfileEditor } from "@/components/coach-editor/editor";
 import { CredentialsStep } from "@/components/coach-editor/credentials-step";
+import { NutritionApplicationProgress } from "@/components/nutrition-application-progress";
 import { NutritionEducationApplicationForm } from "@/components/nutrition-education-application-form";
 import type { CoachDraft } from "@/lib/coach-draft";
 import type { OwnCredential } from "@/lib/credentials-server";
@@ -79,18 +80,26 @@ export function NutritionistProfileWorkspace({
             <section className="rounded-2xl border border-border bg-surface p-5">
               <h2 className="text-2xl font-semibold"><T>Nutrition application status</T></h2>
               <p className="mt-2 font-semibold">
-                <T>{review.status === "approved" ? "Approved for general nutrition education" : review.status === "needs_info" ? "More information requested" : review.status === "suspended" ? "Publishing permission suspended" : review.status === "rejected" ? "Application not approved" : "Waiting for GYMX2 review"}</T>
+                <T>{review.status === "approved" ? "Approved for general nutrition education" : review.status === "needs_info" ? "More information requested" : review.status === "suspended" ? "Publishing permission suspended" : review.status === "rejected" ? "Application not approved" : review.status === "authorization_unavailable" ? "Approved qualification needs updating" : "Waiting for GYMX2 review"}</T>
               </p>
+              <NutritionApplicationProgress review={review} credentials={credentials} />
               {review.capability?.review_note && <p className="mt-2 whitespace-pre-line text-sm text-muted">{review.capability.review_note}</p>}
               {review.credentialOutOfDate && <p className="mt-2 text-sm text-muted"><T>Your approved qualification is no longer current. Update the matching credential and request review again.</T></p>}
-              <p className="mt-3 text-xs leading-5 text-muted"><T>This review is separate from coach profile publication. Approval permits general education publishing only; it does not unlock individualized coaching, clinical services or member meal assignments. You see a member's health information only when that member shares their intake with you.</T></p>
+              <p className="mt-3 text-xs leading-5 text-muted"><T>This review is separate from coach profile publication. Approval permits general education publishing only; it does not unlock individualized coaching, clinical services or member meal assignments. You see a member&apos;s health information only when that member shares their intake with you.</T></p>
             </section>
             <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
               <div>
                 <h2 className="text-2xl font-semibold"><T>My qualifications</T></h2>
                 <p className="mt-1 text-sm text-muted"><T>Credentials are private. GYMX2 reviews them and checks exact classification and state before approving the separate education application.</T></p>
               </div>
-              <CredentialsStep credentials={credentials} onChange={setCredentials} />
+              <CredentialsStep
+                credentials={credentials}
+                onChange={setCredentials}
+                defaults={{
+                  professionalClassification: review.capability?.classification ?? "nutritionist",
+                  jurisdictionRegion: review.capability?.jurisdiction_region ?? "",
+                }}
+              />
             </section>
             <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
               <div>

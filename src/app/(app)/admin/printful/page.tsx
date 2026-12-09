@@ -218,7 +218,7 @@ export default async function PrintfulAdminPage({
   const excludedReviewCount = reviewProducts.length - eligibleReviewProducts.length;
 
   return (
-    <main className="mx-auto max-w-6xl space-y-8">
+    <div className="mx-auto max-w-6xl space-y-8">
       <header className="space-y-2">
         <p className="text-sm font-semibold uppercase tracking-wider text-accent">Admin Console · Commerce</p>
         <h1 className="text-3xl font-bold">Printful catalog</h1>
@@ -443,6 +443,6 @@ export default async function PrintfulAdminPage({
           ))}
         </div>
       </section>
-    </main>
+    </div>
   );
 }

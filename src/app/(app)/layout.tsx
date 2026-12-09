@@ -14,6 +14,7 @@ import {
   primaryNav,
   type Role,
 } from "@/lib/nav";
+import { navLabel } from "@/lib/nav-labels";
 import { createClient } from "@/lib/supabase/server";
 import { loadMyAiAgentStatus } from "@/lib/ai-agents-server";
 import { canAuthorPrivateNutritionContent } from "@/lib/nutrition-authoring-server";
@@ -78,20 +79,10 @@ export default async function AppLayout({
   const t = await getT();
   // Menu names in the person's language. Admins' menus point into the Admin Console, which stays
   // in English, so theirs do too.
-  const name = (entry: NavItem): NavItem =>
-    role === "admin"
-      ? entry
-      : {
-          ...entry,
-          label:
-              showNutritionistWorkspace
-                ? (t.nav.nutritionistLinks[entry.href] ?? entry.label)
-                : entry.href === "/groups" && role === "coach"
-              ? t.nav.coachGroups
-              : entry.href === "/profile" && role === "coach"
-              ? t.nav.coachAccount
-              : (t.nav.links[entry.href] ?? entry.label),
-        };
+  const name = (entry: NavItem): NavItem => ({
+    ...entry,
+    label: navLabel(entry, role, showNutritionistWorkspace, t.nav),
+  });
   const group = (g: NavGroup): NavGroup => ({
     title: role === "admin" ? g.title : (t.nav.groups[g.title] ?? g.title),
     items: g.items.map(name),

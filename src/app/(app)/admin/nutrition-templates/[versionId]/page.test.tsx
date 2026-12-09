@@ -29,6 +29,7 @@ describe("admin test-resource detail", () => {
       assignment_stopped: false,
       recalled: false,
       is_test_resource: true,
+      published_by_author: false,
       snapshot: {
         title: "Admin-reviewed test version",
         duration_days: 1,
@@ -43,5 +44,43 @@ describe("admin test-resource detail", () => {
     expect(html).toContain("Admin-reviewed test version");
     expect(html).toContain("GYMX2 test resource");
     expect(html).toContain("does not verify professional credentials");
+  });
+});
+
+describe("admin detail of an author publication", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.requireAdmin.mockResolvedValue({ profile: { role: "admin" } });
+  });
+
+  const detail = (published_by_author: boolean) => ({
+    version_id: versionId,
+    title: "Breakfast plan",
+    duration_days: 1,
+    author_attribution: "Pat Nutritionist",
+    review_status: "approved",
+    submitted_at: "2026-12-01T12:00:00Z",
+    review_note: "",
+    assignment_stopped: false,
+    recalled: false,
+    is_test_resource: false,
+    published_by_author,
+    snapshot: { title: "Breakfast plan", duration_days: 1, days: [{ day_index: 1, day_type: "rest", meals: [] }] },
+  });
+
+  it("links back to Published by authors, not Approved by Admin", async () => {
+    mocks.loadReview.mockResolvedValue(detail(true));
+    const html = renderToStaticMarkup(await AdminNutritionTemplateDetailPage({ params: Promise.resolve({ versionId }) }));
+    expect(html).toContain('href="/admin/nutrition-templates?status=published"');
+    expect(html).toContain("Published by authors");
+    expect(html).toContain("published by author");
+    expect(html).not.toContain("status=approved");
+  });
+
+  it("keeps Admin-approved versions on the Approved by Admin tab", async () => {
+    mocks.loadReview.mockResolvedValue(detail(false));
+    const html = renderToStaticMarkup(await AdminNutritionTemplateDetailPage({ params: Promise.resolve({ versionId }) }));
+    expect(html).toContain('href="/admin/nutrition-templates?status=approved"');
+    expect(html).toContain("Approved by Admin");
   });
 });

@@ -19,7 +19,7 @@ export default async function SavedDailyFuelPage() {
   const { videos, error } = await loadSavedMemberDailyFuelVideos();
 
   return (
-    <main className="space-y-6">
+    <div className="space-y-6">
       <Link href="/library" className="text-link text-sm">
         {t.back}
       </Link>
@@ -71,6 +71,6 @@ export default async function SavedDailyFuelPage() {
           ))}
         </ul>
       )}
-    </main>
+    </div>
   );
 }

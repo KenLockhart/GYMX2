@@ -29,7 +29,7 @@ export default async function SavedDailyFuelVideoPage({
 
   const video = result.video;
   return (
-    <main className="mx-auto w-full max-w-4xl space-y-6">
+    <div className="mx-auto w-full max-w-4xl space-y-6">
       <Link href="/library/saved" className="text-link text-sm">
         {t.savedBack}
       </Link>
@@ -84,6 +84,6 @@ export default async function SavedDailyFuelVideoPage({
           />
         </>
       ) : null}
-    </main>
+    </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   Mail,
   MessageCircle,
   Package,
+  Salad,
   ShoppingCart,
   SlidersHorizontal,
   Star,
@@ -25,7 +26,7 @@ import {
   RANGES,
   readRange,
 } from "@/lib/admin-console";
-import { loadAdminCounts } from "@/lib/admin-console-server";
+import { loadAdminCounts, loadAdminUsers } from "@/lib/admin-console-server";
 import {
   summarizeOverview,
   weekAgoIso,
@@ -35,7 +36,6 @@ import { formatMoney } from "@/lib/armory";
 import { requireAdmin } from "@/lib/auth";
 import { groupForReview } from "@/lib/messages";
 import { createClient } from "@/lib/supabase/server";
-import type { AdminUser } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Admin" };
 
@@ -54,15 +54,16 @@ export default async function AdminPage({
   const rangeLabel = RANGES.find((r) => r.days === range)!.label.toLowerCase();
   const supabase = await createClient();
   const [
-    { data: userData },
+    { users },
     { data: affiliateData },
     { data: reviewData },
     { data: saleData },
     { data: messageData },
     { data: approvedData },
+    toShipResult,
     counts,
   ] = await Promise.all([
-    supabase.rpc("admin_list_users"),
+    loadAdminUsers(),
     supabase
       .from("affiliates")
       .select(
@@ -92,12 +93,19 @@ export default async function AdminPage({
       .from("coach_profile_drafts")
       .select("reviewed_at, coach:profiles!coach_id(display_name)")
       .eq("status", "approved")
-      .order("reviewed_at", { ascending: false })
+      .order("reviewed_at", { ascending: false, nullsFirst: false })
       .limit(ACTIVITY_LIMIT),
+    // Every unshipped order, not only those among the recent sales above.
+    supabase
+      .from("purchases")
+      .select("created_at", { count: "exact" })
+      .eq("fulfillment_status", "to_ship")
+      .is("refunded_at", null)
+      .order("created_at", { ascending: true })
+      .limit(1),
     loadAdminCounts(),
   ]);
 
-  const users = (userData ?? []) as AdminUser[];
   const affiliates = (affiliateData ?? []) as unknown as {
     status: string;
     decided_at: string | null;
@@ -115,9 +123,19 @@ export default async function AdminPage({
     reviewed_at: string | null;
     coach: Named;
   }[];
+  const toShip =
+    toShipResult.error || toShipResult.count === null
+      ? undefined
+      : {
+          count: toShipResult.count,
+          oldestCreatedAt:
+            (toShipResult.data?.[0] as { created_at: string } | undefined)
+              ?.created_at ?? null,
+        };
   const overview = summarizeOverview({
     users,
     sales,
+    toShip,
     flaggedConversations: groupForReview(
       (messageData ?? []) as Parameters<typeof groupForReview>[0],
       { flaggedOnly: true },
@@ -197,10 +215,17 @@ export default async function AdminPage({
     },
     {
       label: "Credential checks",
-      detail: "Waiting for verification",
+      detail: "Credentials and Nutritionist applications",
       count: counts.credentialsPending,
       icon: Award,
       href: "/admin/credentials",
+    },
+    {
+      label: "Nutrition templates to review",
+      detail: "Submitted for Admin review",
+      count: counts.nutritionTemplates,
+      icon: Salad,
+      href: "/admin/nutrition-templates?status=submitted",
     },
     {
       label: "Review and coach reports",

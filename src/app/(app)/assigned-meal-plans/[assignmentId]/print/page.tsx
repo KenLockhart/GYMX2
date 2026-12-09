@@ -24,7 +24,7 @@ export default async function AssignedMealPlanPrintPage({
   if (!snapshot) notFound();
 
   return (
-    <main className="mx-auto max-w-5xl space-y-5 bg-white p-5 text-black sm:p-10 print:max-w-none print:p-0">
+    <div className="mx-auto max-w-5xl space-y-5 bg-white p-5 text-black sm:p-10 print:max-w-none print:p-0">
       <div className="flex items-center justify-between gap-3 print:hidden">
         <Link className="text-link" href={`/assigned-meal-plans/${assignmentId}`}>Back to assigned plan</Link>
         <PrintButton />
@@ -36,6 +36,6 @@ export default async function AssignedMealPlanPrintPage({
         {plan.is_test_resource && <div className="mt-3"><NutritionTestResourceNotice isTestResource /></div>}
       </header>
       <NutritionPlanTemplateSnapshotView snapshot={snapshot} />
-    </main>
+    </div>
   );
 }

@@ -27,7 +27,7 @@ export default async function NutritionMealPlanPrintPage({
     const { plan, list, items } = await loadOwnNutritionGroceryList(id, profile.id, query.listId);
     if (!list) notFound();
     return (
-      <main className="mx-auto max-w-4xl space-y-6 bg-white p-6 text-black sm:p-10">
+      <div className="mx-auto max-w-4xl space-y-6 bg-white p-6 text-black sm:p-10">
         <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
           <Link className="text-link" href={`/nutrition-meal-plans/${id}/groceries?listId=${encodeURIComponent(list.id)}`}>Back to grocery checklist</Link>
           <PrintButton />
@@ -49,13 +49,13 @@ export default async function NutritionMealPlanPrintPage({
             </li>
           ))}
         </ul>
-      </main>
+      </div>
     );
   }
 
   const data = await loadOwnNutritionMealPlan(id, profile.id);
   return (
-    <main className="mx-auto max-w-5xl space-y-6 bg-white p-6 text-black sm:p-10">
+    <div className="mx-auto max-w-5xl space-y-6 bg-white p-6 text-black sm:p-10">
       <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
         <Link className="text-link" href={`/nutrition-meal-plans/${id}`}>Back to plan editor</Link>
         <PrintButton />
@@ -98,6 +98,6 @@ export default async function NutritionMealPlanPrintPage({
         ))}
       </div>
       <p className="text-xs">This private plan is based on saved recipe snapshots. Verify food labels for current ingredients and allergens.</p>
-    </main>
+    </div>
   );
 }

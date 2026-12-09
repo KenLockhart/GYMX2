@@ -30,14 +30,21 @@ export async function setAiAgentConnectorEnabled(_previous: ActionState, formDat
   return { message: enabled ? "AI agents are on." : "AI agents are off. Every agent is refused on its next request." };
 }
 
+// Rows are Coaches, approved Nutritionists or older accounts; the reply names the row's kind.
+function accountLabel(formData: FormData) {
+  const kind = text(formData, "kind");
+  return kind === "coach" ? "this Coach" : kind === "nutritionist" ? "this Nutritionist" : "this account";
+}
+
 export async function setAiAgentNutritionistAccess(_previous: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
   const userId = text(formData, "user_id");
   const enabled = onOff(formData);
-  if (!UUID.test(userId) || enabled === null) return { error: "Choose a Nutritionist and on or off." };
+  if (!UUID.test(userId) || enabled === null) return { error: "Choose an account and on or off." };
   const supabase = await createClient();
   const { error } = await supabase.rpc("admin_set_ai_agent_nutritionist_access", { p_user_id: userId, p_enabled: enabled });
   if (error) return { error: "Access couldn't be changed. Try again." };
   revalidatePath("/admin/ai-agents");
-  return { message: enabled ? "AI agents turned on for this Nutritionist." : "AI agents turned off for this Nutritionist." };
+  const who = accountLabel(formData);
+  return { message: enabled ? `AI agents turned on for ${who}.` : `AI agents turned off for ${who}.` };
 }

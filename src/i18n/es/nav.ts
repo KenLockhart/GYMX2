@@ -21,6 +21,8 @@ export const nav: Messages["nav"] = {
     "/admin/ai-agents": "Agentes de IA",
     "/ai-agents": "Agentes de IA",
     "/assigned-meal-plans": "Planes de comidas asignados",
+    "/nutrition-journal": "Diario de comida y agua",
+    "/nutrition-meal-plans": "Planes de comidas y compras",
     "/membership": "Membresía de GYMX2",
     "/armory/purchases": "Compras",
     "/affiliate": "Programa de afiliados",
@@ -68,6 +70,8 @@ export const nav: Messages["nav"] = {
   groups: {
     Account: "Cuenta",
     "Nutrition tools": "Herramientas de nutrición",
+    Content: "Contenido",
+    Professional: "Profesional",
     Coaching: "Coaching",
     More: "Más",
     "Your training": "Tu entrenamiento",

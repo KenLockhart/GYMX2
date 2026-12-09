@@ -25,7 +25,7 @@ export default async function AssignedMealPlanDetailPage({
   const snapshot = visibleAssignedPlanSnapshot(plan);
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link className="text-link" href="/assigned-meal-plans">← Assigned meal plans</Link>
         {snapshot && <Link className="btn-secondary" href={`/assigned-meal-plans/${assignmentId}/print`}>Print this plan</Link>}
@@ -58,6 +58,6 @@ export default async function AssignedMealPlanDetailPage({
       {plan.access_state !== "recalled" && (plan.country_state === "not_set" || plan.country_state === "unknown") && (
         <NutritionResourceCountryForm assignmentId={plan.assignment_id} currentCountry={plan.country_state} />
       )}
-    </main>
+    </div>
   );
 }

@@ -73,7 +73,11 @@ export async function resetEmailCopy(
   await requireAdmin();
   const entry = catalogEntry(String(formData.get("key") ?? ""));
   if (!entry) return { error: "That email wasn't found." };
-  await createAdminClient().from("email_copy").delete().eq("key", entry.key);
+  const { error } = await createAdminClient()
+    .from("email_copy")
+    .delete()
+    .eq("key", entry.key);
+  if (error) return { error: "We couldn't reset that. Please try again." };
   forgetEmailCopy();
   revalidatePath("/admin/emails");
   revalidatePath(`/admin/emails/${entry.key}`);
