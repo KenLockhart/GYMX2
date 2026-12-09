@@ -121,7 +121,9 @@ describe("menus", () => {
   });
   it("keeps nutrition-only coaches out of trainer and consultation destinations", () => {
     const destinations = allDestinations("coach", { nutritionProfile: true, trainerProfile: false, nutritionistOnly: true }).map((item) => item.href);
-    expect(destinations).toContain("/nutrition");
+    // Their credentials and application are a tab of My profile; /nutrition redirects there.
+    expect(destinations).not.toContain("/nutrition");
+    expect(destinations).toContain("/profile/coach");
     expect(destinations).not.toContain("/members");
     expect(destinations).not.toContain("/tasks");
     expect(destinations).not.toContain("/calendar");
@@ -150,7 +152,6 @@ describe("menus", () => {
       "/affiliate",
       "/membership",
       "/armory/purchases",
-      "/profile#notifications",
     ]));
     expect(menuGroups("coach", { nutritionProfile: true, trainerProfile: false }).flatMap((group) => group.items.map((entry) => entry.href)))
       .toContain("/nutrition");
@@ -235,5 +236,23 @@ describe("initials", () => {
     expect(initials("Jasmine - (AI Coach)")).toBe("J");
     expect(initials("Élodie García")).toBe("ÉG");
     expect(initials("  ")).toBe("?");
+  });
+  it("gives Nutritionists one profile and one account settings link", () => {
+    const options = { nutritionProfile: true, trainerProfile: false, nutritionistOnly: true };
+    const items = menuGroups("coach", options).flatMap((group) => group.items);
+    const profileLinks = items.filter((entry) => entry.href.startsWith("/profile") || entry.href === "/nutrition");
+    expect(profileLinks.map((entry) => [entry.href, entry.label])).toEqual([
+      ["/profile/coach", "My profile"],
+      ["/profile", "Account settings"],
+    ]);
+    // Nothing is lost: notifications and every other account page stay in the menu.
+    expect(items.map((entry) => entry.href)).toContain("/notifications");
+  });
+  it("calls /profile Account settings only for coaches, who have a separate public profile", () => {
+    const label = (role: (typeof roles)[number]) =>
+      allDestinations(role).find((entry) => entry.href === "/profile")?.label;
+    expect(label("coach")).toBe("Account settings");
+    expect(label("member")).toBe("Profile and settings");
+    expect(label("admin")).toBe("Profile and settings");
   });
 });

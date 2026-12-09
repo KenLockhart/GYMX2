@@ -11,6 +11,7 @@ import { NotificationSettingsForm } from "@/components/notification-settings-for
 import { PushToggle } from "@/components/push-toggle";
 import { NOTIFICATION_SETTINGS } from "@/lib/notifications";
 import { PROFILE_PHOTO_BUCKET } from "@/lib/profile-photo-shared";
+import { loadNutritionistWorkspaceIdentity } from "@/lib/nutritionist-workspace-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { suggestSlug } from "@/lib/public-pages";
@@ -19,7 +20,8 @@ import { DeleteAccountForm } from "./delete-account-form";
 import { ProfileForm } from "./profile-form";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getT()).profile.title };
+  const [{ profile }, t] = await Promise.all([requireAuthenticatedAccount(), getT()]);
+  return { title: profile.role === "coach" ? t.profile.accountTitle : t.profile.title };
 }
 
 export default async function ProfilePage() {
@@ -29,6 +31,23 @@ export default async function ProfilePage() {
   const locale = await getLocale();
   const p = t.profile;
   const supabase = await createClient();
+  // Nutritionists' public profile, credentials and application live on My profile.
+  const { nutritionistOnly } = await loadNutritionistWorkspaceIdentity(profile.role, profile.id);
+  const isCoach = profile.role === "coach";
+  const jumpLinks = [
+    { href: "#account", label: p.jump.account },
+    ...(profile.role === "member" ? [{ href: "#goals", label: p.jump.goals }] : []),
+    ...(isCoach
+      ? [
+          { href: "#specialties", label: p.jump.specialties },
+          { href: "#public-page", label: p.jump.publicPage },
+        ]
+      : []),
+    { href: "#notifications", label: p.jump.notifications },
+    ...(profile.role !== "admin" ? [{ href: "#affiliate", label: p.jump.affiliate }] : []),
+    { href: "#your-data", label: p.jump.data },
+    { href: "#delete-account", label: p.jump.delete },
+  ];
   const { data: savedPhoto } = await supabase
     .from("profile_photos")
     .select("photo_path")
@@ -57,18 +76,29 @@ export default async function ProfilePage() {
 
   return (
     <div className="space-y-10">
-      <div className="space-y-6">
-        <h1 className="text-5xl">{p.title}</h1>
-        {profile.role === "coach" && (
+      <div id="account" className="scroll-mt-6 space-y-6">
+        <h1 className="text-5xl">{isCoach ? p.accountTitle : p.title}</h1>
+        <nav aria-label={p.onThisPage} className="text-sm">
+          <span className="font-semibold">{p.onThisPage}:</span>{" "}
+          {jumpLinks.map((link, index) => (
+            <span key={link.href}>
+              {index > 0 && <span aria-hidden className="text-muted"> · </span>}
+              <a href={link.href} className="text-link">{link.label}</a>
+            </span>
+          ))}
+        </nav>
+        {isCoach && (
           <Link
             href="/profile/coach"
             className="flex items-center justify-between gap-3 rounded-2xl border border-accent/60 bg-accent/5 px-4 py-3 text-sm hover:bg-accent/10"
           >
             <span>
               <span className="font-semibold text-accent">
-                {p.coachProfileLink}
+                {nutritionistOnly ? p.nutritionistProfileLink : p.coachProfileLink}
               </span>{" "}
-              <span className="text-muted">{p.coachProfileHint}</span>
+              <span className="text-muted">
+                {nutritionistOnly ? p.nutritionistProfileHint : p.coachProfileHint}
+              </span>
             </span>
             <span aria-hidden className="text-accent">
               →
@@ -180,7 +210,7 @@ export default async function ProfilePage() {
       {profile.role !== "admin" && (
         <section
           aria-labelledby="affiliate"
-          className="space-y-2 border-t border-border pt-8"
+          className="scroll-mt-6 space-y-2 border-t border-border pt-8"
         >
           <h2 id="affiliate" className="text-2xl">
             {p.affiliate.title}
@@ -194,7 +224,7 @@ export default async function ProfilePage() {
 
       <section
         aria-labelledby="your-data"
-        className="space-y-2 border-t border-border pt-8"
+        className="scroll-mt-6 space-y-2 border-t border-border pt-8"
       >
         <h2 id="your-data" className="text-2xl">
           {p.data.title}
@@ -211,7 +241,7 @@ export default async function ProfilePage() {
 
       <section
         aria-labelledby="delete-account"
-        className="space-y-4 border-t border-border pt-8"
+        className="scroll-mt-6 space-y-4 border-t border-border pt-8"
       >
         <h2 id="delete-account" className="text-2xl">
           {p.delete.title}

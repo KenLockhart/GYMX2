@@ -9,9 +9,24 @@ export const goalsForm: Messages["goalsForm"] = {
 
 export const profile: Messages["profile"] = {
   title: "Tu perfil",
+  accountTitle: "Configuración de la cuenta",
   coachProfileLink: "Tu perfil de coach",
   coachProfileHint:
     "Foto, historia, estilo de coaching, precios y más: la página que ven los miembros cuando te encuentran.",
+  nutritionistProfileLink: "Mi perfil",
+  nutritionistProfileHint:
+    "Ahí están tu perfil público, tus credenciales y tu solicitud de nutrición.",
+  onThisPage: "En esta página",
+  jump: {
+    account: "Nombre y correo",
+    goals: "Metas",
+    specialties: "Especialidades",
+    publicPage: "Página pública",
+    notifications: "Notificaciones",
+    affiliate: "Programa de afiliados",
+    data: "Tus datos",
+    delete: "Eliminar cuenta",
+  },
   photo: {
     title: "Tu foto de cuenta",
     body: "Personaliza tu cuenta de GYMX2 con una foto.",

@@ -37,5 +37,8 @@ describe("Nutritionist menu names", () => {
     expect(navLabel(entry("/nutrition-templates", "Template workspace"), "coach", true, es))
       .toBe(es.links["/nutrition-templates"]);
     expect(navLabel(entry("/admin", "Admin Console"), "admin", false, es)).toBe("Admin Console");
+    expect(navLabel(entry("/profile", "Account settings"), "coach", true, es)).toBe(es.nutritionistLinks["/profile"]);
+    expect(navLabel(entry("/profile", "Account settings"), "coach", false, es)).toBe(es.coachAccount);
+    expect(navLabel(entry("/profile", "Profile and settings"), "member", false, es)).toBe(es.links["/profile"]);
   });
 });

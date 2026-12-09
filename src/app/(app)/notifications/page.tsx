@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { NotificationList } from "@/components/notification-list";
 import { getT } from "@/i18n/server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
@@ -48,6 +49,9 @@ export default async function NotificationsPage() {
       <div>
         <h1 className="text-5xl">{t.title}</h1>
         <p className="mt-2 text-muted">{t.intro}</p>
+        <Link href="/profile#notifications" className="mt-2 inline-block text-sm text-link">
+          {t.settings}
+        </Link>
       </div>
       <NotificationList initial={notifications} />
     </div>

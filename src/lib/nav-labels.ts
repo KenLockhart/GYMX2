@@ -4,6 +4,7 @@ type NavText = {
   links: Record<string, string>;
   nutritionistLinks: Record<string, string>;
   coachGroups: string;
+  coachAccount: string;
 };
 
 // The menu name for one link in the viewer's language. A Nutritionist's workspace has a few
@@ -19,5 +20,6 @@ export function navLabel(
   if (nutritionistOnly && text.nutritionistLinks[entry.href])
     return text.nutritionistLinks[entry.href];
   if (entry.href === "/groups" && role === "coach") return text.coachGroups;
+  if (entry.href === "/profile" && role === "coach") return text.coachAccount;
   return text.links[entry.href] ?? entry.label;
 }

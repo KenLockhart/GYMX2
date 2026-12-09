@@ -49,13 +49,15 @@ export const nav = {
     "/ai-agents": "AI Agents",
     "/nutrition/members": "Shared intakes",
     "/profile/coach": "My profile",
+    "/profile": "Account settings",
     "/affiliate": "Affiliate program",
     "/membership": "Platform membership",
     "/armory/purchases": "My purchases",
-    "/profile#notifications": "Settings and notifications",
   } as Record<string, string>,
   // Coaches see their community as "My community".
   coachGroups: "My community",
+  // Coaches' /profile holds account settings; their public profile is a separate page.
+  coachAccount: "Account settings",
   contentLabel: "Content",
   nutritionCoachStatus: {
     pending: "Nutrition coach · In review",
