@@ -83,14 +83,21 @@ export function NutritionistProfileWorkspace({
               </p>
               {review.capability?.review_note && <p className="mt-2 whitespace-pre-line text-sm text-muted">{review.capability.review_note}</p>}
               {review.credentialOutOfDate && <p className="mt-2 text-sm text-muted"><T>Your approved qualification is no longer current. Update the matching credential and request review again.</T></p>}
-              <p className="mt-3 text-xs leading-5 text-muted"><T>This review is separate from coach profile publication. Approval permits general education publishing only; it does not unlock individualized coaching, clinical services or member meal assignments. You see a member's health information only when that member shares their intake with you.</T></p>
+              <p className="mt-3 text-xs leading-5 text-muted"><T>This review is separate from coach profile publication. Approval permits general education publishing only; it does not unlock individualized coaching, clinical services or member meal assignments. You see a member&apos;s health information only when that member shares their intake with you.</T></p>
             </section>
             <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
               <div>
                 <h2 className="text-2xl font-semibold"><T>My qualifications</T></h2>
                 <p className="mt-1 text-sm text-muted"><T>Credentials are private. GYMX2 reviews them and checks exact classification and state before approving the separate education application.</T></p>
               </div>
-              <CredentialsStep credentials={credentials} onChange={setCredentials} />
+              <CredentialsStep
+                credentials={credentials}
+                onChange={setCredentials}
+                defaults={{
+                  professionalClassification: review.capability?.classification ?? "nutritionist",
+                  jurisdictionRegion: review.capability?.jurisdiction_region ?? "",
+                }}
+              />
             </section>
             <section className="space-y-4 rounded-2xl border border-border bg-surface p-5">
               <div>
