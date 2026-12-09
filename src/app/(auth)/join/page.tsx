@@ -21,7 +21,7 @@ import {
 import { confirmPlatformCheckout } from "@/lib/platform-membership-server";
 import { platformPlan } from "@/lib/platform-memberships";
 import { createClient } from "@/lib/supabase/server";
-import { SignupForm } from "../../signup/signup-form";
+import { SignupForm } from "../signup/signup-form";
 import { openCoachBilling, startCoachCheckout } from "./actions";
 
 export async function generateMetadata(): Promise<Metadata> {
