@@ -256,8 +256,7 @@ export default async function CoachPage({
             role="status"
             className="rounded-lg border border-accent bg-surface p-4"
           >
-            You&apos;re in! Welcome to {membership.plan_name}. Manage your
-            membership any time in{" "}
+            {tr("You're in! Welcome to {plan}. Manage your membership any time in", { plan: membership.plan_name })}{" "}
             <Link href="/armory/purchases" className="text-link">
               <T>My purchases</T>
             </Link>
@@ -314,7 +313,7 @@ export default async function CoachPage({
                             </p>
                             {plan.trial_days > 0 && (
                               <p className="text-sm font-semibold text-accent">
-                                {plan.trial_days}-day free trial
+                                {tr("{days}-day free trial", { days: plan.trial_days })}
                               </p>
                             )}
                           </div>
@@ -359,7 +358,7 @@ export default async function CoachPage({
             isMember && isJoined ? (
               <div className="space-y-3 rounded-2xl border border-border bg-surface p-5">
                 <h3 className="font-semibold">
-                  Your review of {coach.display_name}
+                  {tr("Your review of {name}", { name: coach.display_name })}
                 </h3>
                 <ReviewForm
                   coachId={coach.id}
@@ -371,7 +370,7 @@ export default async function CoachPage({
           }
         />
         <section className="space-y-3">
-          <h2 className="text-2xl">Find {coach.display_name} online</h2>
+          <h2 className="text-2xl">{tr("Find {name} online", { name: coach.display_name })}</h2>
           {links.length === 0 ? (
             <p className="text-muted">
               {profile.id === coach.id ? (
@@ -473,8 +472,7 @@ export default async function CoachPage({
           role="status"
           className="rounded-lg border border-accent bg-surface p-4"
         >
-          You&apos;re in! Welcome to {membership.plan_name}. Manage your
-          membership any time in{" "}
+          {tr("You're in! Welcome to {plan}. Manage your membership any time in", { plan: membership.plan_name })}{" "}
           <Link href="/armory/purchases" className="text-link">
             <T>My purchases</T>
           </Link>
@@ -482,7 +480,7 @@ export default async function CoachPage({
         </p>
       )}
 
-      {showPlans && (plans.length > 0 || membership) && (
+      {!blocked && showPlans && (plans.length > 0 || membership) && (
         <section className="space-y-3">
           <h2 className="text-2xl">
             <T>Memberships</T>
@@ -500,8 +498,9 @@ export default async function CoachPage({
             <>
               {coach.join_mode === "paid" && (
                 <p className="text-sm text-muted">
-                  {coach.display_name} coaches subscribers only. Pick a plan to
-                  join.
+                  <T vars={{ name: coach.display_name }}>
+                    {"{name} coaches subscribers only. Pick a plan to join."}
+                  </T>
                 </p>
               )}
               <ul className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -520,7 +519,7 @@ export default async function CoachPage({
                       </p>
                       {plan.trial_days > 0 && (
                         <p className="text-sm font-semibold text-accent">
-                          {plan.trial_days}-day free trial
+                          {tr("{days}-day free trial", { days: plan.trial_days })}
                         </p>
                       )}
                     </div>
@@ -563,7 +562,7 @@ export default async function CoachPage({
 
       {isMember && isJoined && (
         <section className="space-y-3">
-          <h2 className="text-2xl">Review {coach.display_name}</h2>
+          <h2 className="text-2xl">{tr("Review {name}", { name: coach.display_name })}</h2>
           <ReviewForm
             coachId={coach.id}
             coachName={coach.display_name}
@@ -573,7 +572,7 @@ export default async function CoachPage({
       )}
 
       <section className="space-y-3">
-        <h2 className="text-2xl">Find {coach.display_name} online</h2>
+        <h2 className="text-2xl">{tr("Find {name} online", { name: coach.display_name })}</h2>
         {links.length === 0 ? (
           <p className="text-muted">
             {profile.id === coach.id ? (

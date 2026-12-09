@@ -18,7 +18,7 @@ export default async function BookIntroPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { profile } = await requireAccount();
+  const [{ profile }, tr] = await Promise.all([requireAccount(), getTr()]);
   const id = idSchema.safeParse((await params).id);
   if (!id.success) notFound();
   const supabase = await createClient();
@@ -53,12 +53,12 @@ export default async function BookIntroPage({
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
         <Link href={`/coaches/${coach.id}`} className="text-link text-sm">
-          Back to {name}
+          {tr("Back to {name}", { name })}
         </Link>
         <p className="mt-3 text-xs font-semibold uppercase tracking-widest text-accent">
           <T>Free intro session</T>
         </p>
-        <h1 className="mt-1 text-5xl">Meet {firstName}</h1>
+        <h1 className="mt-1 text-5xl">{tr("Meet {name}", { name: firstName })}</h1>
         <p className="mt-2 text-muted">
           <T>
             A short, free call or meeting to see if you&apos;re a good fit.

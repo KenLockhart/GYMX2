@@ -7,6 +7,7 @@ import type { Messages } from "@/i18n/messages";
 import { getLocale, getT } from "@/i18n/server";
 import { hasTrainerCapability, requireAccount } from "@/lib/auth";
 import { redirect } from "next/navigation";
+import { dayKey } from "@/lib/achievements";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { deleteTask, setTaskCompleted } from "./actions";
@@ -73,7 +74,7 @@ function AssignmentCard({
             task.coach?.display_name,
             assignment.due_on && t.due(formatDate(assignment.due_on, locale)),
             assignment.completed_at &&
-              t.done(formatDate(assignment.completed_at, locale)),
+              t.done(formatDate(dayKey(assignment.completed_at), locale)),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -238,7 +239,7 @@ async function CoachTasks({
                     className={row.completed_at ? "text-success" : "text-muted"}
                   >
                     {row.completed_at
-                      ? t.done(formatDate(row.completed_at, locale))
+                      ? t.done(formatDate(dayKey(row.completed_at), locale))
                       : row.due_on
                         ? t.due(formatDate(row.due_on, locale))
                         : t.notDoneYet}
