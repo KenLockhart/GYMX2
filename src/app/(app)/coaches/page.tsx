@@ -105,7 +105,16 @@ export default async function CoachesPage({
         </p>
       ) : cards.length === 0 ? (
         <p className="rounded-lg border border-border bg-surface p-4 text-muted">
-          <T>No coaches have joined GYMX2 yet.</T>
+          {nutritionOnly ? (
+            <>
+              <T>No nutrition education coaches are listed yet.</T>{" "}
+              <Link href="/coaches" className="text-link">
+                <T>See all coaches</T>
+              </Link>
+            </>
+          ) : (
+            <T>No coaches have joined GYMX2 yet.</T>
+          )}
         </p>
       ) : (
         <CoachDiscovery cards={cards} canSave={isMember} />

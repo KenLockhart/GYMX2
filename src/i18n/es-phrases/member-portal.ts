@@ -56,6 +56,11 @@ export const memberPortal: Record<string, string> = {
   "Checkout pending": "Pago pendiente",
 
   // Coach pages.
+  "No nutrition education coaches are listed yet.":
+    "Todavía no hay coaches de educación nutricional en la lista.",
+  "See all coaches": "Ver todos los coaches",
+  "Back to {name}": "Volver a {name}",
+  "Meet {name}": "Conoce a {name}",
   "You're in! Welcome to {plan}. Manage your membership any time in":
     "¡Ya estás dentro! Bienvenido a {plan}. Administra tu membresía cuando quieras en",
   "{days}-day free trial": "Prueba gratis de {days} días",
