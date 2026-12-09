@@ -55,6 +55,21 @@ export const memberPortal: Record<string, string> = {
   "Payment needs attention": "El pago requiere atención",
   "Checkout pending": "Pago pendiente",
 
+  // Assigned meal plans.
+  "Member resources": "Recursos para miembros",
+  "Assigned meal plans": "Planes de comidas asignados",
+  "These are fixed nutrition education versions assigned to your account. Test-only resources are limited to the authorized test scope and do not indicate verified professional credentials. They are separate from your personal food and water journal.":
+    "Estas son versiones fijas de educación nutricional asignadas a tu cuenta. Los recursos solo de prueba se limitan al alcance de prueba autorizado y no indican credenciales profesionales verificadas. Son independientes de tu diario personal de comida y agua.",
+  "Open your private food and water journal": "Abrir tu diario privado de comida y agua",
+  "When a linked nutrition professional sends you a meal plan, it will appear here.":
+    "Cuando un profesional de nutrición vinculado te envíe un plan de comidas, aparecerá aquí.",
+  "{days} days": "{days} días",
+  recalled: "retirado",
+  "Shared by {name}": "Compartido por {name}",
+  "View plan status": "Ver estado del plan",
+  "Assigned content is general nutrition education, not individualized medical advice or treatment.":
+    "El contenido asignado es educación nutricional general, no consejo ni tratamiento médico individualizado.",
+
   // Coach pages.
   "No nutrition education coaches are listed yet.":
     "Todavía no hay coaches de educación nutricional en la lista.",
