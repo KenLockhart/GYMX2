@@ -1,7 +1,7 @@
 // Coach registration journey: choose Coach → pay the Coach membership → verify email → onboarding →
 // activation. Pure rules shared by the server pages, actions and tests.
 
-export const COACH_JOIN_PATH = "/join/coach";
+export const PROFESSIONAL_JOIN_PATH = "/join";
 
 // The days a self-registered Coach stays in good standing after their membership lapses. From the
 // next day their public profile is hidden until payment is current (owner decision, 2026-12-09).
@@ -93,6 +93,6 @@ export function coachMembershipNotice(
 // Where a signup should continue. Coach applicants always go to Coach registration so that email
 // verification can never land them on the Member plan page.
 export function signupNextPath(accountType: string, requestedNext: string) {
-  if (accountType === "coach") return COACH_JOIN_PATH;
+  if (accountType === "coach") return PROFESSIONAL_JOIN_PATH;
   return requestedNext;
 }

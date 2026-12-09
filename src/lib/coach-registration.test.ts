@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COACH_JOIN_PATH,
+  PROFESSIONAL_JOIN_PATH,
   COACH_LAPSE_GRACE_DAYS,
   coachJoinStep,
   coachMembershipNotice,
@@ -33,8 +33,8 @@ describe("Coach applicants", () => {
   });
 
   it("always continues a Coach signup to Coach registration, never the Member plan page", () => {
-    expect(signupNextPath("coach", "/membership?issue=required")).toBe(COACH_JOIN_PATH);
-    expect(signupNextPath("coach", "/dashboard")).toBe("/join/coach");
+    expect(signupNextPath("coach", "/membership?issue=required")).toBe(PROFESSIONAL_JOIN_PATH);
+    expect(signupNextPath("coach", "/dashboard")).toBe("/join");
     expect(signupNextPath("member", "/dashboard")).toBe("/dashboard");
   });
 });

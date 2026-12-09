@@ -4,7 +4,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import {
-  COACH_JOIN_PATH,
+  PROFESSIONAL_JOIN_PATH,
   type CoachActivationState,
   isCoachApplicant,
 } from "@/lib/coach-registration";
@@ -72,10 +72,10 @@ export async function requireAccount(options: AccountOptions = {}) {
   const account = await requireAuthenticatedAccount();
   // A Coach applicant pays the Coach membership in Coach registration. They must never be sent to
   // the Member plan page.
-  if (isCoachApplicant(account.profile)) redirect(COACH_JOIN_PATH);
+  if (isCoachApplicant(account.profile)) redirect(PROFESSIONAL_JOIN_PATH);
   if (account.profile.role === "coach" && !options.allowCoachOnboarding) {
     const activation = await getCoachActivation(account.profile.id);
-    if (activation && !activation.activated_at) redirect(COACH_JOIN_PATH);
+    if (activation && !activation.activated_at) redirect(PROFESSIONAL_JOIN_PATH);
   }
   if (account.profile.role === "member") {
     const access = await getPlatformEntitlement(account.profile.id);

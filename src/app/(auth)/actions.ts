@@ -7,7 +7,7 @@ import { rememberLocale } from "@/i18n/actions";
 import { isLocale } from "@/i18n/config";
 import { REFERRAL_COOKIE } from "@/lib/affiliates";
 import { getSiteUrl } from "@/lib/supabase/env";
-import { COACH_JOIN_PATH, signupNextPath } from "@/lib/coach-registration";
+import { PROFESSIONAL_JOIN_PATH, signupNextPath } from "@/lib/coach-registration";
 import {
   COACH_REGISTRATION_COOKIE,
   COACH_REGISTRATION_TTL_SECONDS,
@@ -156,10 +156,10 @@ export async function signUp(
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
-        path: COACH_JOIN_PATH,
+        path: PROFESSIONAL_JOIN_PATH,
         maxAge: COACH_REGISTRATION_TTL_SECONDS,
       });
-      redirect(COACH_JOIN_PATH);
+      redirect(PROFESSIONAL_JOIN_PATH);
     }
   }
   return { verification: { email, next, resendAfter: Date.now() + 60_000 } };

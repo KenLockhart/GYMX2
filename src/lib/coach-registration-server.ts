@@ -7,6 +7,10 @@ import {
   verifyCoachRegistrationToken,
 } from "@/lib/coach-registration-token";
 import { getPlatformBillingState, getPlatformEntitlement } from "@/lib/platform-membership-server";
+import {
+  professionalTierCovers,
+  type ProfessionalPlatformTier,
+} from "@/lib/platform-memberships";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // The signed-out applicant this browser registered, if the claim is valid and the account is still
@@ -39,26 +43,32 @@ export async function readCoachRegistrationApplicant(): Promise<
 
 // Payment status always comes from the database rows the Stripe webhook/server sync writes (or an
 // Admin test grant), never from the URL.
-export async function coachMembershipStatus(accountId: string) {
+export async function coachMembershipStatus(
+  accountId: string,
+  plan: ProfessionalPlatformTier = "coach",
+) {
   const [entitlement, billing] = await Promise.all([
     getPlatformEntitlement(accountId),
     getPlatformBillingState(accountId),
   ]);
-  const paid = entitlement.ok && entitlement.entitlement?.tier === "coach";
+  const paid = entitlement.ok && professionalTierCovers(entitlement.entitlement?.tier, plan);
   const state = billing.ok ? billing.state : null;
   const latest = state?.latestSubscription ?? null;
   return {
     ok: entitlement.ok && billing.ok,
     paid,
     checkoutOpen: Boolean(
-      state?.checkoutAttempt?.tier === "coach" &&
+      state?.checkoutAttempt?.tier === plan &&
         (!latest || ["canceled", "incomplete_expired"].includes(latest.status)),
     ),
     // A Stripe subscription that exists but isn't active needs the billing portal, not a new checkout.
     needsBillingAttention: Boolean(
       latest && !paid && !["canceled", "incomplete_expired"].includes(latest.status),
     ),
-    // Another platform plan (for example Premium) is active: it has to end before Coach billing starts.
-    otherPlanActive: Boolean(state?.activeSubscription && state.activeSubscription.tier !== "coach"),
+    // Another platform plan (for example Premium) is active: it has to end before professional
+    // billing starts, so nobody pays twice.
+    otherPlanActive: Boolean(
+      state?.activeSubscription && !professionalTierCovers(state.activeSubscription.tier, plan),
+    ),
   };
 }

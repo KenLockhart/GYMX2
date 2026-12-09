@@ -73,7 +73,7 @@ export default async function CoachProfileEditorPage({
       {activation && !activation.activated_at && (
         <p role="status" className="mb-6 rounded-lg border border-accent bg-surface p-4 text-sm">
           <T>Coach onboarding: complete your profile, services and professional details, then choose Finish onboarding and go live. Credentials are optional and are reviewed separately; you can add them now or later.</T>{" "}
-          <Link href="/join/coach" className="text-link">
+          <Link href="/join" className="text-link">
             <T>Back to your registration checklist</T>
           </Link>
         </p>

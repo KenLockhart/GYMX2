@@ -59,7 +59,7 @@ describe("Coach registration routing", () => {
       coach_requested: true,
       requested_professional_classification: "fitness_trainer",
     };
-    await expect(requireAccount()).rejects.toThrow("redirect:/join/coach");
+    await expect(requireAccount()).rejects.toThrow("redirect:/join");
     expect(mocks.redirect).not.toHaveBeenCalledWith(expect.stringContaining("/membership"));
     expect(mocks.entitlement).not.toHaveBeenCalled();
   });
@@ -73,7 +73,7 @@ describe("Coach registration routing", () => {
     mocks.profile = { ...base, role: "coach" };
     mocks.activation = { activated_at: null, onboarding_completed_at: null, membership_lapsed_at: null };
     await expect(requireCoachOnboarding()).resolves.toMatchObject({ profile: { role: "coach" } });
-    await expect(requireAccount()).rejects.toThrow("redirect:/join/coach");
+    await expect(requireAccount()).rejects.toThrow("redirect:/join");
   });
 
   it("lets an activated Coach in without any credential check or Member payment", async () => {

@@ -11,8 +11,12 @@ import {
   reconcilePlatformMembership,
 } from "@/lib/platform-membership-server";
 import { redirect } from "next/navigation";
-import { MEMBER_PLATFORM_PLANS, platformPlan } from "@/lib/platform-memberships";
-import { COACH_JOIN_PATH, isCoachApplicant } from "@/lib/coach-registration";
+import {
+  isProfessionalTier,
+  MEMBER_PLATFORM_PLANS,
+  platformPlan,
+} from "@/lib/platform-memberships";
+import { PROFESSIONAL_JOIN_PATH, isCoachApplicant } from "@/lib/coach-registration";
 import { formatMoney } from "@/lib/armory";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import {
@@ -36,7 +40,7 @@ export default async function PlatformMembershipPage({
 }) {
   const { profile } = await requireAuthenticatedAccount();
   // Coach applicants pay the Coach membership in Coach registration, never on the Member plan page.
-  if (isCoachApplicant(profile)) redirect(COACH_JOIN_PATH);
+  if (isCoachApplicant(profile)) redirect(PROFESSIONAL_JOIN_PATH);
   const params = await searchParams;
   const checkout = requestedValue(params.checkout);
   const portalReturn = requestedValue(params.plan);
@@ -156,7 +160,7 @@ export default async function PlatformMembershipPage({
               <FormStatus />
             </ActionForm>
 
-            {active.tier === "coach" ? null : active.cancel_at_period_end ? (
+            {isProfessionalTier(active.tier) ? null : active.cancel_at_period_end ? (
               <ActionForm
                 action={resumePlatformPlan}
                 confirmMessage={tr("Resume your platform membership and monthly billing?")}
@@ -179,7 +183,7 @@ export default async function PlatformMembershipPage({
               </ActionForm>
             )}
 
-            {active.tier !== "coach" && (active.tier === "regular" || accountCanChooseRegular) && (
+            {!isProfessionalTier(active.tier) && (active.tier === "regular" || accountCanChooseRegular) && (
               <ActionForm
                 action={openPlatformBillingPortal}
                 confirmMessage={tr("Stripe will show the new amount and any proration before you confirm the plan change.")}

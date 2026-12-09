@@ -8,7 +8,7 @@ import {
   hasTrainerCapability,
   requireAccount,
 } from "@/lib/auth";
-import { COACH_JOIN_PATH, coachMembershipNotice } from "@/lib/coach-registration";
+import { PROFESSIONAL_JOIN_PATH, coachMembershipNotice } from "@/lib/coach-registration";
 import { CoachDashboard } from "@/components/coach-dashboard";
 import { MemberDashboard } from "@/components/member-dashboard";
 import { PendingMemberIntakeBanner } from "@/components/pending-member-intake-banner";
@@ -64,7 +64,7 @@ export default async function DashboardPage() {
             </>
           )}
         </p>
-        <Link href={COACH_JOIN_PATH} className="btn-primary mt-3 inline-block px-4 py-2 text-sm">
+        <Link href={PROFESSIONAL_JOIN_PATH} className="btn-primary mt-3 inline-block px-4 py-2 text-sm">
           <T>Update Coach billing</T>
         </Link>
       </div>

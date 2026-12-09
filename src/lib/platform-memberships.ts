@@ -36,12 +36,27 @@ export const PLATFORM_PLANS = [
 ] as const;
 
 export type PlatformTier = (typeof PLATFORM_PLANS)[number]["tier"];
-export type MemberPlatformTier = Exclude<PlatformTier, "coach">;
+// Professional plans are paid during professional registration (/join), never on the Member plan
+// page. The database also accepts the Nutritionist and Coach + Nutritionist tiers; they are added
+// here when those journeys ship.
+export const PROFESSIONAL_PLATFORM_TIERS = ["coach"] as const satisfies readonly PlatformTier[];
+export type ProfessionalPlatformTier = (typeof PROFESSIONAL_PLATFORM_TIERS)[number];
+export type MemberPlatformTier = Exclude<PlatformTier, ProfessionalPlatformTier>;
 
-// The plans a Member can choose on /membership. The Coach plan is sold only in Coach registration.
+export function isProfessionalTier(value: unknown): value is ProfessionalPlatformTier {
+  return PROFESSIONAL_PLATFORM_TIERS.some((tier) => tier === value);
+}
+
+// Mirrors private.professional_tier_covers: the combined plan covers both disciplines.
+export function professionalTierCovers(paid: string | null | undefined, plan: string) {
+  if (!paid) return false;
+  return paid === plan || (paid === "coach_nutritionist" && (plan === "coach" || plan === "nutritionist"));
+}
+
+// The plans a Member can choose on /membership.
 export const MEMBER_PLATFORM_PLANS = PLATFORM_PLANS.filter(
   (plan): plan is Extract<(typeof PLATFORM_PLANS)[number], { tier: MemberPlatformTier }> =>
-    plan.tier !== "coach",
+    !isProfessionalTier(plan.tier),
 );
 
 export function isMemberPlatformTier(value: unknown): value is MemberPlatformTier {

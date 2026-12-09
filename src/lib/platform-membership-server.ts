@@ -6,6 +6,7 @@ import { getStripe, isStripeConfigured } from "@/lib/stripe";
 import {
   hasCurrentPaidPlatformMembership,
   isPlatformTier,
+  isProfessionalTier,
   tierIncludes,
   platformPlan,
   platformTierForPrice,
@@ -24,16 +25,17 @@ const PRICE_ENV: Record<PlatformTier, string> = {
 const PORTAL_CONFIGURATION_ENV = {
   member: "STRIPE_PLATFORM_MEMBER_PORTAL_CONFIGURATION_ID",
   premium: "STRIPE_PLATFORM_PREMIUM_PORTAL_CONFIGURATION_ID",
-  // A Coach's billing portal must not offer the Member plans.
-  coach: "STRIPE_PLATFORM_COACH_PORTAL_CONFIGURATION_ID",
+  // Professional plans (Coach, Nutritionist, Coach + Nutritionist) share one portal that never
+  // offers the Member plans or plan switching.
+  professional: "STRIPE_PLATFORM_PROFESSIONAL_PORTAL_CONFIGURATION_ID",
 } as const;
 
 export type PlatformPortalKind = keyof typeof PORTAL_CONFIGURATION_ENV;
 
-// Where Stripe returns after a checkout. A Coach applicant always returns to Coach registration,
-// never to the Member plan page.
+// Where Stripe returns after a checkout. A professional applicant always returns to professional
+// registration, never to the Member plan page.
 export function platformCheckoutReturnPaths(tier: PlatformTier) {
-  const base = tier === "coach" ? "/join/coach" : "/membership";
+  const base = isProfessionalTier(tier) ? "/join" : "/membership";
   return {
     success: `${base}?checkout=complete&session_id={CHECKOUT_SESSION_ID}`,
     cancel: `${base}?checkout=cancelled`,
@@ -1248,7 +1250,7 @@ export async function createPlatformBillingPortalSession(
       : await getOwnedCurrentStripeSubscription(memberId);
   // A Coach subscription always uses the Coach portal, which never offers the Member plans.
   const configuration =
-    current.tier === "coach" ? configuredPortalId("coach") : requestedConfiguration;
+    isProfessionalTier(current.tier) ? configuredPortalId("professional") : requestedConfiguration;
   const returnUrl = `${getSiteUrl()}${options.returnPath ?? "/membership"}`;
   let flowData: Stripe.BillingPortal.SessionCreateParams.FlowData | undefined;
 
@@ -1266,8 +1268,8 @@ export async function createPlatformBillingPortalSession(
       intent.tier === current.tier ||
       (intent.tier === "regular" && !options.allowRegularPlan) ||
       // Plan changes never move anyone onto or off the Coach plan through the portal.
-      intent.tier === "coach" ||
-      current.tier === "coach"
+      isProfessionalTier(intent.tier) ||
+      isProfessionalTier(current.tier)
     ) {
       throw new PlatformMembershipError("invalid_subscription");
     }

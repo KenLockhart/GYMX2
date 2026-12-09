@@ -74,7 +74,7 @@ describe("signup email verification actions", () => {
     expect(result).toMatchObject({
       verification: {
         email: "jen@example.com",
-        next: "/join/coach",
+        next: "/join",
         resendAfter: expect.any(Number),
       },
     });
@@ -88,7 +88,7 @@ describe("signup email verification actions", () => {
           requested_professional_region: "",
           locale: "es",
         }),
-        emailRedirectTo: "https://gymx2.test/auth/confirm?next=%2Fjoin%2Fcoach",
+        emailRedirectTo: "https://gymx2.test/auth/confirm?next=%2Fjoin",
       }),
     }));
     expect(mocks.rememberLocale).toHaveBeenCalledWith("es");
@@ -127,13 +127,13 @@ describe("signup email verification actions", () => {
       password: "not-returned-123",
       account_type: "coach",
       next: "/membership?issue=required",
-    }))).rejects.toThrow("redirect:/join/coach");
-    expect(mocks.redirect).toHaveBeenCalledWith("/join/coach");
+    }))).rejects.toThrow("redirect:/join");
+    expect(mocks.redirect).toHaveBeenCalledWith("/join");
     expect(mocks.redirect).not.toHaveBeenCalledWith(expect.stringContaining("/membership"));
     expect(set).toHaveBeenCalledWith(
       "gymx2_coach_registration",
       expect.any(String),
-      expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/join/coach", maxAge: 86400 }),
+      expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/join", maxAge: 86400 }),
     );
     vi.unstubAllEnvs();
   });
@@ -154,7 +154,7 @@ describe("signup email verification actions", () => {
     }));
     expect(set).not.toHaveBeenCalled();
     expect(mocks.redirect).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ verification: { next: "/join/coach" } });
+    expect(result).toMatchObject({ verification: { next: "/join" } });
     vi.unstubAllEnvs();
   });
 
@@ -178,7 +178,7 @@ describe("signup email verification actions", () => {
       account_type === "member"
         ? "/dashboard"
         : account_type === "coach"
-          ? "/join/coach"
+          ? "/join"
           : "/profile";
     expect(client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({
       options: expect.objectContaining({

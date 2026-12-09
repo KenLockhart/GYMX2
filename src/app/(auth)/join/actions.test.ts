@@ -87,7 +87,7 @@ describe("Coach checkout", () => {
     expect(mocks.portal).toHaveBeenCalledWith(
       "u1",
       { type: "manage" },
-      { allowRegularPlan: false, portal: "coach", returnPath: "/join/coach" },
+      { allowRegularPlan: false, portal: "professional", returnPath: "/join" },
     );
   });
 });

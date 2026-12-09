@@ -6,7 +6,9 @@ import {
   platformTierForPrice,
   isMemberPlatformTier,
   isPlatformTier,
+  isProfessionalTier,
   MEMBER_PLATFORM_PLANS,
+  professionalTierCovers,
   tierIncludes,
 } from "./platform-memberships";
 
@@ -42,6 +44,18 @@ describe("platform plans", () => {
     expect(tierIncludes("coach", "coach")).toBe(true);
     expect(tierIncludes("premium", "coach")).toBe(false);
     expect(tierIncludes("regular", "coach")).toBe(false);
+  });
+
+  it("lets the combined professional plan cover both disciplines, never the reverse", () => {
+    expect(professionalTierCovers("coach", "coach")).toBe(true);
+    expect(professionalTierCovers("coach_nutritionist", "coach")).toBe(true);
+    expect(professionalTierCovers("coach_nutritionist", "nutritionist")).toBe(true);
+    expect(professionalTierCovers("coach", "nutritionist")).toBe(false);
+    expect(professionalTierCovers("coach", "coach_nutritionist")).toBe(false);
+    expect(professionalTierCovers("premium", "coach")).toBe(false);
+    expect(professionalTierCovers(null, "coach")).toBe(false);
+    expect(isProfessionalTier("coach")).toBe(true);
+    expect(isProfessionalTier("premium")).toBe(false);
   });
 
   it("keeps the Coach plan out of the Member plan list", () => {

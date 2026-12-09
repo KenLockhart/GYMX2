@@ -9,7 +9,7 @@ import { getCoachActivation, getCurrentAccount } from "@/lib/auth";
 import { profileCompletion } from "@/lib/coach-draft";
 import { loadDraft } from "@/lib/coach-profile-server";
 import {
-  COACH_JOIN_PATH,
+  PROFESSIONAL_JOIN_PATH,
   coachJoinStep,
   coachMembershipNotice,
   isCoachApplicant,
@@ -105,7 +105,7 @@ export default async function CoachJoinPage({
           <T>Your Coach membership is paid. Enter the code we emailed you, or use the link in that email. You&apos;ll go straight into Coach onboarding.</T>
         </p>
         <SignupForm
-          next={COACH_JOIN_PATH}
+          next={PROFESSIONAL_JOIN_PATH}
           initialAccountType="coach"
           startWithVerification
           initialVerificationEmail={applicant.email}
@@ -223,7 +223,7 @@ export default async function CoachJoinPage({
         {!account && (
           <p className="text-sm text-muted">
             <T>Already paid or verified?</T>{" "}
-            <Link href={`/login?next=${encodeURIComponent(COACH_JOIN_PATH)}`} className="text-link">
+            <Link href={`/login?next=${encodeURIComponent(PROFESSIONAL_JOIN_PATH)}`} className="text-link">
               <T>Log in</T>
             </Link>
           </p>

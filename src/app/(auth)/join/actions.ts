@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { getCoachActivation, getCurrentAccount } from "@/lib/auth";
-import { COACH_JOIN_PATH, isCoachApplicant } from "@/lib/coach-registration";
+import { PROFESSIONAL_JOIN_PATH, isCoachApplicant } from "@/lib/coach-registration";
 import { readCoachRegistrationApplicant } from "@/lib/coach-registration-server";
 import {
   createPlatformBillingPortalSession,
@@ -78,13 +78,13 @@ export async function openCoachBilling(
 ): Promise<ActionState> {
   void _formData;
   const account = await getCurrentAccount();
-  if (!account) redirect(`/login?next=${encodeURIComponent(COACH_JOIN_PATH)}`);
+  if (!account) redirect(`/login?next=${encodeURIComponent(PROFESSIONAL_JOIN_PATH)}`);
   let portalUrl: string;
   try {
     portalUrl = await createPlatformBillingPortalSession(
       account.profile.id,
       { type: "manage" },
-      { allowRegularPlan: false, portal: "coach", returnPath: COACH_JOIN_PATH },
+      { allowRegularPlan: false, portal: "professional", returnPath: PROFESSIONAL_JOIN_PATH },
     );
   } catch (error) {
     return { error: coachCheckoutMessage(error) };

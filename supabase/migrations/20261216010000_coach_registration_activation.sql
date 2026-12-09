@@ -3,7 +3,9 @@
 -- Account states are kept apart:
 --   role                profiles.role ('member' while applying, 'coach' once registered)
 --   email verification  auth.users.email_confirmed_at
---   membership payment  platform_memberships / platform_test_entitlements, tier 'coach'
+--   membership payment  platform_memberships / platform_test_entitlements, a professional tier
+--                       ('coach', 'nutritionist' or 'coach_nutritionist') matching the plan chosen
+--                       at signup (coach_activations.plan once registered)
 --   onboarding          coach_activations.onboarding_completed_at
 --   activation          coach_activations.activated_at
 --   credential reviews  coach_credentials.status, one per credential
@@ -11,19 +13,36 @@
 -- credential. Coaches made by an Admin before this change have no coach_activations row and keep
 -- today's behaviour (no Coach fee, no lapse rule, Admin profile review).
 
--- 1. A Coach tier on the existing platform membership ---------------------------------------------
+-- 1. Professional tiers on the existing platform membership ----------------------------------------
+-- One subscription per account. A professional plan is Coach, Nutritionist or Coach + Nutritionist
+-- (one combined subscription, never two). The app sells only the Coach plan until the Nutritionist
+-- and combined journeys ship; the database accepts all three so they need no second tier change.
 alter table public.platform_memberships drop constraint platform_memberships_tier_check;
 alter table public.platform_memberships add constraint platform_memberships_tier_check
-  check (tier in ('regular', 'premium', 'coach'));
+  check (tier in ('regular', 'premium', 'coach', 'nutritionist', 'coach_nutritionist'));
 alter table public.platform_test_entitlements drop constraint platform_test_entitlements_tier_check;
 alter table public.platform_test_entitlements add constraint platform_test_entitlements_tier_check
-  check (tier in ('regular', 'premium', 'coach'));
+  check (tier in ('regular', 'premium', 'coach', 'nutritionist', 'coach_nutritionist'));
 alter table public.platform_checkout_attempts drop constraint platform_checkout_attempts_tier_check;
 alter table public.platform_checkout_attempts add constraint platform_checkout_attempts_tier_check
-  check (tier in ('regular', 'premium', 'coach'));
+  check (tier in ('regular', 'premium', 'coach', 'nutritionist', 'coach_nutritionist'));
 
--- The Coach membership costs more than Premium and includes Premium shopping access, so a Coach
--- never needs a second platform subscription (only one may be active per account).
+-- Whether a paid tier covers a professional plan: the combined plan covers both disciplines.
+create function private.professional_tier_covers(paid_tier text, plan text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select paid_tier = plan
+    or (paid_tier = 'coach_nutritionist' and plan in ('coach', 'nutritionist'));
+$$;
+revoke all on function private.professional_tier_covers(text, text) from public, anon;
+grant execute on function private.professional_tier_covers(text, text) to authenticated, service_role;
+
+-- Professional memberships cost more than Premium and include Premium shopping access, so a
+-- professional never needs a second platform subscription (only one may be active per account).
+-- minimum_tier 'coach' / 'nutritionist' / 'coach_nutritionist' asks for that professional plan.
 create or replace function private.has_platform_tier(target_member_id uuid, minimum_tier text)
 returns boolean
 language sql
@@ -49,21 +68,35 @@ as $$
       select 1
       from public.platform_test_entitlements pte
       where pte.member_id = target_member_id
-        and pte.tier in ('regular', 'premium', 'coach')
+        and pte.tier in ('regular', 'premium', 'coach', 'nutritionist', 'coach_nutritionist')
         and pte.revoked_at is null
     )
-    when minimum_tier in ('premium', 'coach') then exists (
+    when minimum_tier = 'premium' then exists (
       select 1
       from public.platform_memberships pm
       where pm.member_id = target_member_id
-        and (pm.tier = 'coach' or (minimum_tier = 'premium' and pm.tier = 'premium'))
+        and pm.tier in ('premium', 'coach', 'nutritionist', 'coach_nutritionist')
         and pm.status = 'active'
         and pm.current_period_end > now()
     ) or exists (
       select 1
       from public.platform_test_entitlements pte
       where pte.member_id = target_member_id
-        and (pte.tier = 'coach' or (minimum_tier = 'premium' and pte.tier = 'premium'))
+        and pte.tier in ('premium', 'coach', 'nutritionist', 'coach_nutritionist')
+        and pte.revoked_at is null
+    )
+    when minimum_tier in ('coach', 'nutritionist', 'coach_nutritionist') then exists (
+      select 1
+      from public.platform_memberships pm
+      where pm.member_id = target_member_id
+        and private.professional_tier_covers(pm.tier, minimum_tier)
+        and pm.status = 'active'
+        and pm.current_period_end > now()
+    ) or exists (
+      select 1
+      from public.platform_test_entitlements pte
+      where pte.member_id = target_member_id
+        and private.professional_tier_covers(pte.tier, minimum_tier)
         and pte.revoked_at is null
     )
     else false
@@ -95,7 +128,7 @@ declare
   new_request_id uuid;
   new_expiry timestamptz;
 begin
-  if target_tier not in ('regular', 'premium', 'coach') then
+  if target_tier not in ('regular', 'premium', 'coach', 'nutritionist', 'coach_nutritionist') then
     raise exception 'Invalid platform tier';
   end if;
 
@@ -179,7 +212,7 @@ declare
   saved_event_created bigint;
   saved_revision bigint;
 begin
-  if target_tier not in ('regular', 'premium', 'coach') then
+  if target_tier not in ('regular', 'premium', 'coach', 'nutritionist', 'coach_nutritionist') then
     raise exception 'Invalid platform tier';
   end if;
   if target_status not in (
@@ -267,6 +300,8 @@ create table public.coach_activations (
   coach_id uuid primary key references public.profiles (id) on delete cascade,
   registration_source text not null default 'self_service'
     check (registration_source = 'self_service'),
+  -- The professional plan chosen at signup. It decides which paid tier keeps the account current.
+  plan text not null default 'coach' check (plan in ('coach', 'nutritionist', 'coach_nutritionist')),
   registered_at timestamptz not null default now(),
   onboarding_completed_at timestamptz,
   activated_at timestamptz,
@@ -283,7 +318,36 @@ create policy "Coaches and admins read activation state"
 on public.coach_activations for select to authenticated
 using (coach_id = (select auth.uid()) or (select private.is_admin()));
 
--- A paid, current Coach membership (Stripe-confirmed row or an Admin test grant).
+-- The professional plan an account pays for: the registered plan, or for an applicant the plan
+-- implied by the disciplines requested at signup (both = combined). Null for everyone else.
+create function private.registration_plan(target_user_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select a.plan from public.coach_activations a where a.coach_id = target_user_id),
+    (
+      select case
+        when bool_or(c.capability = 'fitness_training') and bool_or(c.capability = 'nutrition_education')
+          then 'coach_nutritionist'
+        when bool_or(c.capability = 'nutrition_education') then 'nutritionist'
+        when bool_or(c.capability = 'fitness_training') then 'coach'
+      end
+      from public.coach_professional_capabilities c
+      join public.profiles p on p.id = c.coach_id
+      where c.coach_id = target_user_id
+        and p.role::text = 'member'
+        and p.coach_requested
+        and c.source in ('signup', 'nutrition_application')
+    )
+  );
+$$;
+
+-- A paid, current membership for the account's professional plan (Stripe-confirmed row or an
+-- Admin test grant). A Coach plan never pays for a Nutritionist or combined plan.
 create function private.coach_membership_paid(target_coach_id uuid)
 returns boolean
 language sql
@@ -291,7 +355,9 @@ stable
 security definer
 set search_path = ''
 as $$
-  select not exists (
+  with plan as (select private.registration_plan(target_coach_id) as value)
+  select plan.value is not null
+    and not exists (
       select 1 from public.platform_membership_deletion_locks pdl
       where pdl.member_id = target_coach_id
     )
@@ -299,17 +365,18 @@ as $$
       exists (
         select 1 from public.platform_memberships pm
         where pm.member_id = target_coach_id
-          and pm.tier = 'coach'
+          and private.professional_tier_covers(pm.tier, plan.value)
           and pm.status = 'active'
           and pm.current_period_end > now()
       )
       or exists (
         select 1 from public.platform_test_entitlements pte
         where pte.member_id = target_coach_id
-          and pte.tier = 'coach'
+          and private.professional_tier_covers(pte.tier, plan.value)
           and pte.revoked_at is null
       )
-    );
+    )
+  from plan;
 $$;
 
 -- Owner rule: after the Coach membership lapses the account stays in good standing for 30 days.
@@ -331,9 +398,10 @@ as $$
       select greatest(
         a.membership_lapsed_at,
         (select max(pm.current_period_end) from public.platform_memberships pm
-          where pm.member_id = a.coach_id and pm.tier = 'coach' and pm.status = 'active'),
+          where pm.member_id = a.coach_id and pm.status = 'active'
+            and private.professional_tier_covers(pm.tier, a.plan)),
         (select max(pte.revoked_at) from public.platform_test_entitlements pte
-          where pte.member_id = a.coach_id and pte.tier = 'coach')
+          where pte.member_id = a.coach_id and private.professional_tier_covers(pte.tier, a.plan))
       ) > now() - interval '30 days'
       from public.coach_activations a
       where a.coach_id = target_coach_id
@@ -360,10 +428,11 @@ as $$
     ) and private.coach_in_good_standing(target_coach_id)
   end;
 $$;
-revoke all on function private.coach_membership_paid(uuid), private.coach_in_good_standing(uuid),
-  private.coach_publicly_visible(uuid) from public, anon;
-grant execute on function private.coach_membership_paid(uuid), private.coach_in_good_standing(uuid),
-  private.coach_publicly_visible(uuid) to authenticated, service_role;
+revoke all on function private.registration_plan(uuid), private.coach_membership_paid(uuid),
+  private.coach_in_good_standing(uuid), private.coach_publicly_visible(uuid) from public, anon;
+grant execute on function private.registration_plan(uuid), private.coach_membership_paid(uuid),
+  private.coach_in_good_standing(uuid), private.coach_publicly_visible(uuid)
+  to authenticated, service_role;
 
 -- Records when a self-registered Coach's membership stops being paid (Stripe-synced rows only).
 create function private.track_coach_membership_lapse()
@@ -373,7 +442,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.tier <> 'coach' then
+  if new.tier not in ('coach', 'nutritionist', 'coach_nutritionist') then
     return new;
   end if;
   if new.status = 'active' and new.current_period_end > now() then
@@ -412,6 +481,7 @@ declare
   current_role_value public.user_role;
   requested boolean;
   requested_classification text;
+  plan_value text;
 begin
   if caller is null then
     raise exception 'Sign in first' using errcode = '42501';
@@ -439,8 +509,10 @@ begin
     return 'payment_required';
   end if;
 
+  -- Read the plan while the account is still an applicant; it is fixed from here on.
+  plan_value := private.registration_plan(caller);
   update public.profiles set role = 'coach', coach_requested = false where id = caller;
-  insert into public.coach_activations (coach_id) values (caller);
+  insert into public.coach_activations (coach_id, plan) values (caller, plan_value);
   return 'registered';
 end;
 $$;

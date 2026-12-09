@@ -1,6 +1,6 @@
 -- Coach self-registration, activation and per-credential review (spec section 11).
 begin;
-select plan(83);
+select plan(91);
 
 -- Test helper (rolled back with the test): a credential id by its unique title.
 create function public._t_cred(target_title text) returns uuid
@@ -331,6 +331,37 @@ set local role service_role;
 select is(public.notify_expiring_credentials(), 1, 'an approved credential expiring within 30 days triggers one reminder');
 select is(public.notify_expiring_credentials(), 0, 'the reminder is not repeated for the same expiry date');
 reset role;
+
+-- 13. Professional plans: one subscription per plan, the combined plan covers both ------------------
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
+  ('c0ac0000-0000-4000-8000-0000000000e1', 'reg-nutri@example.test', now(),
+   '{"display_name":"Nutri","account_type":"nutritionist","requested_professional_region":"NY"}'),
+  ('c0ac0000-0000-4000-8000-0000000000e2', 'reg-both@example.test', now(),
+   '{"display_name":"Both","account_type":"coach_nutritionist","requested_professional_region":"CA"}');
+select is((select plan from public.coach_activations where coach_id = 'c0ac0000-0000-4000-8000-0000000000c1'), 'coach',
+  'a registered Coach keeps the Coach plan chosen at signup');
+select is(private.registration_plan('c0ac0000-0000-4000-8000-0000000000e1'), 'nutritionist',
+  'a Nutritionist applicant needs the Nutritionist plan');
+select is(private.registration_plan('c0ac0000-0000-4000-8000-0000000000e2'), 'coach_nutritionist',
+  'a Coach + Nutritionist applicant needs one combined plan');
+select is(private.registration_plan('c0ac0000-0000-4000-8000-0000000000b1'), null,
+  'a Member has no professional plan');
+insert into public.platform_test_entitlements (member_id, tier, grant_reason, granted_by)
+values ('c0ac0000-0000-4000-8000-0000000000e1', 'coach', 'QA wrong plan', 'c0ac0000-0000-4000-8000-0000000000a1');
+select ok(not private.coach_membership_paid('c0ac0000-0000-4000-8000-0000000000e1'),
+  'a Coach plan never pays for a Nutritionist plan');
+insert into public.platform_test_entitlements (member_id, tier, grant_reason, granted_by)
+values ('c0ac0000-0000-4000-8000-0000000000e2', 'coach_nutritionist', 'QA combined', 'c0ac0000-0000-4000-8000-0000000000a1');
+select ok(private.coach_membership_paid('c0ac0000-0000-4000-8000-0000000000e2'),
+  'the combined plan is one payment for both disciplines');
+select ok(private.has_platform_tier('c0ac0000-0000-4000-8000-0000000000e2', 'coach')
+  and private.has_platform_tier('c0ac0000-0000-4000-8000-0000000000e2', 'nutritionist')
+  and private.has_platform_tier('c0ac0000-0000-4000-8000-0000000000e2', 'premium'),
+  'the combined plan covers Coach, Nutritionist and Premium access');
+select ok(not private.has_platform_tier('c0ac0000-0000-4000-8000-0000000000e1', 'nutritionist'),
+  'a Coach-tier payment does not grant the Nutritionist plan');
 
 select * from finish();
 rollback;

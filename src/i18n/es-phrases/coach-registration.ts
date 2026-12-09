@@ -1,4 +1,4 @@
-// Spanish for Coach registration (/join/coach), Coach onboarding and activation, the Coach
+// Spanish for Coach registration (/join), Coach onboarding and activation, the Coach
 // membership notices and the credential review statuses.
 export const coachRegistration: Record<string, string> = {
   "Your profile is hidden from members until your Coach membership is paid.":
