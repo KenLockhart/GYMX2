@@ -1,8 +1,8 @@
 "use server";
 
-import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { z } from "zod";
 import { refreshAffiliatePayouts } from "@/lib/affiliate-payouts";
 import {
   COMMISSION_HISTORY_PAGE_SIZE,
@@ -237,12 +237,31 @@ export async function removeAffiliate(
   return done("Affiliate removed. Existing referrals, earnings, and payout history are preserved.");
 }
 
+// Stripe errors that mean the request was refused and no transfer was made. Anything else
+// (network, rate limit, Stripe outage) might have sent money, so the claim is kept.
+const STRIPE_REFUSALS = new Set([
+  "StripeCardError",
+  "StripeInvalidRequestError",
+  "StripePermissionError",
+  "StripeAuthenticationError",
+]);
+
+const payoutAttemptSchema = z.object({
+  attempt_id: z.uuid(),
+  amount_cents: z.number().int().positive(),
+  commission_count: z.number().int().positive(),
+  status: z.enum(["processing", "paid", "released"]),
+  stripe_transfer_id: z.string().nullable(),
+  exception_count: z.number().int().nonnegative(),
+  resumed: z.boolean().optional(),
+});
+
 // Pays an affiliate everything that's ready, through a Stripe transfer to their account.
 export async function payAffiliate(
   _: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const { profile } = await requireAdmin();
+  await requireAdmin();
   const userId = idSchema.safeParse(formData.get("user_id"));
   if (!userId.success) return { error: "Choose an affiliate." };
   if (!isStripeConfigured()) return { error: "Stripe isn't set up." };
@@ -313,105 +332,158 @@ export async function payAffiliate(
   const payableRows = rows.filter(
     (row) => checked.eligibility.get(row.id) === "eligible",
   );
-  const total = payableRows.reduce((sum, row) => sum + row.amount_cents, 0);
-  if (payableRows.length === 0 || total <= 0) {
-    return { error: "There are no eligible commissions ready to pay." };
-  }
-  if (!affiliate?.stripe_account_id)
-    return { error: "They haven't set up payouts yet." };
-  if (total < settings.min_payout_cents) {
-    return {
-      error: `Only ${formatMoney(total)} is ready, below the ${formatMoney(settings.min_payout_cents)} minimum.`,
-    };
-  }
-  const enabled = await refreshAffiliatePayouts(
-    userId.data,
-    affiliate.stripe_account_id as string,
-  ).catch(() => false);
-  if (!enabled)
-    return {
-      error:
-        "Their Stripe account can't receive payouts yet. Ask them to finish setup.",
-    };
+  const readyTotal = payableRows.reduce((sum, row) => sum + row.amount_cents, 0);
 
-  // The same set of commissions always makes the same transfer, so a double click can't pay twice.
-  const key = createHash("sha256")
-    .update(payableRows.map((row) => row.id).join(","))
-    .digest("hex")
-    .slice(0, 40);
-  let transferId: string;
-  try {
-    const transfer = await getStripe().transfers.create(
-      {
-        amount: total,
-        currency: "usd",
-        destination: affiliate.stripe_account_id as string,
-        description: `GYMX2 affiliate commissions (${payableRows.length})`,
-        metadata: { affiliate_id: userId.data },
-      },
-      { idempotencyKey: `gymx2-affiliate-${key}` },
-    );
-    transferId = transfer.id;
-  } catch (error) {
-    console.error(error);
-    const code = (error as { code?: string }).code;
-    return {
-      error:
-        code === "balance_insufficient"
-          ? "GYMX2's Stripe balance doesn't have enough available to send this yet. Try again once recent sales settle."
-          : "Stripe couldn't send this payout. Please try again.",
-    };
+  // Reserve the commissions for one payout attempt before any money moves. A second click, a
+  // retry or a failed step gets the same open attempt back, so nothing can be paid twice.
+  const supabase = await createClient();
+  const claim = await supabase.rpc("admin_claim_affiliate_payout", {
+    target_affiliate_id: userId.data,
+    target_commission_ids: payableRows.map((row) => row.id),
+  });
+  if (claim.error) {
+    const { code, hint } = claim.error as { code?: string; hint?: string };
+    if (hint === "nothing_ready")
+      return { error: "There are no eligible commissions ready to pay." };
+    if (hint === "below_minimum") {
+      return {
+        error: `Only ${formatMoney(readyTotal)} is ready, below the ${formatMoney(settings.min_payout_cents)} minimum.`,
+      };
+    }
+    if (hint === "changed" || code === "40001") {
+      return { error: "Ready commissions changed while they were checked. Try again." };
+    }
+    console.error("Affiliate payout claim failed", claim.error);
+    return { error: "We couldn't reserve these commissions. No payout was sent." };
   }
+  const attempt = payoutAttemptSchema.safeParse(claim.data);
+  if (!attempt.success) {
+    console.error("Affiliate payout claim returned an unexpected shape");
+    return { error: "We couldn't reserve these commissions. No payout was sent." };
+  }
+  const { attempt_id: attemptId, amount_cents: amount } = attempt.data;
+  const transferGroup = `gymx2-affiliate-payout-${attemptId}`;
+  const stillReserved =
+    "The commissions stay reserved for this payout, so press Pay again to finish. It won't pay twice.";
 
-  const { data: payout, error: payoutError } = await db
-    .from("affiliate_payouts")
-    .insert({
-      affiliate_id: userId.data,
-      amount_cents: total,
-      stripe_transfer_id: transferId,
-      paid_by: profile.id,
-    })
-    .select("id")
-    .single();
-  if (payoutError || !payout) {
-    console.error("Payout sent but not recorded", transferId, payoutError);
-    return {
-      error: `Stripe sent the money (${transferId}), but we couldn't record it. Tell support before paying again.`,
-    };
-  }
-  const { data: paidRows, error: paidRowsError } = await db
-    .from("commissions")
-    .update({ status: "paid", payout_id: payout.id })
-    .eq("status", "pending")
-    .in(
-      "id",
-      payableRows.map((row) => row.id),
-    )
-    .select("id");
-  if (paidRowsError || paidRows?.length !== payableRows.length) {
-    console.error("Affiliate transfer sent but commissions were not fully marked paid", {
-      transferId,
-      paidRowsError,
+  async function release(message: string): Promise<ActionState> {
+    const released = await supabase.rpc("admin_release_affiliate_payout", {
+      target_attempt_id: attemptId,
     });
-    return {
-      error: `Stripe sent the money (${transferId}), but we couldn't mark every commission paid. Tell support before paying again.`,
-    };
+    if (released.error) {
+      console.error("Affiliate payout claim not released", attemptId, released.error);
+      return { error: `${message} ${stillReserved}` };
+    }
+    return { error: message };
   }
 
-  after(async () => {
-    const person = await loadRecipient(userId.data);
-    if (person) {
-      await sendEmail(
-        person.email,
-        affiliatePayoutEmail({
-          locale: person.locale,
-          siteUrl: getSiteUrl(),
-          name: person.name,
-          amountCents: total,
-          count: payableRows.length,
-        }),
+  let transferId = attempt.data.stripe_transfer_id;
+  if (!transferId && attempt.data.resumed) {
+    // An earlier try may have sent the transfer and then failed before recording it.
+    try {
+      const existing = await getStripe().transfers.list({
+        transfer_group: transferGroup,
+        limit: 1,
+      });
+      transferId = existing.data[0]?.id ?? null;
+    } catch (error) {
+      console.error("Couldn't look up the payout transfer", attemptId, error);
+      return {
+        error: `We couldn't check Stripe for this payout's transfer. ${stillReserved}`,
+      };
+    }
+  }
+
+  if (!transferId) {
+    if (!affiliate?.stripe_account_id)
+      return release("They haven't set up payouts yet.");
+    const enabled = await refreshAffiliatePayouts(
+      userId.data,
+      affiliate.stripe_account_id as string,
+    ).catch(() => false);
+    if (!enabled) {
+      return release(
+        "Their Stripe account can't receive payouts yet. Ask them to finish setup.",
       );
     }
+    try {
+      const transfer = await getStripe().transfers.create(
+        {
+          amount,
+          currency: "usd",
+          destination: affiliate.stripe_account_id as string,
+          description: `GYMX2 affiliate commissions (${attempt.data.commission_count})`,
+          transfer_group: transferGroup,
+          metadata: { affiliate_id: userId.data, payout_attempt_id: attemptId },
+        },
+        { idempotencyKey: transferGroup },
+      );
+      transferId = transfer.id;
+    } catch (error) {
+      console.error(error);
+      const { type, code } = error as { type?: string; code?: string };
+      if (type && STRIPE_REFUSALS.has(type)) {
+        // Stripe refused the request outright, so no transfer exists for this attempt.
+        return release(
+          code === "balance_insufficient"
+            ? "GYMX2's Stripe balance doesn't have enough available to send this yet. Try again once recent sales settle."
+            : "Stripe couldn't send this payout. Please try again.",
+        );
+      }
+      return {
+        error: `We couldn't confirm whether Stripe sent this payout. ${stillReserved}`,
+      };
+    }
+  }
+
+  const recorded = await supabase.rpc("admin_record_affiliate_payout_transfer", {
+    target_attempt_id: attemptId,
+    target_transfer_id: transferId,
   });
-  return done(`Paid ${formatMoney(total)}.`);
+  if (recorded.error) {
+    console.error("Affiliate payout sent but not recorded", transferId, recorded.error);
+    return {
+      error: `Stripe sent the money (${transferId}), but we couldn't record it yet. ${stillReserved}`,
+    };
+  }
+  const completed = await supabase.rpc("admin_complete_affiliate_payout", {
+    target_attempt_id: attemptId,
+  });
+  const result = payoutAttemptSchema.safeParse(completed.data);
+  if (completed.error || !result.success || result.data.status !== "paid") {
+    console.error("Affiliate payout recorded but commissions not marked paid", {
+      transferId,
+      error: completed.error,
+    });
+    return {
+      error: `Stripe sent the money (${transferId}), but we couldn't mark the commissions paid yet. ${stillReserved}`,
+    };
+  }
+
+  const paidCount = result.data.commission_count - result.data.exception_count;
+  after(async () => {
+    try {
+      const person = await loadRecipient(userId.data);
+      if (person) {
+        await sendEmail(
+          person.email,
+          affiliatePayoutEmail({
+            locale: person.locale,
+            siteUrl: getSiteUrl(),
+            name: person.name,
+            amountCents: amount,
+            count: paidCount,
+          }),
+        );
+      }
+    } catch (error) {
+      console.error("Affiliate payout email failed", attemptId, error);
+    }
+  });
+  const exceptions = result.data.exception_count;
+  return done(
+    exceptions > 0
+      ? `Paid ${formatMoney(amount)}. ${exceptions} commission${exceptions === 1 ? " was" : "s were"} refunded during the payout and not marked paid; check ${exceptions === 1 ? "it" : "them"} before the next payout.`
+      : `Paid ${formatMoney(amount)}.`,
+  );
 }

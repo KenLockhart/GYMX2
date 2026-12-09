@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   updateIds: [] as string[],
   authenticatedRemovalRpc: vi.fn(),
   createClient: vi.fn(),
+  transferList: vi.fn(),
+  payoutRpc: vi.fn(),
+  loadRecipient: vi.fn(),
+  sendEmail: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
@@ -31,7 +35,9 @@ vi.mock("@/lib/affiliate-server", () => ({
   })),
 }));
 vi.mock("@/lib/stripe", () => ({
-  getStripe: () => ({ transfers: { create: mocks.transferCreate } }),
+  getStripe: () => ({
+    transfers: { create: mocks.transferCreate, list: mocks.transferList },
+  }),
   isStripeConfigured: () => true,
 }));
 vi.mock("@/lib/supabase/admin", () => ({
@@ -104,8 +110,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/email", () => ({
-  loadRecipient: vi.fn(),
-  sendEmail: vi.fn(),
+  loadRecipient: mocks.loadRecipient,
+  sendEmail: mocks.sendEmail,
 }));
 vi.mock("@/lib/email-templates", () => ({
   affiliateDecisionEmail: vi.fn(),
@@ -115,6 +121,94 @@ vi.mock("@/i18n/phrases", () => ({ translate: vi.fn() }));
 vi.mock("@/lib/supabase/env", () => ({ getSiteUrl: () => "https://example.test" }));
 
 import { payAffiliate, removeAffiliate } from "./actions";
+
+// An in-memory stand-in for the payout claim RPCs (20261215050000), with the same rules: one
+// open attempt per affiliate, a transfer recorded before completion, release only without one.
+type Attempt = {
+  attempt_id: string;
+  amount_cents: number;
+  commission_count: number;
+  status: "processing" | "paid" | "released";
+  stripe_transfer_id: string | null;
+  exception_count: number;
+};
+const payouts = {
+  attempts: [] as Attempt[],
+  paid: new Set<string>(),
+  claimed: new Map<string, string>(),
+  failNext: new Set<string>(),
+  exceptionsOnComplete: 0,
+};
+// Stripe transfers that exist, by transfer group. The fake create does not replay idempotency
+// keys, so a second create would show up here as a second transfer.
+const stripeTransfers: { id: string; transfer_group?: string }[] = [];
+
+function rpcError(message: string, code: string, hint?: string) {
+  return { data: null, error: { message, code, hint } };
+}
+
+async function fakePayoutRpc(name: string, args: Record<string, unknown>) {
+  if (payouts.failNext.delete(name)) return rpcError("Synthetic failure", "XX000");
+  const find = () => payouts.attempts.find((row) => row.attempt_id === args.target_attempt_id);
+  if (name === "admin_claim_affiliate_payout") {
+    const open = payouts.attempts.find((row) => row.status === "processing");
+    if (open) return { data: { ...open, resumed: true }, error: null };
+    const ids = args.target_commission_ids as string[];
+    if (ids.some((id) => payouts.paid.has(id) || payouts.claimed.has(id)))
+      return rpcError("Ready commissions changed", "40001", "changed");
+    const total = ids.reduce(
+      (sum, id) => sum + (mocks.readyRows.find((row) => row.id === id)?.amount_cents ?? 0),
+      0,
+    );
+    if (ids.length === 0 || total <= 0)
+      return rpcError("Nothing ready", "P0001", "nothing_ready");
+    if (total < mocks.minPayoutCents)
+      return rpcError("Below the minimum", "P0001", "below_minimum");
+    const attempt: Attempt = {
+      attempt_id: `e2000000-0000-4000-8000-00000000000${payouts.attempts.length + 1}`,
+      amount_cents: total,
+      commission_count: ids.length,
+      status: "processing",
+      stripe_transfer_id: null,
+      exception_count: 0,
+    };
+    payouts.attempts.push(attempt);
+    for (const id of ids) payouts.claimed.set(id, attempt.attempt_id);
+    return { data: { ...attempt, resumed: false }, error: null };
+  }
+  const attempt = find();
+  if (!attempt) return rpcError("Payout attempt not found", "22023");
+  if (name === "admin_record_affiliate_payout_transfer") {
+    if (attempt.stripe_transfer_id && attempt.stripe_transfer_id !== args.target_transfer_id)
+      return rpcError("Different transfer", "23514");
+    if (attempt.status !== "processing" && !attempt.stripe_transfer_id)
+      return rpcError("No longer open", "23514");
+    attempt.stripe_transfer_id = args.target_transfer_id as string;
+    return { data: { ...attempt }, error: null };
+  }
+  if (name === "admin_complete_affiliate_payout") {
+    if (attempt.status === "paid") return { data: { ...attempt }, error: null };
+    if (attempt.status !== "processing" || !attempt.stripe_transfer_id)
+      return rpcError("Record the transfer first", "23514");
+    const claimedIds = [...payouts.claimed]
+      .filter(([, attemptId]) => attemptId === attempt.attempt_id)
+      .map(([id]) => id);
+    for (const id of claimedIds.slice(payouts.exceptionsOnComplete)) payouts.paid.add(id);
+    attempt.exception_count = payouts.exceptionsOnComplete;
+    attempt.status = "paid";
+    return { data: { ...attempt }, error: null };
+  }
+  if (name === "admin_release_affiliate_payout") {
+    if (attempt.status === "released") return { data: { ...attempt }, error: null };
+    if (attempt.status === "paid" || attempt.stripe_transfer_id)
+      return rpcError("Cannot release", "23514");
+    for (const [id, attemptId] of [...payouts.claimed])
+      if (attemptId === attempt.attempt_id) payouts.claimed.delete(id);
+    attempt.status = "released";
+    return { data: { ...attempt }, error: null };
+  }
+  throw new Error(`Unexpected payout RPC: ${name}`);
+}
 
 function payoutForm() {
   const data = new FormData();
@@ -144,8 +238,35 @@ beforeEach(() => {
     data: "e1000000-0000-4000-8000-000000000009",
     error: null,
   });
-  mocks.createClient.mockResolvedValue({ rpc: mocks.authenticatedRemovalRpc });
+  mocks.createClient.mockResolvedValue({
+    rpc: (name: string, args: Record<string, unknown>) =>
+      name === "admin_remove_affiliate"
+        ? mocks.authenticatedRemovalRpc(name, args)
+        : mocks.payoutRpc(name, args),
+  });
+  payouts.attempts = [];
+  payouts.paid.clear();
+  payouts.claimed.clear();
+  payouts.failNext.clear();
+  payouts.exceptionsOnComplete = 0;
+  stripeTransfers.length = 0;
+  mocks.payoutRpc.mockImplementation(fakePayoutRpc);
+  mocks.transferCreate.mockImplementation(async (params: { transfer_group?: string }) => {
+    const transfer = {
+      id: `tr_synthetic_${stripeTransfers.length + 1}`,
+      transfer_group: params.transfer_group,
+    };
+    stripeTransfers.push(transfer);
+    return transfer;
+  });
+  mocks.transferList.mockImplementation(async ({ transfer_group }: { transfer_group: string }) => ({
+    data: stripeTransfers.filter((row) => row.transfer_group === transfer_group),
+  }));
 });
+
+function payoutCalls(name: string) {
+  return mocks.payoutRpc.mock.calls.filter(([called]) => called === name);
+}
 
 describe("removeAffiliate", () => {
   it("requires a valid reason and records removal through the Admin RPC", async () => {
@@ -243,6 +364,198 @@ describe("payAffiliate eligibility filter", () => {
       }),
       expect.objectContaining({ idempotencyKey: expect.any(String) }),
     );
-    expect(mocks.updateIds).toEqual(["accessory-commission"]);
+    expect(payoutCalls("admin_claim_affiliate_payout")[0][1]).toEqual({
+      target_affiliate_id: AFFILIATE_ID,
+      target_commission_ids: ["accessory-commission"],
+    });
+    expect(mocks.updateIds).toEqual([]);
+    expect(payouts.paid).toEqual(new Set(["accessory-commission"]));
+  });
+});
+
+describe("payAffiliate claims before paying", () => {
+  const ready = [
+    { id: "membership-commission-1", amount_cents: 1500, eligibility: "eligible" },
+    { id: "membership-commission-2", amount_cents: 1500, eligibility: "eligible" },
+  ];
+
+  it("claims, transfers with a key from the attempt, records the transfer and completes", async () => {
+    setReadyRows(ready);
+
+    const result = await payAffiliate({}, payoutForm());
+
+    expect(result).toEqual({ message: "Paid $30.00." });
+    const attemptId = payouts.attempts[0].attempt_id;
+    expect(mocks.transferCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 3000,
+        transfer_group: `gymx2-affiliate-payout-${attemptId}`,
+        metadata: { affiliate_id: AFFILIATE_ID, payout_attempt_id: attemptId },
+      }),
+      { idempotencyKey: `gymx2-affiliate-payout-${attemptId}` },
+    );
+    expect(payoutCalls("admin_record_affiliate_payout_transfer")[0][1]).toEqual({
+      target_attempt_id: attemptId,
+      target_transfer_id: "tr_synthetic_1",
+    });
+    expect(payouts.attempts[0]).toMatchObject({
+      status: "paid",
+      stripe_transfer_id: "tr_synthetic_1",
+    });
+    expect(payouts.paid.size).toBe(2);
+  });
+
+  it("finds the sent transfer on retry after recording failed, instead of paying again", async () => {
+    setReadyRows(ready);
+    payouts.failNext.add("admin_record_affiliate_payout_transfer");
+
+    const first = await payAffiliate({}, payoutForm());
+
+    expect(first.error).toContain("Stripe sent the money (tr_synthetic_1)");
+    expect(first.error).toContain("press Pay again");
+    expect(payoutCalls("admin_release_affiliate_payout")).toHaveLength(0);
+    expect(payouts.attempts[0].status).toBe("processing");
+    expect(payouts.paid.size).toBe(0);
+
+    const second = await payAffiliate({}, payoutForm());
+
+    expect(second).toEqual({ message: "Paid $30.00." });
+    expect(mocks.transferCreate).toHaveBeenCalledOnce();
+    expect(stripeTransfers).toHaveLength(1);
+    expect(payouts.attempts).toHaveLength(1);
+    expect(payouts.attempts[0]).toMatchObject({
+      status: "paid",
+      stripe_transfer_id: "tr_synthetic_1",
+    });
+  });
+
+  it("finishes from the stored transfer id on retry after completion failed", async () => {
+    setReadyRows(ready);
+    payouts.failNext.add("admin_complete_affiliate_payout");
+
+    const first = await payAffiliate({}, payoutForm());
+
+    expect(first.error).toContain("couldn't mark the commissions paid yet");
+    expect(payouts.attempts[0].stripe_transfer_id).toBe("tr_synthetic_1");
+
+    const second = await payAffiliate({}, payoutForm());
+
+    expect(second).toEqual({ message: "Paid $30.00." });
+    expect(mocks.transferCreate).toHaveBeenCalledOnce();
+    expect(mocks.transferList).not.toHaveBeenCalled();
+    expect(payouts.paid.size).toBe(2);
+  });
+
+  it("a second click while a payout is open resumes it rather than starting another", async () => {
+    setReadyRows(ready);
+    payouts.failNext.add("admin_record_affiliate_payout_transfer");
+    await payAffiliate({}, payoutForm());
+    setReadyRows([
+      ...ready,
+      { id: "membership-commission-3", amount_cents: 9000, eligibility: "eligible" },
+    ]);
+
+    const second = await payAffiliate({}, payoutForm());
+
+    expect(second).toEqual({ message: "Paid $30.00." });
+    expect(stripeTransfers).toHaveLength(1);
+    expect(payouts.paid.has("membership-commission-3")).toBe(false);
+  });
+
+  it("releases the claim when Stripe refuses the transfer", async () => {
+    setReadyRows(ready);
+    mocks.transferCreate.mockRejectedValueOnce(
+      Object.assign(new Error("Insufficient funds"), {
+        type: "StripeInvalidRequestError",
+        code: "balance_insufficient",
+      }),
+    );
+
+    const first = await payAffiliate({}, payoutForm());
+
+    expect(first.error).toContain("Stripe balance doesn't have enough");
+    expect(payouts.attempts[0].status).toBe("released");
+    expect(payouts.claimed.size).toBe(0);
+
+    const second = await payAffiliate({}, payoutForm());
+
+    expect(second).toEqual({ message: "Paid $30.00." });
+    expect(payouts.attempts).toHaveLength(2);
+    expect(stripeTransfers).toHaveLength(1);
+  });
+
+  it("keeps the claim when the Stripe outcome is unknown and retries with the same key", async () => {
+    setReadyRows(ready);
+    mocks.transferCreate.mockRejectedValueOnce(
+      Object.assign(new Error("Socket hang up"), { type: "StripeConnectionError" }),
+    );
+
+    const first = await payAffiliate({}, payoutForm());
+
+    expect(first.error).toContain("couldn't confirm whether Stripe sent this payout");
+    expect(payoutCalls("admin_release_affiliate_payout")).toHaveLength(0);
+    expect(payouts.attempts[0].status).toBe("processing");
+
+    const second = await payAffiliate({}, payoutForm());
+
+    expect(second).toEqual({ message: "Paid $30.00." });
+    expect(mocks.transferList).toHaveBeenCalledOnce();
+    const keys = mocks.transferCreate.mock.calls.map(([, options]) => options.idempotencyKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("keeps the claim when Stripe can't be checked on a resumed payout", async () => {
+    setReadyRows(ready);
+    payouts.failNext.add("admin_record_affiliate_payout_transfer");
+    await payAffiliate({}, payoutForm());
+    mocks.transferList.mockRejectedValueOnce(new Error("Stripe is down"));
+
+    const second = await payAffiliate({}, payoutForm());
+
+    expect(second.error).toContain("couldn't check Stripe");
+    expect(mocks.transferCreate).toHaveBeenCalledOnce();
+    expect(payouts.attempts[0].status).toBe("processing");
+  });
+
+  it("releases the claim when the affiliate can't receive payouts", async () => {
+    setReadyRows(ready);
+    mocks.refreshPayouts.mockResolvedValueOnce(false);
+
+    const result = await payAffiliate({}, payoutForm());
+
+    expect(result.error).toContain("can't receive payouts yet");
+    expect(mocks.transferCreate).not.toHaveBeenCalled();
+    expect(payouts.attempts[0].status).toBe("released");
+  });
+
+  it("reports commissions refunded during the payout instead of marking them paid", async () => {
+    setReadyRows(ready);
+    payouts.exceptionsOnComplete = 1;
+
+    const result = await payAffiliate({}, payoutForm());
+
+    expect(result.message).toBe(
+      "Paid $30.00. 1 commission was refunded during the payout and not marked paid; check it before the next payout.",
+    );
+    expect(payouts.paid.size).toBe(1);
+  });
+
+  it("does not fail the payout when the email can't be sent", async () => {
+    setReadyRows(ready);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.loadRecipient.mockRejectedValueOnce(new Error("Email lookup failed"));
+
+    const result = await payAffiliate({}, payoutForm());
+    const sendLater = mocks.after.mock.calls[0][0] as () => Promise<void>;
+
+    expect(result).toEqual({ message: "Paid $30.00." });
+    await expect(sendLater()).resolves.toBeUndefined();
+    expect(errors).toHaveBeenCalledWith(
+      "Affiliate payout email failed",
+      payouts.attempts[0].attempt_id,
+      expect.any(Error),
+    );
+    errors.mockRestore();
   });
 });
