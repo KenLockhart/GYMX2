@@ -21,7 +21,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/auth", () => ({ requireCoach: mocks.requireCoach }));
+vi.mock("@/lib/auth", () => ({
+  requireCoachOnboarding: mocks.requireCoach,
+  getCoachActivation: async () => null,
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: mocks.createAdminClient,

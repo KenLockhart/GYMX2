@@ -2,12 +2,15 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { requireCoach } from "@/lib/auth";
+import { requireCoachOnboarding } from "@/lib/auth";
 import {
   type OwnCredential,
   loadOwnCredentials,
 } from "@/lib/credentials-server";
-import { credentialInputSchema } from "@/lib/credentials";
+import {
+  credentialInputSchema,
+  credentialRenewalSchema,
+} from "@/lib/credentials";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { idSchema } from "@/lib/validation";
@@ -31,7 +34,7 @@ async function done(coachId: string): Promise<Result> {
 
 // Row security: coaches can add, change and remove only their own credentials, and can't set a status.
 export async function addCredential(input: unknown): Promise<Result> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const parsed = credentialInputSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const supabase = await createClient();
@@ -58,7 +61,7 @@ export async function addCredential(input: unknown): Promise<Result> {
 }
 
 export async function deleteCredential(id: string): Promise<Result> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const parsed = idSchema.safeParse(id);
   if (!parsed.success) return { error: "That credential wasn't found." };
   const supabase = await createClient();
@@ -79,7 +82,7 @@ export async function prepareCredentialDocument(file: {
   name: string;
   size: number;
 }): Promise<{ error?: string; path?: string; token?: string }> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const extension =
     String(file?.name ?? "")
       .split(".")
@@ -102,7 +105,7 @@ export async function attachCredentialDocument(
   id: string,
   path: string,
 ): Promise<Result> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const parsed = idSchema.safeParse(id);
   if (
     !parsed.success ||
@@ -139,8 +142,35 @@ export async function attachCredentialDocument(
   return done(profile.id);
 }
 
+// Renews a credential with new dates. Row security limits this to the Coach's own credential, and
+// the database sends it back to "Not submitted" so it is checked again before members see it.
+export async function renewCredential(
+  id: string,
+  input: unknown,
+): Promise<Result> {
+  const { profile } = await requireCoachOnboarding();
+  const parsedId = idSchema.safeParse(id);
+  if (!parsedId.success) return { error: "That credential wasn't found." };
+  const parsed = credentialRenewalSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const supabase = await createClient();
+  const update: { expires_on: string; issued_on?: string } = {
+    expires_on: parsed.data.expiresOn,
+  };
+  if (parsed.data.issuedOn) update.issued_on = parsed.data.issuedOn;
+  const { data, error } = await supabase
+    .from("coach_credentials")
+    .update(update)
+    .eq("id", parsedId.data)
+    .eq("coach_id", profile.id)
+    .select("id");
+  if (error) return { error: "We couldn't update the dates." };
+  if (!data?.length) return { error: "That credential wasn't found." };
+  return done(profile.id);
+}
+
 export async function requestVerification(id: string): Promise<Result> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const parsed = idSchema.safeParse(id);
   if (!parsed.success) return { error: "That credential wasn't found." };
   const supabase = await createClient();

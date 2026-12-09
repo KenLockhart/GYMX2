@@ -1,6 +1,7 @@
 // The coach profile shown to members: the 12 sections from the Coach Discovery plan. Shared by the
 // server and the browser. PR 1 renders the labeled Coach Jasmine sample; real coaches fill the
 // same shape from their profile data in PR 2.
+import type { DisplayStatus } from "@/lib/credentials";
 
 export const LOVE_LANGUAGES = [
   {
@@ -69,8 +70,8 @@ export function weightedTotal(categories: Record<MatchCategory, number>) {
   return Math.round(sum / weights);
 }
 
-export type CredentialStatus =
-  "verified" | "pending" | "unverified" | "expired";
+// The same set as a credential's display status (members only receive verified ones).
+export type CredentialStatus = DisplayStatus;
 
 export type CoachPackage = {
   name: string;

@@ -10,7 +10,13 @@ export type NotificationType =
   | "removed"
   | "message"
   | "mention"
-  | "nutrition_review";
+  | "nutrition_review"
+  | "credential_received"
+  | "credential_approved"
+  | "credential_rejected"
+  | "credential_info_requested"
+  | "credential_revoked"
+  | "credential_expiring";
 
 export type NotificationDTO = {
   id: string;
@@ -134,6 +140,18 @@ export function describeNotification(
       return `${who} sent you a message`;
     case "nutrition_review":
       return "GYMX2 updated your nutrition education application";
+    case "credential_received":
+      return "GYMX2 received your credential for review";
+    case "credential_approved":
+      return "GYMX2 approved your credential";
+    case "credential_rejected":
+      return "GYMX2 couldn't approve your credential. See the note";
+    case "credential_info_requested":
+      return "GYMX2 needs more information about your credential";
+    case "credential_revoked":
+      return "GYMX2 removed the verification from your credential";
+    case "credential_expiring":
+      return "Your credential expires soon. Renew it to stay verified";
   }
 }
 

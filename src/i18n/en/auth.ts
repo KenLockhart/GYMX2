@@ -32,13 +32,20 @@ export const auth = {
     professionalPriceNotice:
       "Creating an account does not start a paid subscription.",
     coachChoice: "Coach",
-    coachChoiceHint: "Request coach tools for sharing training and working with learners.",
+    coachChoiceHint: "Coach membership: your public Coach profile, the full Coach dashboard and coaching tools. Paid at registration.",
     nutritionistChoice: "Nutritionist",
     nutritionistChoiceHint: "Request tools for sharing general nutrition education.",
     combinedChoice: "Coach + Nutritionist",
     combinedChoiceHint: "Request both coach and nutrition education tools.",
     professionalRegion: "US state where you expect to practice",
     chooseProfessionalRegion: "Choose a state",
+    coachPriceNotice:
+      "The Coach membership is charged when you continue to payment, before your account is activated. You can cancel any time.",
+    coachActivationNotice:
+      "After payment and email verification you go straight into Coach onboarding. Your account activates and your profile is published when onboarding is done. Credentials are optional and reviewed separately; they never hold up activation.",
+    coachEmailNotice:
+      "Next you'll pay the Coach membership. We'll also email you a verification code; verify it to continue into Coach onboarding.",
+    coachSubmit: "Continue to Coach payment",
     professionalReviewNotice:
       "Professional access starts with a member account and requires administrator review. The nutritionist option requests a general education role; it does not claim or grant a professional license.",
     agreeBefore: "By creating an account, you agree to the",

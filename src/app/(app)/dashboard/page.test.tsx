@@ -33,7 +33,11 @@ const {
 
 vi.mock("next/navigation", () => ({ redirect: mockRedirect }));
 vi.mock("@/i18n/server", () => ({ getT: mockGetT, getLocale: mockGetLocale }));
-vi.mock("@/lib/auth", () => ({ requireAccount: mockRequireAccount, hasTrainerCapability: mockHasTrainerCapability }));
+vi.mock("@/lib/auth", () => ({
+  requireAccount: mockRequireAccount,
+  hasTrainerCapability: mockHasTrainerCapability,
+  getCoachActivation: async () => null,
+}));
 vi.mock("@/lib/achievements-data", () => ({ syncProgress: mockSyncProgress }));
 vi.mock("@/lib/coach-dashboard-data", () => ({ loadCoachDashboardData: mockLoadCoachData }));
 vi.mock("@/lib/member-dashboard-data", () => ({ loadMemberDashboardData: mockLoadMemberData }));

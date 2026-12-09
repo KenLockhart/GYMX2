@@ -62,4 +62,14 @@ export const notificationsPage: Messages["notificationsPage"] = {
   mention: (who) => `${who} te mencionó`,
   message: (who) => `${who} te envió un mensaje`,
   nutrition_review: (_who) => "GYMX2 actualizó tu solicitud de educación nutricional",
+  credential_received: (_who) => "GYMX2 recibió tu credencial para revisarla",
+  credential_approved: (_who) => "GYMX2 aprobó tu credencial",
+  credential_rejected: (_who) =>
+    "GYMX2 no pudo aprobar tu credencial. Consulta la nota",
+  credential_info_requested: (_who) =>
+    "GYMX2 necesita más información sobre tu credencial",
+  credential_revoked: (_who) =>
+    "GYMX2 retiró la verificación de tu credencial",
+  credential_expiring: (_who) =>
+    "Tu credencial vence pronto. Renuévala para seguir verificado",
 };

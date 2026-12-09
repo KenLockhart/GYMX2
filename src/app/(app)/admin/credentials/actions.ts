@@ -17,6 +17,44 @@ const schema = z.object({
   note: z.string().trim().max(500),
 });
 
+const reviewSchema = z.object({
+  id: idSchema,
+  decision: z.enum(["approve", "reject", "request_info", "revoke", "note"]),
+  source: z.string().trim().max(200),
+  coachNote: z.string().trim().max(500),
+  internalNote: z.string().trim().max(500),
+});
+
+// One decision on one credential. It never changes the Coach's role, membership, activation or
+// other credentials: approving publishes it, rejecting or revoking only keeps it off the profile.
+// The database checks Admin rights, records the audit history and notifies the Coach.
+export async function reviewCredential(input: unknown): Promise<{ error?: string }> {
+  await requireAdmin();
+  const parsed = reviewSchema.safeParse(input);
+  if (!parsed.success) return { error: "Something's missing." };
+  const { id, decision, source, coachNote, internalNote } = parsed.data;
+  if (decision === "approve" && !source)
+    return { error: "Say where you checked it (for example, the issuer's online lookup)." };
+  if ((decision === "reject" || decision === "request_info" || decision === "revoke") && !coachNote)
+    return { error: "Write a note to the coach explaining the decision." };
+  if (decision === "note" && !internalNote) return { error: "Write the internal note first." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("review_credential", {
+    target_credential_id: id,
+    decision,
+    source,
+    coach_note: coachNote,
+    internal_note: internalNote,
+  });
+  if (error)
+    return {
+      error: error.code === "P0001" ? `${error.message}.` : "That didn't work.",
+    };
+  revalidatePath("/admin/credentials");
+  revalidatePath("/coaches");
+  return {};
+}
+
 const nutritionCapabilitySchema = z.object({
   capabilityId: idSchema,
   credentialId: idSchema.nullable(),

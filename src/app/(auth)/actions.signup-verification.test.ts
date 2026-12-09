@@ -70,10 +70,11 @@ describe("signup email verification actions", () => {
       next: "/membership?issue=required",
     }));
 
+    // A Coach applicant never continues to the Member plan page, whatever "next" says.
     expect(result).toMatchObject({
       verification: {
         email: "jen@example.com",
-        next: "/membership?issue=required",
+        next: "/join/coach",
         resendAfter: expect.any(Number),
       },
     });
@@ -87,7 +88,7 @@ describe("signup email verification actions", () => {
           requested_professional_region: "",
           locale: "es",
         }),
-        emailRedirectTo: "https://gymx2.test/auth/confirm?next=%2Fmembership%3Fissue%3Drequired",
+        emailRedirectTo: "https://gymx2.test/auth/confirm?next=%2Fjoin%2Fcoach",
       }),
     }));
     expect(mocks.rememberLocale).toHaveBeenCalledWith("es");
@@ -115,6 +116,48 @@ describe("signup email verification actions", () => {
     });
   });
 
+  it("signs a same-browser Coach registration claim and sends a new Coach applicant to Coach payment", async () => {
+    vi.stubEnv("COACH_REGISTRATION_SECRET", "s".repeat(40));
+    const set = vi.fn();
+    mocks.cookies.mockResolvedValue({ get: vi.fn(() => undefined), delete: vi.fn(), set });
+    provider({});
+    await expect(signUp({}, form({
+      display_name: "Jen",
+      email: "jen@example.com",
+      password: "not-returned-123",
+      account_type: "coach",
+      next: "/membership?issue=required",
+    }))).rejects.toThrow("redirect:/join/coach");
+    expect(mocks.redirect).toHaveBeenCalledWith("/join/coach");
+    expect(mocks.redirect).not.toHaveBeenCalledWith(expect.stringContaining("/membership"));
+    expect(set).toHaveBeenCalledWith(
+      "gymx2_coach_registration",
+      expect.any(String),
+      expect.objectContaining({ httpOnly: true, sameSite: "lax", path: "/join/coach", maxAge: 86400 }),
+    );
+    vi.unstubAllEnvs();
+  });
+
+  it("sets no Coach registration claim for an email that already has an account", async () => {
+    vi.stubEnv("COACH_REGISTRATION_SECRET", "s".repeat(40));
+    const set = vi.fn();
+    mocks.cookies.mockResolvedValue({ get: vi.fn(() => undefined), delete: vi.fn(), set });
+    provider({ signUp: vi.fn(async () => ({
+      data: { user: { id: ACCOUNT_ID, identities: [] }, session: null },
+      error: null,
+    })) });
+    const result = await signUp({}, form({
+      display_name: "Jen",
+      email: "jen@example.com",
+      password: "not-returned-123",
+      account_type: "coach",
+    }));
+    expect(set).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ verification: { next: "/join/coach" } });
+    vi.unstubAllEnvs();
+  });
+
   it.each([
     ["member", "", false],
     ["coach", "", true],
@@ -131,7 +174,12 @@ describe("signup email verification actions", () => {
       coach_requested: coach_requested ? "" : "on",
     }));
 
-    const defaultNext = account_type === "member" ? "/dashboard" : "/profile";
+    const defaultNext =
+      account_type === "member"
+        ? "/dashboard"
+        : account_type === "coach"
+          ? "/join/coach"
+          : "/profile";
     expect(client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({
       options: expect.objectContaining({
         data: expect.objectContaining({

@@ -18,9 +18,35 @@ export const PLATFORM_PLANS = [
       "doctor_network",
     ] as const,
   },
+  {
+    // Coach membership: paid at Coach registration, never offered on the Member plan page. It
+    // includes Premium shopping access, so a Coach never needs a second platform subscription.
+    tier: "coach",
+    label: "Coach",
+    priceCents: 4000,
+    categoryValues: [
+      "ebook",
+      "gear",
+      "accessories",
+      "program",
+      "supplements",
+      "doctor_network",
+    ] as const,
+  },
 ] as const;
 
 export type PlatformTier = (typeof PLATFORM_PLANS)[number]["tier"];
+export type MemberPlatformTier = Exclude<PlatformTier, "coach">;
+
+// The plans a Member can choose on /membership. The Coach plan is sold only in Coach registration.
+export const MEMBER_PLATFORM_PLANS = PLATFORM_PLANS.filter(
+  (plan): plan is Extract<(typeof PLATFORM_PLANS)[number], { tier: MemberPlatformTier }> =>
+    plan.tier !== "coach",
+);
+
+export function isMemberPlatformTier(value: unknown): value is MemberPlatformTier {
+  return value === "regular" || value === "premium";
+}
 
 export const PLATFORM_SUBSCRIPTION_STATUSES = [
   "active",
@@ -45,7 +71,7 @@ export type PlatformPriceShape = {
 };
 
 export function isPlatformTier(value: unknown): value is PlatformTier {
-  return value === "regular" || value === "premium";
+  return value === "regular" || value === "premium" || value === "coach";
 }
 
 export function platformPlan(tier: PlatformTier) {
@@ -54,6 +80,8 @@ export function platformPlan(tier: PlatformTier) {
 
 export function tierIncludes(current: PlatformTier | null, required: PlatformTier) {
   if (!current) return false;
+  if (current === "coach") return true;
+  if (required === "coach") return false;
   return current === "premium" || required === "regular";
 }
 

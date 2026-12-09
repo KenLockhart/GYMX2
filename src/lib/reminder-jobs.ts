@@ -422,11 +422,25 @@ async function pushProgramDays(now: Date) {
   return sent;
 }
 
+// Coaches whose approved credentials expire within 30 days get one in-app reminder per expiry date
+// (the database keeps track, so reruns don't repeat it).
+async function remindExpiringCredentials() {
+  const { data, error } = await createAdminClient().rpc(
+    "notify_expiring_credentials",
+  );
+  if (error) {
+    console.error("Credential expiry reminders failed", error.message);
+    return 0;
+  }
+  return typeof data === "number" ? data : 0;
+}
+
 export async function runMorningReminders(now = new Date()) {
   const result = {
     sessions: await remindSessions(now),
     tasks: await remindTasks(now),
     programDays: await pushProgramDays(now),
+    credentialsExpiring: await remindExpiringCredentials(),
     weekly: 0,
   };
   if (isMonday(now)) result.weekly = await sendWeeklyDigests(now);

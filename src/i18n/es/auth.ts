@@ -34,13 +34,20 @@ export const auth: Messages["auth"] = {
     professionalPriceNotice:
       "Crear una cuenta no inicia una suscripción de pago.",
     coachChoice: "Coach",
-    coachChoiceHint: "Solicita herramientas para compartir tu entrenamiento y trabajar con alumnos.",
+    coachChoiceHint: "Membresía de Coach: tu perfil público de Coach, el panel completo de Coach y las herramientas de coaching. Se paga al registrarte.",
     nutritionistChoice: "Nutricionista",
     nutritionistChoiceHint: "Solicita herramientas para compartir educación general sobre nutrición.",
     combinedChoice: "Coach + Nutricionista",
     combinedChoiceHint: "Solicita herramientas de coach y educación sobre nutrición.",
     professionalRegion: "Estado de EE. UU. donde esperas ejercer",
     chooseProfessionalRegion: "Elige un estado",
+    coachPriceNotice:
+      "La membresía de Coach se cobra al continuar al pago, antes de activar tu cuenta. Puedes cancelarla cuando quieras.",
+    coachActivationNotice:
+      "Después del pago y de verificar tu correo pasas directamente a la configuración de Coach. Tu cuenta se activa y tu perfil se publica al terminarla. Las credenciales son opcionales y se revisan por separado; nunca retrasan la activación.",
+    coachEmailNotice:
+      "A continuación pagarás la membresía de Coach. También te enviaremos un código de verificación por correo; verifícalo para continuar con la configuración de Coach.",
+    coachSubmit: "Continuar al pago de Coach",
     professionalReviewNotice:
       "El acceso profesional comienza con una cuenta de miembro y requiere la revisión de un administrador. La opción de nutricionista solicita un rol de educación general; no afirma ni concede una licencia profesional.",
     agreeBefore: "Al crear una cuenta, aceptas los",

@@ -51,4 +51,14 @@ export const notificationsPage = {
   mention: (who: string) => `${who} mentioned you`,
   message: (who: string) => `${who} sent you a message`,
   nutrition_review: (_who: string) => "GYMX2 updated your nutrition education application",
+  credential_received: (_who: string) => "GYMX2 received your credential for review",
+  credential_approved: (_who: string) => "GYMX2 approved your credential",
+  credential_rejected: (_who: string) =>
+    "GYMX2 couldn't approve your credential. See the note",
+  credential_info_requested: (_who: string) =>
+    "GYMX2 needs more information about your credential",
+  credential_revoked: (_who: string) =>
+    "GYMX2 removed the verification from your credential",
+  credential_expiring: (_who: string) =>
+    "Your credential expires soon. Renew it to stay verified",
 };

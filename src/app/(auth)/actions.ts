@@ -7,6 +7,13 @@ import { rememberLocale } from "@/i18n/actions";
 import { isLocale } from "@/i18n/config";
 import { REFERRAL_COOKIE } from "@/lib/affiliates";
 import { getSiteUrl } from "@/lib/supabase/env";
+import { COACH_JOIN_PATH, signupNextPath } from "@/lib/coach-registration";
+import {
+  COACH_REGISTRATION_COOKIE,
+  COACH_REGISTRATION_TTL_SECONDS,
+  coachRegistrationSecret,
+  createCoachRegistrationToken,
+} from "@/lib/coach-registration-token";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
 import {
@@ -94,7 +101,12 @@ export async function signUp(
     requested_professional_region,
   } = parsed.data;
   const defaultNext = account_type === "member" ? "/dashboard" : "/profile";
-  const next = safeRedirectPath(text(formData, "next"), defaultNext);
+  // A Coach applicant always continues in Coach registration (payment, then onboarding), including
+  // after the email verification link.
+  const next = signupNextPath(
+    account_type,
+    safeRedirectPath(text(formData, "next"), defaultNext),
+  );
   const chosen = text(formData, "locale");
   const locale = isLocale(chosen) ? chosen : "en";
   await rememberLocale(locale);
@@ -133,6 +145,23 @@ export async function signUp(
   }
 
   if (data.session && data.user?.email_confirmed_at) redirect(next);
+
+  // Coach applicants pay the Coach membership now, before they can sign in. A signed, short-lived,
+  // httpOnly cookie ties this browser to the new account so the server can start that account's own
+  // checkout. An email that already has an account comes back with no identities: no cookie then.
+  if (account_type === "coach" && data.user && (data.user.identities?.length ?? 0) > 0) {
+    const secret = coachRegistrationSecret();
+    if (secret.length >= 32) {
+      store.set(COACH_REGISTRATION_COOKIE, createCoachRegistrationToken(data.user.id, secret), {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: COACH_JOIN_PATH,
+        maxAge: COACH_REGISTRATION_TTL_SECONDS,
+      });
+      redirect(COACH_JOIN_PATH);
+    }
+  }
   return { verification: { email, next, resendAfter: Date.now() + 60_000 } };
 }
 

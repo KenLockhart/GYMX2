@@ -3,6 +3,11 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
+import {
+  COACH_JOIN_PATH,
+  type CoachActivationState,
+  isCoachApplicant,
+} from "@/lib/coach-registration";
 import type { Profile } from "@/lib/types";
 import { readMyTrackingPreferences } from "@/lib/profile-read-server";
 
@@ -39,8 +44,39 @@ export async function requireAuthenticatedAccount() {
   return account;
 }
 
-export async function requireAccount() {
+// A self-registered Coach's activation state (null for everyone else, including Coaches an Admin
+// made before Coach self-registration existed).
+export const getCoachActivation = cache(
+  async (coachId: string): Promise<CoachActivationState | null> => {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("coach_activations")
+      .select("activated_at, onboarding_completed_at, membership_lapsed_at")
+      .eq("coach_id", coachId)
+      .maybeSingle<CoachActivationState>();
+    if (error) {
+      // Don't lock a working Coach out on a failed read; Coach registration re-checks it.
+      console.error("coach activation lookup failed", error.code);
+      return null;
+    }
+    return data ?? null;
+  },
+);
+
+type AccountOptions = {
+  // Coach onboarding pages (profile editor, credentials) are open before activation.
+  allowCoachOnboarding?: boolean;
+};
+
+export async function requireAccount(options: AccountOptions = {}) {
   const account = await requireAuthenticatedAccount();
+  // A Coach applicant pays the Coach membership in Coach registration. They must never be sent to
+  // the Member plan page.
+  if (isCoachApplicant(account.profile)) redirect(COACH_JOIN_PATH);
+  if (account.profile.role === "coach" && !options.allowCoachOnboarding) {
+    const activation = await getCoachActivation(account.profile.id);
+    if (activation && !activation.activated_at) redirect(COACH_JOIN_PATH);
+  }
   if (account.profile.role === "member") {
     const access = await getPlatformEntitlement(account.profile.id);
     if (!access.ok) redirect("/membership?issue=check");
@@ -49,8 +85,8 @@ export async function requireAccount() {
   return account;
 }
 
-export async function requireCoach() {
-  const account = await requireAccount();
+export async function requireCoach(options: AccountOptions = {}) {
+  const account = await requireAccount(options);
   if (account.profile.role !== "coach") redirect("/dashboard");
   return account;
 }
@@ -62,6 +98,11 @@ export async function hasTrainerCapability(coachId: string) {
   const { data, error } = await supabase.rpc("list_trainer_profiles");
   const trainerProfiles = data as Array<{ coach_id: string }> | null;
   return !error && (trainerProfiles ?? []).some((row) => row.coach_id === coachId);
+}
+
+// The Coach profile editor and credentials are part of onboarding, so they open before activation.
+export function requireCoachOnboarding() {
+  return requireCoach({ allowCoachOnboarding: true });
 }
 
 export async function requireTrainer() {

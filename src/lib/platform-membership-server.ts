@@ -6,6 +6,7 @@ import { getStripe, isStripeConfigured } from "@/lib/stripe";
 import {
   hasCurrentPaidPlatformMembership,
   isPlatformTier,
+  tierIncludes,
   platformPlan,
   platformTierForPrice,
   type PlatformPriceShape,
@@ -17,12 +18,27 @@ import type Stripe from "stripe";
 const PRICE_ENV: Record<PlatformTier, string> = {
   regular: "STRIPE_PLATFORM_REGULAR_PRICE_ID",
   premium: "STRIPE_PLATFORM_PREMIUM_PRICE_ID",
+  coach: "STRIPE_PLATFORM_COACH_PRICE_ID",
 };
 
 const PORTAL_CONFIGURATION_ENV = {
   member: "STRIPE_PLATFORM_MEMBER_PORTAL_CONFIGURATION_ID",
   premium: "STRIPE_PLATFORM_PREMIUM_PORTAL_CONFIGURATION_ID",
+  // A Coach's billing portal must not offer the Member plans.
+  coach: "STRIPE_PLATFORM_COACH_PORTAL_CONFIGURATION_ID",
 } as const;
+
+export type PlatformPortalKind = keyof typeof PORTAL_CONFIGURATION_ENV;
+
+// Where Stripe returns after a checkout. A Coach applicant always returns to Coach registration,
+// never to the Member plan page.
+export function platformCheckoutReturnPaths(tier: PlatformTier) {
+  const base = tier === "coach" ? "/join/coach" : "/membership";
+  return {
+    success: `${base}?checkout=complete&session_id={CHECKOUT_SESSION_ID}`,
+    cancel: `${base}?checkout=cancelled`,
+  };
+}
 
 export type PlatformMembershipRow = {
   id: string;
@@ -101,17 +117,20 @@ export class PlatformMembershipError extends Error {
 }
 
 function configuredPriceIds(): Record<PlatformTier, string | null> {
-  const ids = {
+  const ids: Record<PlatformTier, string | null> = {
     regular: process.env[PRICE_ENV.regular] ?? null,
     premium: process.env[PRICE_ENV.premium] ?? null,
+    coach: process.env[PRICE_ENV.coach] ?? null,
   };
-  for (const tier of ["regular", "premium"] as const) {
+  for (const tier of ["regular", "premium", "coach"] as const) {
     if (!ids[tier] || !/^price_[A-Za-z0-9]+$/.test(ids[tier] ?? "")) {
       ids[tier] = null;
     }
   }
-  if (ids.regular && ids.regular === ids.premium) {
-    return { regular: null, premium: null };
+  // One Stripe price must never map to two plans.
+  const configured = Object.values(ids).filter(Boolean);
+  if (new Set(configured).size !== configured.length) {
+    return { regular: null, premium: null, coach: null };
   }
   return ids;
 }
@@ -122,10 +141,8 @@ function configuredPriceId(tier: PlatformTier) {
   return id;
 }
 
-function configuredPortalId(allowRegularPlan: boolean) {
-  const variable = allowRegularPlan
-    ? PORTAL_CONFIGURATION_ENV.member
-    : PORTAL_CONFIGURATION_ENV.premium;
+function configuredPortalId(kind: PlatformPortalKind) {
+  const variable = PORTAL_CONFIGURATION_ENV[kind];
   const configurationId = process.env[variable];
   if (!configurationId || !/^bpc_[A-Za-z0-9]+$/.test(configurationId)) {
     throw new PlatformMembershipError("not_configured");
@@ -218,6 +235,8 @@ async function readPlatformRows(memberId: string) {
   };
 }
 
+const TIER_RANK: Record<PlatformTier, number> = { regular: 0, premium: 1, coach: 2 };
+
 export async function getPlatformEntitlement(
   memberId: string,
 ): Promise<PlatformEntitlementResult> {
@@ -244,7 +263,7 @@ export async function getPlatformEntitlement(
       });
     }
     const entitlement = candidates.sort((left, right) =>
-      left.tier === right.tier ? 0 : left.tier === "premium" ? -1 : 1,
+      TIER_RANK[right.tier] - TIER_RANK[left.tier],
     )[0] ?? null;
     return { ok: true, entitlement };
   } catch {
@@ -277,8 +296,7 @@ export async function getPlatformBillingState(
 
 export async function platformHasTier(memberId: string, tier: PlatformTier) {
   const result = await getPlatformEntitlement(memberId);
-  return result.ok && Boolean(result.entitlement &&
-    (result.entitlement.tier === "premium" || tier === "regular"));
+  return result.ok && tierIncludes(result.entitlement?.tier ?? null, tier);
 }
 
 function subscriptionPeriodEnd(subscription: Stripe.Subscription) {
@@ -1019,8 +1037,8 @@ async function createPlatformCheckoutSessionAttempt(
     ...(billing.state.latestSubscription?.stripe_customer_id
       ? { customer: billing.state.latestSubscription.stripe_customer_id }
       : {}),
-    success_url: `${getSiteUrl()}/membership?checkout=complete&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${getSiteUrl()}/membership?checkout=cancelled`,
+    success_url: `${getSiteUrl()}${platformCheckoutReturnPaths(tier).success}`,
+    cancel_url: `${getSiteUrl()}${platformCheckoutReturnPaths(tier).cancel}`,
     expires_at: Math.floor(reservationExpiry / 1000),
     metadata,
     subscription_data: { metadata },
@@ -1218,14 +1236,20 @@ export async function createPlatformBillingPortalSession(
     | { type: "manage" }
     | { type: "cancel" }
     | { type: "change"; tier: PlatformTier },
-  options: { allowRegularPlan: boolean },
+  options: { allowRegularPlan: boolean; portal?: PlatformPortalKind; returnPath?: string },
 ) {
-  const configuration = configuredPortalId(options.allowRegularPlan);
+  // Fail closed on a missing portal configuration before anything reaches Stripe.
+  const requestedConfiguration = configuredPortalId(
+    options.portal ?? (options.allowRegularPlan ? "member" : "premium"),
+  );
   const current =
     intent.type === "manage"
       ? await getLatestOwnedStripeSubscription(memberId)
       : await getOwnedCurrentStripeSubscription(memberId);
-  const returnUrl = `${getSiteUrl()}/membership`;
+  // A Coach subscription always uses the Coach portal, which never offers the Member plans.
+  const configuration =
+    current.tier === "coach" ? configuredPortalId("coach") : requestedConfiguration;
+  const returnUrl = `${getSiteUrl()}${options.returnPath ?? "/membership"}`;
   let flowData: Stripe.BillingPortal.SessionCreateParams.FlowData | undefined;
 
   if (intent.type === "cancel") {
@@ -1240,7 +1264,10 @@ export async function createPlatformBillingPortalSession(
   } else if (intent.type === "change") {
     if (
       intent.tier === current.tier ||
-      (intent.tier === "regular" && !options.allowRegularPlan)
+      (intent.tier === "regular" && !options.allowRegularPlan) ||
+      // Plan changes never move anyone onto or off the Coach plan through the portal.
+      intent.tier === "coach" ||
+      current.tier === "coach"
     ) {
       throw new PlatformMembershipError("invalid_subscription");
     }

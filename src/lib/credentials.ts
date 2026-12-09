@@ -71,16 +71,45 @@ export const KNOWN_ORGANIZATIONS = [
   "American Heart Association",
 ] as const;
 
+// One review status per credential (spec: Not submitted, Pending verification, Approved, Rejected,
+// Additional information required, Revoked; Expired is worked out from the expiry date).
 export type CredentialRowStatus =
-  "unverified" | "pending" | "verified" | "rejected";
-export type DisplayStatus = "verified" | "pending" | "unverified" | "expired";
+  | "unverified"
+  | "pending"
+  | "verified"
+  | "rejected"
+  | "info_requested"
+  | "revoked";
+export type DisplayStatus =
+  | "verified"
+  | "pending"
+  | "unverified"
+  | "expired"
+  | "info_requested"
+  | "revoked";
 
 export const DISPLAY_LABEL: Record<DisplayStatus, string> = {
-  verified: "Verified",
+  verified: "Approved",
   pending: "Pending verification",
-  unverified: "Unverified",
+  unverified: "Not submitted",
   expired: "Expired",
+  info_requested: "Additional information required",
+  revoked: "Revoked",
 };
+
+// Statuses a Coach can send (again) for review once a document is attached.
+export function canRequestReview(status: CredentialRowStatus) {
+  return status === "unverified" || status === "rejected" || status === "info_requested" || status === "revoked";
+}
+
+// Only approved, unexpired credentials are ever shown to members.
+export function isPubliclyVisibleCredential(
+  status: CredentialRowStatus,
+  expiresOn: string | null,
+  today = new Date().toISOString().slice(0, 10),
+) {
+  return status === "verified" && !(expiresOn && expiresOn < today);
+}
 
 const optionalDate = z
   .string()
@@ -122,6 +151,21 @@ export const credentialInputSchema = z
     { message: "Choose the US state where this qualification applies", path: ["jurisdictionRegion"] },
   );
 export type CredentialInput = z.infer<typeof credentialInputSchema>;
+
+// Renewing a credential: new dates for the same certificate. Changing a date sends it back to
+// "Not submitted" (the database does that), so the Coach asks GYMX2 to check the new one.
+export const credentialRenewalSchema = z
+  .object({
+    issuedOn: optionalDate.default(null),
+    expiresOn: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Add the new expiry date"),
+  })
+  .refine((c) => !c.issuedOn || c.expiresOn >= c.issuedOn, {
+    message: "The expiry date is before the issue date",
+    path: ["expiresOn"],
+  });
 
 export type NutritionCapabilityProof = {
   coachId: string;
@@ -176,7 +220,7 @@ export function displayStatus(
   today = new Date().toISOString().slice(0, 10),
 ): DisplayStatus | null {
   if (status === "rejected") return null;
-  if (expiresOn && expiresOn < today) return "expired";
+  if (status !== "revoked" && expiresOn && expiresOn < today) return "expired";
   return status;
 }
 
