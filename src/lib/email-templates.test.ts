@@ -26,6 +26,8 @@ describe("nutritionEducationApprovalEmail", () => {
     expect(email.key).toBe("nutrition.education.approved");
     expect(email.text).toContain("general nutrition education");
     expect(email.text).toContain("does not authorize individualized nutrition care");
+    // Approved Nutritionists publish meal plans to their own members (owner decision, December 2026).
+    expect(email.text).toContain("send them to your own linked members");
     expect(email.text).toContain(`${siteUrl}/dashboard`);
   });
 });

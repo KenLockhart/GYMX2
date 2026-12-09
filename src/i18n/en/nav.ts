@@ -20,6 +20,8 @@ export const nav = {
     "/admin/ai-agents": "AI agents",
     "/ai-agents": "AI Agents",
     "/assigned-meal-plans": "Assigned meal plans",
+    "/nutrition-journal": "Food and water journal",
+    "/nutrition-meal-plans": "Meal plans and groceries",
     "/membership": "Platform membership",
     "/armory/purchases": "Purchases",
     "/affiliate": "Affiliate program",
@@ -37,6 +39,7 @@ export const nav = {
     "/messages": "Messages",
     "/intake/sharing": "Intake sharing",
     "/nutrition/members": "Shared intakes",
+    "/nutrition-meal-plans": "Meal plans and groceries",
   } as Record<string, string>,
   nutritionistLinks: {
     "/dashboard": "Dashboard",
@@ -67,6 +70,8 @@ export const nav = {
   groups: {
     Account: "Account",
     "Nutrition tools": "Nutrition tools",
+    Content: "Content",
+    Professional: "Professional",
     Coaching: "Coaching",
     More: "More",
     "Your training": "Your training",

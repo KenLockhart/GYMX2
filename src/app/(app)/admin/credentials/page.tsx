@@ -7,6 +7,7 @@ import {
 } from "@/components/nutrition-capability-decision";
 import { requireAdmin } from "@/lib/auth";
 import {
+  credentialMismatchReasons,
   displayStatus,
   DISPLAY_LABEL,
   kindLabel,
@@ -96,16 +97,19 @@ export default async function CredentialQueuePage() {
   const { data: candidateData } = applicationCoachIds.length
     ? await supabase
         .from("coach_credentials")
-        .select("id, coach_id, title, organization, professional_classification, jurisdiction_region, expires_on")
+        .select("id, coach_id, title, organization, professional_classification, jurisdiction_region, expires_on, status, document_path")
         .in("coach_id", applicationCoachIds)
-        .eq("status", "verified")
     : { data: [] };
-  const candidates = (candidateData ?? []) as unknown as (
+  // Every credential of the applicants, so the Admin can see why one can't be chosen.
+  const applicantCredentials = (candidateData ?? []) as unknown as (
     NutritionCredentialCandidate & {
       coach_id: string;
       professional_classification: string;
+      status: CredentialRowStatus;
+      document_path: string | null;
     }
   )[];
+  const candidates = applicantCredentials.filter((credential) => credential.status === "verified");
   const currentDate = new Date().toISOString().slice(0, 10);
 
   const paths = pending.flatMap((row) =>
@@ -272,6 +276,39 @@ export default async function CredentialQueuePage() {
                     {application.review_note && <p className="mt-2 whitespace-pre-line text-sm">Review note: {application.review_note}</p>}
                   </div>
                   <NutritionCapabilityDecision capabilityId={application.id} credentials={matchingCredentials} />
+                  {matchingCredentials.length === 0 && (() => {
+                    const own = applicantCredentials.filter((credential) => credential.coach_id === application.coach_id);
+                    return (
+                      <div className="rounded-lg border border-border p-3 text-sm">
+                        <p className="font-semibold">Why no credential can be chosen</p>
+                        {own.length === 0 ? (
+                          <p className="mt-1 text-muted">This person hasn&apos;t added any credentials yet.</p>
+                        ) : (
+                          <ul className="mt-2 space-y-2">
+                            {own.map((credential) => (
+                              <li key={credential.id}>
+                                <span className="font-medium">{credential.title}</span>
+                                {credential.organization && <span className="text-muted"> · {credential.organization}</span>}
+                                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted">
+                                  {credentialMismatchReasons(
+                                    {
+                                      status: credential.status,
+                                      professionalClassification: credential.professional_classification,
+                                      jurisdictionRegion: credential.jurisdiction_region,
+                                      expiresOn: credential.expires_on,
+                                      hasDocument: Boolean(credential.document_path),
+                                    },
+                                    { classification: application.classification, jurisdictionRegion: application.jurisdiction_region },
+                                    currentDate,
+                                  ).map((reason) => <li key={reason}>{reason}</li>)}
+                                </ul>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </li>
               );
             })}

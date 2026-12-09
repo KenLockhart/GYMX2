@@ -104,6 +104,16 @@ describe("admin switches", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("admin_set_ai_agent_nutritionist_access", { p_user_id: KEY_ID, p_enabled: true });
   });
 
+  it("names the row's kind in the reply, so Coach rows don't say Nutritionist", async () => {
+    mocks.rpc.mockResolvedValue({ data: true, error: null });
+    expect((await setAiAgentNutritionistAccess({}, form({ user_id: KEY_ID, enabled: "true", kind: "coach" }))).message)
+      .toBe("AI agents turned on for this Coach.");
+    expect((await setAiAgentNutritionistAccess({}, form({ user_id: KEY_ID, enabled: "false", kind: "nutritionist" }))).message)
+      .toBe("AI agents turned off for this Nutritionist.");
+    expect((await setAiAgentNutritionistAccess({}, form({ user_id: KEY_ID, enabled: "true", kind: "<b>" }))).message)
+      .toBe("AI agents turned on for this account.");
+  });
+
   it("refuses unclear input and non-admins", async () => {
     expect(await setAiAgentConnectorEnabled({}, form({ enabled: "yes" }))).toMatchObject({ error: expect.any(String) });
     expect(await setAiAgentNutritionistAccess({}, form({ user_id: "x", enabled: "true" }))).toMatchObject({ error: expect.any(String) });

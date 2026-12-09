@@ -4,7 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { WHOLE_FOOD_ALLERGENS, WHOLE_FOOD_CATEGORIES, type WholeFoodCategory } from "@/lib/whole-food-catalog";
 import { NUTRIENTS } from "@/lib/nutrition-studio";
-import { Field, FormStatus, ActionForm, SubmitButton } from "@/components/form-parts";
+import { Field, FormStatus, ActionForm } from "@/components/form-parts";
 import { T } from "@/i18n/t";
 import { reviewWholeFoodCatalogEntry } from "./actions";
 

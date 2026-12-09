@@ -3,8 +3,10 @@ import Link from "next/link";
 import { ProgramArtwork } from "@/components/program-artwork";
 import { getT, getTr } from "@/i18n/server";
 import type { Tr } from "@/i18n/phrases";
+import { T } from "@/i18n/t";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { progressPercent, unlockedThrough } from "@/lib/programs";
+import { formatProgramPrice, lessonCount } from "@/lib/program-purchases-view";
 import { todayKey } from "@/lib/reminders";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -177,6 +179,7 @@ export default async function ProgramsPage() {
     );
   }
 
+  const tr = await getTr();
   const today = todayKey();
   const [{ data: enrolled }, { data: available }] = await Promise.all([
     supabase
@@ -219,7 +222,7 @@ export default async function ProgramsPage() {
           <h1 className="text-5xl">{t.title}</h1>
           <p className="mt-2 max-w-2xl text-muted">{t.introMember}</p>
         </div>
-        <Link href="/programs/purchases" className="text-link">Program purchases and billing</Link>
+        <Link href="/programs/purchases" className="text-link"><T>Program purchases and billing</T></Link>
       </header>
 
       <section className="space-y-3">
@@ -252,7 +255,7 @@ export default async function ProgramsPage() {
                   ) : (
                     <span className="font-semibold">{t.program}</span>
                   )}
-                  <p className="text-sm text-muted">{row.program?.coach?.display_name} · {t.dayOf(Math.min(unlockedThrough(row.started_on, today), total), total, done)}</p>
+                  <p className="text-sm text-muted">{row.program?.coach?.display_name ? `${row.program.coach.display_name} · ` : ""}{t.dayOf(Math.min(unlockedThrough(row.started_on, today), total), total, done)}</p>
                   <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-raised"><div className="h-full rounded-full bg-accent" style={{ width: `${percent}%` }} /></div>
                 </li>
               );
@@ -262,7 +265,7 @@ export default async function ProgramsPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-2xl">Available paid programs</h2>
+        <h2 className="text-2xl"><T>Available paid programs</T></h2>
         {open.length === 0 ? (
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">{t.noneNew} <Link href="/coaches" className="text-link">{t.findCoach}</Link>.</p>
         ) : (
@@ -280,10 +283,10 @@ export default async function ProgramsPage() {
                 />
                 <div>
                   <Link href={`/programs/${program.id}`} className="font-semibold text-link">{program.title}</Link>
-                  <p className="text-sm text-muted">{program.platform_owned ? t.platform : program.coach?.display_name ?? t.aCoach} · {dayCounts.get(program.id) ?? 0} lessons · {priceLabel(program)}</p>
+                  <p className="text-sm text-muted">{program.platform_owned ? t.platform : program.coach?.display_name ?? t.aCoach} · {lessonCount(dayCounts.get(program.id) ?? 0, tr)} · {program.pricing_mode && program.price_cents != null ? formatProgramPrice(program.price_cents, program.pricing_mode, tr) : priceLabel(program)}</p>
                 </div>
                 {program.description && <p className="flex-1 whitespace-pre-line text-sm">{program.description}</p>}
-                <Link href={`/programs/${program.id}`} className="btn-primary self-start">View program</Link>
+                <Link href={`/programs/${program.id}`} className="btn-primary self-start"><T>View program</T></Link>
               </li>
               );
             })}

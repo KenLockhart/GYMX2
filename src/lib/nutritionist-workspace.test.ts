@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { OwnCredential } from "@/lib/credentials-server";
 import {
   isNutritionistOnlyWorkspace,
+  nutritionCredentialStep,
   nutritionWorkspaceReview,
   parseNutritionWorkspaceMetrics,
   professionalWorkspaceKind,
@@ -156,5 +157,25 @@ describe("Nutritionist-only workspace classification", () => {
     });
     expect(parseNutritionWorkspaceMetrics({ active_program_enrollments: "0", followers: 12 })).toBeNull();
     expect(parseNutritionWorkspaceMetrics({ active_program_enrollments: -1, followers: 12 })).toBeNull();
+  });
+});
+
+describe("nutritionCredentialStep", () => {
+  const today = "2026-12-07";
+  const application = nutrition();
+  it("counts a matching credential only once it's sent for verification", () => {
+    expect(nutritionCredentialStep(application, [{ ...credential, status: "unverified" }], today)).toBe("unsent");
+    expect(nutritionCredentialStep(application, [{ ...credential, status: "pending" }], today)).toBe("sent");
+    expect(nutritionCredentialStep(application, [credential], today)).toBe("sent");
+  });
+  it("ignores credentials for another qualification or state", () => {
+    // The production case: saved as the Fitness trainer default.
+    expect(nutritionCredentialStep(application, [{ ...credential, professionalClassification: "fitness_trainer", jurisdictionRegion: null }], today)).toBe("missing");
+    expect(nutritionCredentialStep(application, [{ ...credential, jurisdictionRegion: "GA" }], today)).toBe("missing");
+  });
+  it("reports expired and rejected matches, and no application", () => {
+    expect(nutritionCredentialStep(application, [{ ...credential, expiresOn: "2026-01-01" }], today)).toBe("expired");
+    expect(nutritionCredentialStep(application, [{ ...credential, status: "rejected" }], today)).toBe("rejected");
+    expect(nutritionCredentialStep(null, [credential], today)).toBe("no_application");
   });
 });

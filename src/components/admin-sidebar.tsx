@@ -50,6 +50,13 @@ function Item({
   );
 }
 
+// Printful is only in the Admin Console menu, not in the shared nav list.
+const printfulCatalog: NavItem = {
+  href: "/admin/printful",
+  label: "Printful catalog",
+  icon: "sales",
+};
+
 function Groups({
   badges,
   pathname,
@@ -57,11 +64,6 @@ function Groups({
   badges: Record<string, number>;
   pathname: string;
 }) {
-  const printfulCatalog: NavItem = {
-    href: "/admin/printful",
-    label: "Printful catalog",
-    icon: "sales",
-  };
   return (
     <>
       <Item entry={ADMIN_NAV.overview} pathname={pathname} prominent />
@@ -99,6 +101,7 @@ export function AdminSidebar({ badges }: { badges: Record<string, number> }) {
   const current = [
     ADMIN_NAV.overview,
     ...ADMIN_NAV.groups.flatMap((g) => g.items),
+    printfulCatalog,
   ].find((e) => isActive(pathname, e.href));
   const waiting = Object.values(badges).reduce((a, b) => a + b, 0);
 

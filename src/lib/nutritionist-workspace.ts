@@ -209,6 +209,34 @@ export function nutritionWorkspaceReview(
   };
 }
 
+type CredentialForStep = Pick<
+  OwnCredential,
+  "professionalClassification" | "jurisdictionCountry" | "jurisdictionRegion" | "status" | "expiresOn"
+>;
+
+// Where the Nutritionist's matching credential stands for the application GYMX2 is reviewing.
+// "unsent" means it matches but was never sent for verification, so no Admin can approve it yet.
+export type NutritionCredentialStep = "no_application" | "missing" | "unsent" | "rejected" | "expired" | "sent";
+
+export function nutritionCredentialStep(
+  application: Pick<NutritionWorkspaceCapability, "classification" | "jurisdiction_region"> | null,
+  credentials: readonly CredentialForStep[],
+  today = new Date().toISOString().slice(0, 10),
+): NutritionCredentialStep {
+  if (!application) return "no_application";
+  const matching = credentials.filter((credential) =>
+    credential.professionalClassification === application.classification &&
+    credential.jurisdictionCountry === "US" &&
+    credential.jurisdictionRegion === application.jurisdiction_region,
+  );
+  if (matching.length === 0) return "missing";
+  const current = matching.filter((credential) => !credential.expiresOn || credential.expiresOn >= today);
+  if (current.length === 0) return "expired";
+  if (current.some((credential) => credential.status === "pending" || credential.status === "verified")) return "sent";
+  if (current.some((credential) => credential.status === "unverified")) return "unsent";
+  return "rejected";
+}
+
 export function parseNutritionWorkspaceMetrics(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const metrics = value as Record<string, unknown>;

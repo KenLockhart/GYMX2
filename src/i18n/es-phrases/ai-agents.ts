@@ -415,5 +415,6 @@ export const aiAgents: Record<string, string> = {
   "No Coaches or approved Nutritionists yet.": "Aún no hay coaches ni nutricionistas aprobados.",
   "Account": "Cuenta",
   "Program drafts": "Borradores de programa",
+  "Meal plan drafts": "Borradores de planes de comidas",
   "Coach": "Coach",
 };

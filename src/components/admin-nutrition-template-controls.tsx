@@ -9,11 +9,13 @@ import type { NutritionTemplateReviewStatus } from "@/lib/nutrition-plan-assignm
 export function AdminNutritionTemplateControls({
   versionId,
   reviewStatus,
+  publishedByAuthor = false,
   assignmentStopped,
   recalled,
 }: {
   versionId: string;
   reviewStatus: NutritionTemplateReviewStatus;
+  publishedByAuthor?: boolean;
   assignmentStopped: boolean;
   recalled: boolean;
 }) {
@@ -43,7 +45,11 @@ export function AdminNutritionTemplateControls({
         </div>
       )}
       {(reviewStatus !== "submitted" || recalled) && (
-        <p className="text-sm text-muted">{recalled ? "This recalled version is no longer eligible for review." : "This version has already been reviewed. Its review decision cannot be changed here."}</p>
+        <p className="text-sm text-muted">{recalled
+          ? "This recalled version is no longer eligible for review."
+          : publishedByAuthor
+            ? "Its author published this version without Admin review. You can stop new assignments or recall it below."
+            : "This version has already been reviewed. Its review decision cannot be changed here."}</p>
       )}
 
       {reviewStatus === "approved" && !assignmentStopped && !recalled && (

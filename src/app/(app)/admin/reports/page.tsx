@@ -47,27 +47,30 @@ function when(iso: string) {
 export default async function ReportsPage() {
   await requireAdmin();
   const supabase = await createClient();
-  const [{ data: reviewData }, { data: coachData }, { count: handled }] =
-    await Promise.all([
-      supabase
-        .from("review_reports")
-        .select(
-          "id, reason, details, created_at, reporter:profiles!reporter_id(display_name), review:coach_reviews!review_id(id, rating, body, hidden, coach:profiles!coach_id(id, display_name), member:profiles!member_id(display_name))",
-        )
-        .eq("status", "open")
-        .order("created_at"),
-      supabase
-        .from("coach_reports")
-        .select(
-          "id, reason, details, created_at, reporter:profiles!reporter_id(display_name), coach:profiles!coach_id(id, display_name)",
-        )
-        .eq("status", "open")
-        .order("created_at"),
-      supabase
-        .from("coach_reports")
-        .select("id", { count: "exact", head: true })
-        .neq("status", "open"),
-    ]);
+  const [
+    { data: reviewData, error: reviewError },
+    { data: coachData, error: coachError },
+    { count: handled },
+  ] = await Promise.all([
+    supabase
+      .from("review_reports")
+      .select(
+        "id, reason, details, created_at, reporter:profiles!reporter_id(display_name), review:coach_reviews!review_id(id, rating, body, hidden, coach:profiles!coach_id(id, display_name), member:profiles!member_id(display_name))",
+      )
+      .eq("status", "open")
+      .order("created_at"),
+    supabase
+      .from("coach_reports")
+      .select(
+        "id, reason, details, created_at, reporter:profiles!reporter_id(display_name), coach:profiles!coach_id(id, display_name)",
+      )
+      .eq("status", "open")
+      .order("created_at"),
+    supabase
+      .from("coach_reports")
+      .select("id", { count: "exact", head: true })
+      .neq("status", "open"),
+  ]);
   const reviewReports = (reviewData ?? []) as unknown as ReviewReport[];
   const coachReports = (coachData ?? []) as unknown as CoachReport[];
 
@@ -97,9 +100,13 @@ export default async function ReportsPage() {
 
       <section className="space-y-3" aria-labelledby="review-reports">
         <h2 id="review-reports" className="text-3xl">
-          Reviews ({byReview.size})
+          Reviews{reviewError ? "" : ` (${byReview.size})`}
         </h2>
-        {byReview.size === 0 ? (
+        {reviewError ? (
+          <p role="alert" className="text-danger">
+            We couldn&apos;t load review reports. Refresh and try again.
+          </p>
+        ) : byReview.size === 0 ? (
           <p className="rounded-2xl border border-border bg-surface p-5 text-muted">
             No open review reports.
           </p>
@@ -161,9 +168,13 @@ export default async function ReportsPage() {
 
       <section className="space-y-3" aria-labelledby="coach-reports">
         <h2 id="coach-reports" className="text-3xl">
-          Coaches ({coachReports.length})
+          Coaches{coachError ? "" : ` (${coachReports.length})`}
         </h2>
-        {coachReports.length === 0 ? (
+        {coachError ? (
+          <p role="alert" className="text-danger">
+            We couldn&apos;t load coach reports. Refresh and try again.
+          </p>
+        ) : coachReports.length === 0 ? (
           <p className="rounded-2xl border border-border bg-surface p-5 text-muted">
             No open coach reports.{handled ? ` ${handled} handled so far.` : ""}
           </p>

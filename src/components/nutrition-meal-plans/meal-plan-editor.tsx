@@ -202,15 +202,7 @@ export function NutritionMealPlanEditor({
           )}
           {(() => {
             const currentVersion = templateVersions.find((version) => version.source_revision === revision);
-            return currentVersion ? (
-              <div className="mt-3 space-y-3">
-                {currentVersion.is_test_resource && <NutritionTestResourceNotice isTestResource />}
-                <div className="flex flex-wrap items-center gap-3 text-sm">
-                  <span>Current revision status: <strong>{NUTRITION_TEMPLATE_STATUS_LABELS[currentVersion.review_status]}</strong>{currentVersion.assignment_stopped ? " · new assignments stopped" : ""}{currentVersion.recalled ? " · recalled" : ""}</span>
-                  <Link className="text-link" href={`/nutrition-templates/${currentVersion.version_id}`}>Open frozen version</Link>
-                </div>
-              </div>
-            ) : canSubmitTemplate ? (
+            const publishForm = (
               <ActionForm action={submitNutritionTemplateAction} className="mt-4 flex flex-wrap items-end gap-3">
                 <input type="hidden" name="plan_id" value={plan.id} />
                 <input type="hidden" name="expected_revision" value={revision} />
@@ -231,7 +223,26 @@ export function NutritionMealPlanEditor({
                   : <SubmitButton pendingText="Submitting…" className="btn-primary">Submit current revision for review</SubmitButton>}
                 <FormStatus />
               </ActionForm>
-            ) : null;
+            );
+            // A revision sent to Admin review before authors could publish alone can still be
+            // published by a verified author; the database reuses that same version.
+            const canPublishWaiting = Boolean(currentVersion) && templateAuthoringMode === "approved" &&
+              currentVersion?.review_status === "submitted" && !currentVersion.is_test_resource;
+            return currentVersion ? (
+              <div className="mt-3 space-y-3">
+                {currentVersion.is_test_resource && <NutritionTestResourceNotice isTestResource />}
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span>Current revision status: <strong>{NUTRITION_TEMPLATE_STATUS_LABELS[currentVersion.review_status]}</strong>{currentVersion.assignment_stopped ? " · new assignments stopped" : ""}{currentVersion.recalled ? " · recalled" : ""}</span>
+                  <Link className="text-link" href={`/nutrition-templates/${currentVersion.version_id}`}>Open frozen version</Link>
+                </div>
+                {canPublishWaiting && (
+                  <>
+                    <p className="text-sm text-muted">You can publish this revision yourself instead of waiting for an Admin.</p>
+                    {publishForm}
+                  </>
+                )}
+              </div>
+            ) : canSubmitTemplate ? publishForm : null;
           })()}
           {templateVersions.length > 0 && (
             <ul className="mt-4 space-y-3 border-t border-border pt-4">

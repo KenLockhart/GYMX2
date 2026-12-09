@@ -85,7 +85,7 @@ export function WorkspaceApprovalBanner({
       ? "Review the administrator's note. Contact support if you need help with the decision."
       : isLocked
         ? "Publishing and sharing reviewed resources are paused while your credential is updated. You can keep editing your own private drafts."
-        : `${done} of ${items.length} steps done. Your nutrition publishing workspace unlocks once an admin approves your application.`;
+        : "{done} of {total} steps done. Your nutrition publishing workspace unlocks once an admin approves your application.";
 
   return (
     <section className={`grid gap-5 rounded-2xl border bg-surface p-5 sm:p-6 xl:grid-cols-[minmax(18rem,0.9fr)_minmax(0,1.5fr)] ${status === "needs_info" || isLocked || isRejected ? "border-warning/40" : "border-border"}`} aria-labelledby="workspace-approval-title">
@@ -96,13 +96,13 @@ export function WorkspaceApprovalBanner({
           </span>
           <h2 id="workspace-approval-title" className="text-lg font-semibold"><T>{title}</T></h2>
         </div>
-        <p className="text-sm text-muted"><T>{body}</T></p>
+        <p className="text-sm text-muted"><T vars={{ done, total: items.length }}>{body}</T></p>
         {note && <p className="whitespace-pre-line rounded-xl border border-border bg-background/40 p-3 text-sm"><T>Administrator note:</T> {note}</p>}
         {isRejected && <a className="inline-flex min-h-11 items-center font-semibold text-link" href={`mailto:${SUPPORT_EMAIL}`}><T>Contact support</T><span aria-hidden className="ml-1">→</span></a>}
         {isLocked && <Link className="inline-flex min-h-11 items-center font-semibold text-link" href="/profile/coach?tab=credentials"><T>Review credentials</T><span aria-hidden className="ml-1">→</span></Link>}
         {!isRejected && !isLocked && (
           <>
-            <p className="text-sm text-muted"><T>{done} of {items.length} steps done</T></p>
+            <p className="text-sm text-muted"><T vars={{ done, total: items.length }}>{"{done} of {total} steps done"}</T></p>
             <div className="h-2 overflow-hidden rounded-full bg-surface-raised" role="progressbar" aria-label="Nutrition workspace setup" aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={done}>
               <div className="h-full rounded-full bg-accent" style={{ width: `${percent}%` }} />
             </div>
