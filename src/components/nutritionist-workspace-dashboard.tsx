@@ -1,7 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { Profile } from "@/lib/types";
-import type { NutritionWorkspaceReview } from "@/lib/nutritionist-workspace";
 import type { loadNutritionistWorkspaceDashboard } from "@/lib/nutritionist-workspace-server";
 import { T } from "@/i18n/t";
 import {
@@ -29,18 +28,10 @@ function firstName(value: string) {
   return value.replace(/^Coach\s+/i, "").trim().split(/\s+/)[0] || value;
 }
 
-const CLASSIFICATION_LABELS: Record<string, string> = {
-  nutritionist: "Nutritionist",
-  certified_nutrition_coach: "Certified nutrition coach",
-  registered_dietitian: "Registered dietitian",
-  licensed_dietitian_nutritionist: "Licensed dietitian/nutrition professional",
-  sports_nutrition: "Sports nutrition professional",
-};
-
 function disclaimer() {
   return (
     <footer className="rounded-xl border border-border bg-surface-muted p-4 text-xs leading-5 text-muted">
-      <T>Nutrition coaches on GYMX2 share general nutrition education. This workspace does not include individual nutrition services. You see a member's health information only when that member shares their intake with you.</T>{" "}
+      <T>Nutrition coaches on GYMX2 share general nutrition education. This workspace does not include individual nutrition services. You see a member&apos;s health information only when that member shares their intake with you.</T>{" "}
       <Link href="/terms" className="font-semibold text-link"><T>Read the coach guidelines</T></Link>
     </footer>
   );
@@ -58,9 +49,6 @@ export function NutritionistWorkspaceDashboard({
   const capability = data.review.capability;
   const approved = data.review.status === "approved";
   const draftAccess = data.canManagePrivateDrafts;
-  const displayClassification = capability
-    ? CLASSIFICATION_LABELS[capability.classification] ?? capability.classification
-    : "Nutrition education";
   const items = data.content.map((item) => ({
     ...item,
     action: draftAccess ? item.action : "View",
@@ -81,7 +69,7 @@ export function NutritionistWorkspaceDashboard({
         )}
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent"><T>Coach · Nutrition</T></p>
-          <h1 className="mt-1 break-words font-display text-4xl font-extrabold uppercase sm:text-5xl"><T>Welcome back, {displayName}</T></h1>
+          <h1 className="mt-1 break-words font-display text-4xl font-extrabold uppercase sm:text-5xl"><T vars={{ name: displayName }}>{"Welcome back, {name}"}</T></h1>
           <p className="mt-1 text-sm text-muted">
             <T>{approved ? "Here's how your programs and community are doing this month." : "Build general nutrition education resources while GYMX2 reviews your application."}</T>
           </p>
@@ -90,7 +78,7 @@ export function NutritionistWorkspaceDashboard({
               <span className="inline-flex min-h-7 items-center rounded-full bg-success/10 px-3 text-xs font-semibold text-success"><T>Verified nutrition coach</T></span>
               {data.publicProfileComplete !== null && data.publicProfileComplete !== undefined && (
                 <span className="inline-flex min-h-7 items-center rounded-full border border-border px-3 text-xs font-semibold text-muted">
-                  <T>Profile {data.publicProfileComplete}% complete</T>
+                  <T vars={{ percent: data.publicProfileComplete }}>{"Profile {percent}% complete"}</T>
                 </span>
               )}
             </div>

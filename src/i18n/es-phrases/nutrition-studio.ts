@@ -9,8 +9,8 @@ export const nutritionStudio: Record<string, string> = {
   "Nutrition education profile": "Perfil de educación nutricional",
   "Professional profile": "Perfil profesional",
   Armory: "Armory",
-  "Apply to publish general nutrition education information. This status does not authorize individualized nutrition coaching, meal-plan assignment or clinical nutrition services. You see a member's health information only when that member shares their intake with you.":
-    "Solicita publicar información de educación nutricional general. Este estado no autoriza asesoría nutricional individual, asignación de planes de comidas ni servicios clínicos de nutrición. Solo ves la información de salud de un miembro cuando ese miembro comparte su cuestionario contigo.",
+  "Apply to publish general nutrition education, including general meal plans you send to your own linked members once approved. This status does not authorize individualized nutrition coaching or clinical nutrition services. You see a member's health information only when that member shares their intake with you.":
+    "Solicita publicar educación nutricional general, incluidos los planes de comidas generales que envías a tus propios miembros vinculados una vez aprobada. Este estado no autoriza asesoría nutricional individual ni servicios clínicos de nutrición. Solo ves la información de salud de un miembro cuando ese miembro comparte su cuestionario contigo.",
   "Applications and approvals": "Solicitudes y aprobaciones",
   "No nutrition education application yet.": "Todavía no hay una solicitud de educación nutricional.",
   "Request an education classification": "Solicitar una clasificación educativa",
@@ -83,8 +83,8 @@ export const nutritionStudio: Record<string, string> = {
   "Professional qualification": "Cualificación profesional",
   "US professional jurisdiction (state)": "Jurisdicción profesional de EE. UU. (estado)",
   "Not state-specific": "No específico de un estado",
-  "Only general nutrition education is included in this application. Individualized meal plans, clinical nutrition services and nutrition data access are not enabled.":
-    "Esta solicitud solo incluye educación nutricional general. No se habilitan planes de comidas personalizados, servicios clínicos de nutrición ni acceso a datos nutricionales.",
+  "This application covers general nutrition education, including general meal plans you send to your own linked members once approved. Personalized meal plans built from a member's data and clinical nutrition services are not included.":
+    "Esta solicitud cubre la educación nutricional general, incluidos los planes de comidas generales que envías a tus propios miembros vinculados una vez aprobada. No incluye planes de comidas personalizados a partir de los datos de un miembro ni servicios clínicos de nutrición.",
   "Apply for education profile review": "Solicitar revisión del perfil educativo",
   "Nutrition professional classification": "Clasificación de profesional de nutrición",
   "US state for this professional service": "Estado de EE. UU. para este servicio profesional",
@@ -118,6 +118,6 @@ export const nutritionStudio: Record<string, string> = {
     "Esta revisión es independiente de la publicación de tu perfil de coach. La aprobación solo permite publicar educación general; no habilita asesoría individual, servicios clínicos ni asignación de planes de comidas a miembros. Solo ves la información de salud de un miembro cuando ese miembro comparte su cuestionario contigo.",
   "Nutrition coaches on GYMX2 share general nutrition education. This workspace does not include individual nutrition services. You see a member's health information only when that member shares their intake with you.":
     "Los coaches de nutrición en GYMX2 comparten educación nutricional general. Este espacio de trabajo no incluye servicios individuales de nutrición. Solo ves la información de salud de un miembro cuando ese miembro comparte su cuestionario contigo.",
-  "This approval does not authorize individualized nutrition care, clinical services or member meal assignments. You see a member's health information only when that member shares their intake with you.":
-    "Esta aprobación no autoriza atención nutricional individual, servicios clínicos ni asignación de planes de comidas a miembros. Solo ves la información de salud de un miembro cuando ese miembro comparte su cuestionario contigo.",
+  "You can now publish general meal plans and send them to your own linked members. This approval does not authorize individualized nutrition care or clinical services. You see a member's health information only when that member shares their intake with you.":
+    "Ya puedes publicar planes de comidas generales y enviarlos a tus propios miembros vinculados. Esta aprobación no autoriza atención nutricional individual ni servicios clínicos. Solo ves la información de salud de un miembro cuando ese miembro comparte su cuestionario contigo.",
 };

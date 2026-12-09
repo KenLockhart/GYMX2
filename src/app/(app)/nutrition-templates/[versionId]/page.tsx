@@ -9,6 +9,7 @@ import {
   loadNutritionAssignmentRecipients,
 } from "@/lib/nutrition-plan-assignments-server";
 import { NutritionTestResourceNotice } from "@/components/nutrition-test-resource-notice";
+import { NUTRITION_TEMPLATE_STATUS_LABELS } from "@/lib/nutrition-plan-assignments";
 
 export const metadata: Metadata = { title: "Nutrition template version" };
 
@@ -29,11 +30,11 @@ export default async function NutritionTemplateVersionPage({
     <main className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link className="text-link" href="/nutrition-templates">← Template workspace</Link>
-        <span className="rounded-full border border-border px-3 py-1 text-sm">{version.review_status}{version.assignment_stopped ? " · assignments stopped" : ""}{version.recalled ? " · recalled" : ""}</span>
+        <span className="rounded-full border border-border px-3 py-1 text-sm">{NUTRITION_TEMPLATE_STATUS_LABELS[version.review_status]}{version.assignment_stopped ? " · assignments stopped" : ""}{version.recalled ? " · recalled" : ""}</span>
       </div>
       <header className="rounded-2xl border border-border bg-surface p-5">
-        <p className="text-xs font-bold uppercase tracking-widest text-accent">Your frozen submission</p>
-        <p className="mt-2 text-sm text-muted">Submitted {new Date(version.submitted_at).toLocaleDateString()}</p>
+        <p className="text-xs font-bold uppercase tracking-widest text-accent">Your fixed version</p>
+        <p className="mt-2 text-sm text-muted">Saved {new Date(version.submitted_at).toLocaleDateString()}</p>
         {version.is_test_resource && <div className="mt-3"><NutritionTestResourceNotice isTestResource /></div>}
         {version.review_note && <p className="mt-3 rounded-xl bg-surface-muted p-3 text-sm">Review note: {version.review_note}</p>}
       </header>

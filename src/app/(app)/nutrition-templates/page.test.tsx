@@ -52,5 +52,8 @@ describe("Nutrition template workspace history", () => {
     expect(html).toContain("Version test-version");
     expect(html).toContain("no current permission to submit or assign");
     expect((html.match(/GYMX2 test resource/g) ?? []).length).toBe(1);
+    // The same words the meal plan editor uses, not the raw database value.
+    expect(html).toContain("Revision 3 · waiting for Admin review");
+    expect(html).not.toContain("· submitted<");
   });
 });

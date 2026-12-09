@@ -39,6 +39,7 @@ export const nav = {
     "/messages": "Messages",
     "/intake/sharing": "Intake sharing",
     "/nutrition/members": "Shared intakes",
+    "/nutrition-meal-plans": "Meal plans and groceries",
   } as Record<string, string>,
   nutritionistLinks: {
     "/dashboard": "Dashboard",
@@ -69,6 +70,8 @@ export const nav = {
   groups: {
     Account: "Account",
     "Nutrition tools": "Nutrition tools",
+    Content: "Content",
+    Professional: "Professional",
     Coaching: "Coaching",
     More: "More",
     "Your training": "Your training",

@@ -34,7 +34,7 @@ export function NutritionEducationApplicationForm() {
         </select>
       </label>
       <p className="text-sm text-muted">
-        <T>Only general nutrition education is included in this application. Individualized meal plans, clinical nutrition services and nutrition data access are not enabled.</T>
+        <T>This application covers general nutrition education, including general meal plans you send to your own linked members once approved. Personalized meal plans built from a member&apos;s data and clinical nutrition services are not included.</T>
       </p>
       <FormStatus />
       <SubmitButton className="btn-primary" pendingText={tr("Sending...")}>
