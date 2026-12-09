@@ -14,7 +14,9 @@ import type { SessionResponse } from "@/lib/calendar";
 import { liveState } from "@/lib/live";
 import { createClient } from "@/lib/supabase/server";
 import type { CalendarSession } from "@/lib/types";
+import { T } from "@/i18n/t";
 import { cancelSession } from "../actions";
+import { isBookedIntroSession } from "../intro-session";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).calendar.session.title };
@@ -95,6 +97,7 @@ export default async function SessionPage({
     memberHasIntakeAccess &&
     (live === "open" || live === "live" || (isOwner && live === "not_yet"));
 
+  const isIntro = isOwner && !isPast && (await isBookedIntroSession(supabase, session.id));
   const coachIntake = profile.role === "coach" && isOwner
     ? await loadCoachSessionIntakes(session.id)
     : null;
@@ -131,15 +134,23 @@ export default async function SessionPage({
             </p>
           )}
           {isPast && <p className="mt-1 text-sm text-muted">{t.finished}</p>}
+          {isIntro && (
+            <p className="mt-1 text-sm text-muted">
+              <T>A free intro booked from your profile. To change it, cancel it and offer a new time in</T>{" "}
+              <Link href="/calendar/intros" className="text-link"><T>Intro times</T></Link>
+            </p>
+          )}
         </div>
         {isOwner && !isPast && (
           <div className="flex shrink-0 flex-wrap items-start gap-2">
-            <Link
-              href={`/calendar/${session.id}/edit`}
-              className="btn-secondary px-3 py-2 text-sm"
-            >
-              {t.edit}
-            </Link>
+            {!isIntro && (
+              <Link
+                href={`/calendar/${session.id}/edit`}
+                className="btn-secondary px-3 py-2 text-sm"
+              >
+                {t.edit}
+              </Link>
+            )}
             <ActionForm
               action={cancelSession}
               confirmMessage={t.confirmCancel(session.title)}

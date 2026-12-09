@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { SessionForm } from "@/components/calendar-parts";
 import { getT } from "@/i18n/server";
 import { requireTrainer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { CalendarSession } from "@/lib/types";
 import { saveSession } from "../../actions";
+import { isBookedIntroSession } from "../../intro-session";
 import { loadCoachMembers } from "../../members";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -33,6 +34,8 @@ export default async function EditSessionPage({
   const session = data as unknown as
     (CalendarSession & { session_invites: { member_id: string }[] }) | null;
   if (!session) notFound();
+  // The intro guest hasn't joined this coach, so the editor could never save this session.
+  if (await isBookedIntroSession(supabase, session.id)) redirect(`/calendar/${session.id}`);
 
   const { members, error } = await loadCoachMembers(profile.id);
   const t = (await getT()).calendar;

@@ -29,6 +29,9 @@ export const coachPortal: Record<string, string> = {
   "Your program": "Tu programa",
   "Coach: {name}": "Coach: {name}",
   unknown: "desconocido",
+  // A booked free intro on the coach's calendar.
+  "A free intro booked from your profile. To change it, cancel it and offer a new time in":
+    "Una introducción gratuita reservada desde tu perfil. Para cambiarla, cancélala y ofrece un nuevo horario en",
   // Memberships page.
   ". You can create plans now.": ". Ya puedes crear planes.",
 };
