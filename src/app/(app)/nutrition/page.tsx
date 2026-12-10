@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { NutritionEducationApplicationForm } from "@/components/nutrition-education-application-form";
-import { requireCoach } from "@/lib/auth";
+import { getCoachActivation, requireCoach } from "@/lib/auth";
 import {
   isCurrentNutritionCapability,
   PROFESSIONAL_CLASSIFICATIONS,
@@ -11,6 +11,8 @@ import { loadOwnCredentials } from "@/lib/credentials-server";
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/i18n/t";
 import { loadNutritionistWorkspaceIdentity } from "@/lib/nutritionist-workspace-server";
+import { getPlatformBillingState, reconcilePlatformMembership } from "@/lib/platform-membership-server";
+import { NutritionUpgradeStatus } from "../membership/upgrade/nutrition-upgrade-status";
 
 export const metadata: Metadata = { title: "Nutrition professional profile" };
 
@@ -26,12 +28,24 @@ type Capability = {
   review_note: string;
 };
 
-export default async function NutritionProfessionalPage() {
+export default async function NutritionProfessionalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ upgrade?: string | string[] }>;
+}) {
   const { profile } = await requireCoach();
   if ((await loadNutritionistWorkspaceIdentity(profile.role, profile.id)).nutritionistOnly)
     redirect("/profile/coach?tab=credentials");
+
+  // The return marker only requests the existing Stripe reconciliation. The signed-in account ID,
+  // current Stripe price and paid-invoice validator remain authoritative for any entitlement.
+  const params = await searchParams;
+  if (params.upgrade === "returned") {
+    await reconcilePlatformMembership(profile.id).catch(() => false);
+  }
+
   const supabase = await createClient();
-  const [{ data }, credentials] = await Promise.all([
+  const [{ data }, credentials, activation, billing] = await Promise.all([
     supabase
       .from("coach_professional_capabilities")
       .select("id, coach_id, classification, status, jurisdiction_country, jurisdiction_region, credential_id, credential_revision, review_note")
@@ -39,6 +53,8 @@ export default async function NutritionProfessionalPage() {
       .eq("capability", "nutrition_education")
       .order("created_at", { ascending: false }),
     loadOwnCredentials(profile.id),
+    getCoachActivation(profile.id),
+    getPlatformBillingState(profile.id),
   ]);
   const applications = (data ?? []) as unknown as Capability[];
   const today = new Date().toISOString().slice(0, 10);
@@ -53,6 +69,12 @@ export default async function NutritionProfessionalPage() {
           <T>Apply to publish general nutrition education, including general meal plans you send to your own linked members once approved. This status does not authorize individualized nutrition coaching or clinical nutrition services. You see a member&apos;s health information only when that member shares their intake with you.</T>
         </p>
       </header>
+
+      <NutritionUpgradeStatus
+        activation={activation}
+        billing={billing}
+        upgradeReturned={params.upgrade === "returned"}
+      />
 
       <section className="space-y-3 rounded-2xl border border-border bg-surface p-5">
         <h2 className="text-2xl"><T>Applications and approvals</T></h2>
@@ -92,7 +114,7 @@ export default async function NutritionProfessionalPage() {
                   <p className="font-semibold">{label} · {application.jurisdiction_region}, US</p>
                   <p className="text-sm text-muted">
                     {currentlyApproved
-                      ? "Approved for general nutrition education"
+                      ? <T>Credential approved for general nutrition education</T>
                       : application.status === "approved"
                         ? "Credential is no longer current; submit for review again"
                         : application.status === "requested"
