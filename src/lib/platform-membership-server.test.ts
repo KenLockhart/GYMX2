@@ -382,6 +382,7 @@ beforeEach(() => {
     return result;
   });
   mocks.stripe.subscriptions.cancel.mockResolvedValue({});
+  mocks.stripe.checkout.sessions.create.mockReset();
   mocks.stripe.checkout.sessions.create.mockImplementation(async () =>
     createdCheckoutSession(reservationExpiry()),
   );
@@ -1022,6 +1023,116 @@ describe("platform checkout lifecycle", () => {
           line_items: [{ price: id, quantity: 1 }],
           customer_email: "synthetic@example.test",
           client_reference_id: MEMBER_ID,
+          metadata,
+          subscription_data: { metadata },
+        }),
+        { idempotencyKey: `platform-membership-${MEMBER_ID}-${REQUEST_ID}` },
+      );
+    },
+  );
+
+  const entitlementCoverageCases = [
+    ...PROFESSIONAL_PRICE_CASES.map(({ tier, env, id }) => ({
+      entitlementTier: "premium" as const,
+      tier,
+      env,
+      id,
+      shouldAllow: true,
+      description: `a Premium grant does not block ${tier}`,
+    })),
+    ...PROFESSIONAL_PRICE_CASES.map(({ tier, env, id }) => ({
+      entitlementTier: tier,
+      tier,
+      env,
+      id,
+      shouldAllow: false,
+      description: `a matching ${tier} grant blocks a duplicate checkout`,
+    })),
+    ...PROFESSIONAL_PRICE_CASES.filter(({ tier }) => tier !== "coach_nutritionist").map(
+      ({ tier, env, id }) => ({
+        entitlementTier: "coach_nutritionist" as const,
+        tier,
+        env,
+        id,
+        shouldAllow: false,
+        description: `a Combined grant covers ${tier}`,
+      }),
+    ),
+    {
+      entitlementTier: "coach" as const,
+      tier: "nutritionist" as const,
+      env: "STRIPE_PLATFORM_NUTRITIONIST_PRICE_ID",
+      id: NUTRITIONIST_PRICE_ID,
+      shouldAllow: true,
+      description: "a Coach grant does not cover Nutritionist",
+    },
+    {
+      entitlementTier: "nutritionist" as const,
+      tier: "coach" as const,
+      env: "STRIPE_PLATFORM_COACH_PRICE_ID",
+      id: COACH_PRICE_ID,
+      shouldAllow: true,
+      description: "a Nutritionist grant does not cover Coach",
+    },
+  ] as const;
+
+  it.each(entitlementCoverageCases)(
+    "$description",
+    async ({ entitlementTier, tier, env, id, shouldAllow }) => {
+      vi.stubEnv(env, id);
+      queueEmptyBillingState();
+      queueTable("platform_test_entitlements", ok([{ tier: entitlementTier }]));
+      mocks.stripe.prices.retrieve.mockResolvedValueOnce(price(tier));
+
+      if (!shouldAllow) {
+        queueRpc("reserve_platform_checkout", ok({ outcome: "already_entitled" }));
+
+        await expect(
+          createPlatformCheckoutSession(
+            { id: MEMBER_ID, email: "synthetic@example.test" },
+            tier,
+          ),
+        ).rejects.toMatchObject({ code: "already_entitled" });
+
+        expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+        return;
+      }
+
+      const expiresAt = reservationExpiry();
+      appendTable(
+        "platform_checkout_attempts",
+        ok(checkoutAttempt(expiresAt, null, REQUEST_ID, tier)),
+      );
+      queueRpc(
+        "reserve_platform_checkout",
+        ok({
+          outcome: "reserved",
+          request_id: REQUEST_ID,
+          stripe_session_id: null,
+          expires_at: expiresAt,
+        }),
+      );
+      queueRpc("attach_platform_checkout_session", ok(true));
+      const metadata = {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier,
+        checkout_request_id: REQUEST_ID,
+      };
+      mocks.stripe.checkout.sessions.create.mockResolvedValueOnce(
+        createdCheckoutSession(expiresAt, { metadata }),
+      );
+
+      await expect(
+        createPlatformCheckoutSession(
+          { id: MEMBER_ID, email: "synthetic@example.test" },
+          tier,
+        ),
+      ).resolves.toBe("https://checkout.example/synthetic");
+      expect(mocks.stripe.prices.retrieve).toHaveBeenCalledWith(id);
+      expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          line_items: [{ price: id, quantity: 1 }],
           metadata,
           subscription_data: { metadata },
         }),
