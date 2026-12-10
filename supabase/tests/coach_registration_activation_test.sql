@@ -1,6 +1,6 @@
 -- Coach self-registration, activation and per-credential review (spec section 11).
 begin;
-select plan(93);
+select plan(97);
 
 -- Test helper (rolled back with the test): a credential id by its unique title.
 create function public._t_cred(target_title text) returns uuid
@@ -8,6 +8,32 @@ language sql stable security definer set search_path = '' as $tf$
   select id from public.coach_credentials where title = target_title;
 $tf$;
 grant execute on function public._t_cred(text) to authenticated;
+
+-- Test-only adapter for the trusted publication boundary. These fixtures exercise DB state
+-- transitions; the app tests separately exercise the content validation that precedes publication.
+create function public._t_publish_coach(activate boolean) returns text
+language plpgsql security definer set search_path = '' as $tf$
+declare
+  actor uuid := (select auth.uid());
+  draft public.coach_profile_drafts%rowtype;
+begin
+  select * into draft from public.coach_profile_drafts where coach_id = actor;
+  if activate then
+    return public.activate_coach_account(actor, draft.data, draft.photo_path, draft.data);
+  end if;
+  perform public.publish_my_coach_profile(actor, draft.data, draft.photo_path, draft.data);
+  return null;
+end;
+$tf$;
+revoke all on function public._t_publish_coach(boolean) from public;
+grant execute on function public._t_publish_coach(boolean) to authenticated;
+
+select ok(not has_function_privilege('authenticated',
+  'public.activate_coach_account(uuid,jsonb,text,jsonb)', 'EXECUTE'),
+  'only the trusted server can activate and publish');
+select ok(not has_function_privilege('authenticated',
+  'public.publish_my_coach_profile(uuid,jsonb,text,jsonb)', 'EXECUTE'),
+  'only the trusted server can publish profile edits');
 
 -- People -------------------------------------------------------------------------------------------
 -- a1 admin, m1 member, c1..c4 Coach applicants, c5 unverified applicant, c6 unpaid applicant,
@@ -40,6 +66,12 @@ from (values
 insert into public.platform_test_entitlements (member_id, tier, grant_reason, granted_by)
 values ('c0ac0000-0000-4000-8000-0000000000c4', 'coach', 'QA coach registration', 'c0ac0000-0000-4000-8000-0000000000a1');
 
+insert into public.platform_test_entitlements (member_id, tier, grant_reason, granted_by)
+values ('c0ac0000-0000-4000-8000-0000000000c6', 'premium',
+  'QA member-only grant', 'c0ac0000-0000-4000-8000-0000000000a1');
+select ok(not private.coach_membership_paid('c0ac0000-0000-4000-8000-0000000000c6'),
+  'a Premium member grant is not a Coach membership');
+
 -- 1. Registration keeps the Coach role choice and checks payment and email server-side -------------
 select is((select role::text from public.profiles where id = 'c0ac0000-0000-4000-8000-0000000000c1'), 'member',
   'a Coach applicant is not a Coach before payment and verification');
@@ -62,7 +94,7 @@ set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000c5","r
 select is(public.complete_coach_registration(), 'email_unverified', 'registration without a verified email is refused');
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000b1","role":"authenticated"}';
 select is(public.complete_coach_registration(), 'not_applicant', 'a Member who did not choose Coach cannot register as a Coach');
-select throws_ok($$select public.activate_coach_account()$$, '42501', 'Coach access required',
+select throws_ok($$select public._t_publish_coach(true)$$, '42501', 'Coach access required',
   'a Member cannot activate a Coach account');
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000c1","role":"authenticated"}';
 select is(public.complete_coach_registration(), 'registered', 'a verified, paid Coach applicant registers');
@@ -84,12 +116,21 @@ select is((select count(*)::int from public.coach_professional_capabilities
 -- 2. A Coach without credentials completes onboarding and becomes active ---------------------------
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000c1","role":"authenticated"}';
-select throws_ok($$select public.activate_coach_account()$$, 'P0001', 'Finish your profile and add a photo first',
+select throws_ok($$select public._t_publish_coach(true)$$, 'P0001', 'Finish your profile and add a photo first',
   'activation needs the onboarding profile');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
 values ('c0ac0000-0000-4000-8000-0000000000c1', '{"headline":"Strength","identity":"woman"}', 'c0ac0000-0000-4000-8000-0000000000c1/p.jpg');
-select is(public.activate_coach_account(), 'activated', 'a Coach with no credentials activates');
-select is(public.activate_coach_account(), 'active', 'activation is idempotent');
+reset role;
+set local role service_role;
+select throws_ok($$select public.activate_coach_account(
+  'c0ac0000-0000-4000-8000-0000000000c1', '{"headline":"Older draft"}',
+  'c0ac0000-0000-4000-8000-0000000000c1/p.jpg', '{"headline":"Older draft"}')$$,
+  'P0001', 'Your draft changed while submitting. Review and submit again',
+  'stale validated snapshot is not published');
+reset role;
+set local role authenticated;
+select is(public._t_publish_coach(true), 'activated', 'a Coach with no credentials activates');
+select is(public._t_publish_coach(true), 'active', 'activation is idempotent');
 reset role;
 select ok((select activated_at is not null and onboarding_completed_at is not null from public.coach_activations
   where coach_id = 'c0ac0000-0000-4000-8000-0000000000c1'), 'activation and onboarding are recorded');
@@ -118,7 +159,7 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000c1","role":"authenticated"}';
 update public.coach_profile_drafts set data = '{"headline":"Strength and conditioning"}'
 where coach_id = 'c0ac0000-0000-4000-8000-0000000000c1';
-select lives_ok($$select public.publish_my_coach_profile()$$, 'an activated Coach publishes an edit directly');
+select lives_ok($$select public._t_publish_coach(false)$$, 'an activated Coach publishes an edit directly');
 reset role;
 select is((select data->>'headline' from public.coach_profiles_public where coach_id = 'c0ac0000-0000-4000-8000-0000000000c1'),
   'Strength and conditioning', 'the edit is public');
@@ -136,7 +177,7 @@ select lives_ok($$select public.request_credential_verification(public._t_cred('
 select lives_ok($$select public.request_credential_verification(public._t_cred('CPR'))$$, 'credential three sent for review');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
 values ('c0ac0000-0000-4000-8000-0000000000c2', '{"headline":"Two"}', 'c0ac0000-0000-4000-8000-0000000000c2/p.jpg');
-select is(public.activate_coach_account(), 'activated', 'a Coach with pending credentials activates');
+select is(public._t_publish_coach(true), 'activated', 'a Coach with pending credentials activates');
 select is((select count(*)::int from public.notifications where type = 'credential_received'),
   3, 'the Coach is told each submission was received');
 reset role;
@@ -230,7 +271,7 @@ insert into public.coach_credentials (coach_id, kind, organization, title, docum
 select lives_ok($$select public.request_credential_verification(public._t_cred('Online cert'))$$, 'sent for review');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
 values ('c0ac0000-0000-4000-8000-0000000000c3', '{"headline":"Three"}', 'c0ac0000-0000-4000-8000-0000000000c3/p.jpg');
-select is(public.activate_coach_account(), 'activated', 'third Coach activates');
+select is(public._t_publish_coach(true), 'activated', 'third Coach activates');
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000a1","role":"authenticated"}';
 select lives_ok($$select public.verify_credential(public._t_cred('Online cert'), false, '', 'Issuer not recognised')$$,
   'the older Admin entry point still rejects');
@@ -250,7 +291,7 @@ set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000c4","r
 select is(public.complete_coach_registration(), 'registered', 'a Coach on an Admin test grant registers');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
 values ('c0ac0000-0000-4000-8000-0000000000c4', '{"headline":"Four"}', 'c0ac0000-0000-4000-8000-0000000000c4/p.jpg');
-select is(public.activate_coach_account(), 'activated', 'and activates');
+select is(public._t_publish_coach(true), 'activated', 'and activates');
 insert into public.coach_credentials (coach_id, kind, organization, title, document_path) values
   ('c0ac0000-0000-4000-8000-0000000000c4', 'certification', 'NASM', 'NASM CPT', 'c0ac0000-0000-4000-8000-0000000000c4/a.pdf');
 select lives_ok($$select public.request_credential_verification(public._t_cred('NASM CPT'))$$,

@@ -17,20 +17,23 @@ const mocks = vi.hoisted(() => ({
   writeMaybeSingle: vi.fn(),
   insert: vi.fn(),
   rpc: vi.fn(),
+  adminRpc: vi.fn(),
+  activation: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({
   requireCoachOnboarding: mocks.requireCoach,
-  getCoachActivation: async () => null,
+  getCoachActivation: mocks.activation,
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: mocks.createAdminClient,
 }));
 
-import { setCoachPhoto, unpublishMyProfile } from "./actions";
+import { setCoachPhoto, submitCoachProfile, unpublishMyProfile } from "./actions";
+import { emptyDraft } from "@/lib/coach-draft";
 
 function makeDraftQuery(existing: boolean) {
   const query = {
@@ -83,7 +86,10 @@ describe("coach photo and publication actions", () => {
       error: null,
     });
     mocks.rpc.mockResolvedValue({ error: null });
+    mocks.adminRpc.mockResolvedValue({ error: null });
+    mocks.activation.mockResolvedValue(null);
     mocks.createAdminClient.mockReturnValue({
+      rpc: mocks.adminRpc,
       storage: {
         from: vi.fn(() => ({
           list: mocks.list,
@@ -91,6 +97,59 @@ describe("coach photo and publication actions", () => {
         })),
       },
     });
+  });
+
+  function publicationDraft() {
+  const d = emptyDraft();
+  d.headline = "I help beginners get strong.";
+  d.location = "Atlanta, GA";
+  d.formats = ["online"];
+  d.specialties = ["Strength"];
+  d.about.intro = "x".repeat(100);
+  d.populations = [{ label: "Complete beginners", note: "" }];
+  d.style.motivation.primary = "encouraging";
+  d.style.structure.primary = "moderate";
+  d.style.communication.primary = "friendly";
+  d.style.accountability.primary = "weekly";
+  d.style.relationship.primary = "mentor";
+  d.loveLanguages.primary = "encouragement";
+  d.coaching.included = ["Weekly check-ins"];
+  d.experienceYears = 5;
+  d.packages = [
+    {
+      name: "Online",
+      kind: "monthly",
+      priceCents: 9900,
+      sessions: "",
+      duration: "",
+      includes: [],
+      featured: false,
+    },
+  ];
+  d.policies = { cancellation: "Anytime" };
+  return d;
+  }
+
+  it("activates through the server with the reviewed draft and owned photo", async () => {
+    const draft = publicationDraft();
+    const data = { ...draft, internal_only: "not public" };
+    query.maybeSingle.mockResolvedValueOnce({ data: { data, photo_path: PHOTO_PATH } });
+    mocks.activation.mockResolvedValueOnce({ activated_at: null });
+    await expect(submitCoachProfile()).resolves.toEqual({ outcome: "activated" });
+    expect(mocks.adminRpc).toHaveBeenCalledExactlyOnceWith("activate_coach_account", {
+      target_coach_id: COACH_ID,
+      expected_data: data,
+      expected_photo_path: PHOTO_PATH,
+      validated_data: draft,
+    });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not publish a draft until required onboarding fields are complete", async () => {
+    query.maybeSingle.mockResolvedValueOnce({ data: { data: emptyDraft(), photo_path: PHOTO_PATH } });
+    await expect(submitCoachProfile()).resolves.toMatchObject({ error: expect.stringContaining("Still needed") });
+    expect(mocks.adminRpc).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it("saves only the coach's private draft photo, then refreshes editor and review views", async () => {
