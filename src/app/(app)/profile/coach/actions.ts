@@ -142,7 +142,12 @@ export async function submitCoachProfile(): Promise<{
     .eq("coach_id", profile.id)
     .maybeSingle();
   if (!data) return { error: "Fill in your profile first." };
-  const draft = readDraft(data.data);
+  const activation = await getCoachActivation(profile.id);
+  const parsed = coachDraftSchema.safeParse(data.data);
+  if (activation && !parsed.success) {
+    return { error: "Review and save your profile before submitting." };
+  }
+  const draft = parsed.success ? parsed.data : readDraft(data.data);
   const completion = profileCompletion(draft, Boolean(data.photo_path));
   if (!completion.ready)
     return {
@@ -150,10 +155,28 @@ export async function submitCoachProfile(): Promise<{
     };
   const warnings = profileWarnings(draft);
   if (warnings.length) return { error: warnings.join(" ") };
-  const activation = await getCoachActivation(profile.id);
   if (activation) {
     const rpc = activation.activated_at ? "publish_my_coach_profile" : "activate_coach_account";
-    const { error: publishError } = await supabase.rpc(rpc);
+    const path = data.photo_path;
+    if (!path || !new RegExp(`^${profile.id}/[0-9a-f-]{36}\\.(jpg|jpeg|png|webp)$`).test(path)) {
+      return { error: "Add your profile photo before submitting." };
+    }
+    const admin = createAdminClient();
+    const name = path.slice(profile.id.length + 1);
+    const { data: photos, error: photoError } = await admin.storage
+      .from(PHOTO_BUCKET)
+      .list(profile.id, { search: name });
+    if (photoError || !photos?.some((photo) => photo.name === name)) {
+      return { error: "We couldn't verify your profile photo. Upload it again before submitting." };
+    }
+    // Bind publication to the exact draft inspected above. Only this trusted
+    // server path can invoke the publishing RPC for the signed-in Coach.
+    const { error: publishError } = await admin.rpc(rpc, {
+      target_coach_id: profile.id,
+      expected_data: data.data,
+      expected_photo_path: data.photo_path,
+      validated_data: draft,
+    });
     if (publishError)
       return {
         error:

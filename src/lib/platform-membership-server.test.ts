@@ -874,6 +874,25 @@ describe("confirmation and portal reconciliation", () => {
 });
 
 describe("platform checkout lifecycle", () => {
+  it("lets a Premium test member reach the Coach checkout reservation", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", "price_CoachSynthetic");
+    mocks.stripe.prices.retrieve.mockResolvedValueOnce({
+      ...price("premium"),
+      id: "price_CoachSynthetic",
+      unit_amount: 4000,
+    });
+    queueEmptyBillingState();
+    queueTable("platform_test_entitlements", ok([{ tier: "premium" }]));
+    queueRpc("reserve_platform_checkout", ok({ outcome: "subscription_pending" }));
+    await expect(createPlatformCheckoutSession(
+      { id: MEMBER_ID, email: "synthetic@example.test" }, "coach",
+    )).rejects.toMatchObject({ code: "subscription_unavailable" });
+    expect(mocks.operations.find((op) => op.name === "reserve_platform_checkout")).toMatchObject({
+      args: { target_member_id: MEMBER_ID, target_tier: "coach" },
+    });
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+
   it("returns a valid existing pending checkout instead of creating a duplicate", async () => {
     const expiresAt = reservationExpiry();
     queueEmptyBillingState();

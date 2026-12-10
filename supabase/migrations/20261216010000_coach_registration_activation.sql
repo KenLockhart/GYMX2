@@ -522,7 +522,9 @@ end;
 $$;
 
 -- Copies the Coach's current draft to the public profile (same shape as Admin approval).
-create function private.publish_coach_draft(target_coach_id uuid)
+create function private.publish_coach_draft(
+  target_coach_id uuid, expected_data jsonb, expected_photo_path text, validated_data jsonb
+)
 returns void
 language plpgsql
 security definer
@@ -535,14 +537,17 @@ begin
   select * into draft from public.coach_profile_drafts
   where coach_id = target_coach_id
   for update;
-  if not found or draft.photo_path is null or draft.data = '{}'::jsonb then
+  if not found or draft.photo_path is null or jsonb_typeof(validated_data) is distinct from 'object' then
     raise exception 'Finish your profile and add a photo first' using errcode = 'P0001';
   end if;
+  if draft.data is distinct from expected_data or draft.photo_path is distinct from expected_photo_path then
+    raise exception 'Your draft changed while submitting. Review and submit again' using errcode = 'P0001';
+  end if;
   coach_identity := case
-    when draft.data->>'identity' in ('woman', 'man', 'nonbinary') then draft.data->>'identity'
+    when validated_data->>'identity' in ('woman', 'man', 'nonbinary') then validated_data->>'identity'
   end;
   insert into public.coach_profiles_public (coach_id, data, photo_path, published_at, identity)
-  values (draft.coach_id, draft.data - 'identity', draft.photo_path, now(), coach_identity)
+  values (draft.coach_id, validated_data - 'identity', draft.photo_path, now(), coach_identity)
   on conflict (coach_id) do update
     set data = excluded.data, photo_path = excluded.photo_path,
         published_at = excluded.published_at, identity = excluded.identity;
@@ -552,19 +557,21 @@ begin
   where coach_id = target_coach_id;
 end;
 $$;
-revoke all on function private.publish_coach_draft(uuid) from public, anon, authenticated;
+revoke all on function private.publish_coach_draft(uuid, jsonb, text, jsonb) from public, anon, authenticated, service_role;
 
 -- Step 9: the Coach finishes onboarding. The account becomes active, trainer tools are approved
 -- and the profile is published. No credential is required. The app checks every required profile
 -- field before calling this; the database checks the parts that matter for access.
-create function public.activate_coach_account()
+create function public.activate_coach_account(
+  target_coach_id uuid, expected_data jsonb, expected_photo_path text, validated_data jsonb
+)
 returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  caller uuid := (select auth.uid());
+  caller uuid := target_coach_id;
   activation public.coach_activations%rowtype;
   cap_id uuid;
 begin
@@ -589,7 +596,7 @@ begin
     raise exception 'Your Coach membership payment is not confirmed yet' using errcode = 'P0001';
   end if;
 
-  perform private.publish_coach_draft(caller);
+  perform private.publish_coach_draft(caller, expected_data, expected_photo_path, validated_data);
 
   insert into public.coach_professional_capabilities (
     coach_id, capability, classification, status, source, reviewed_by, reviewed_at, review_note
@@ -613,14 +620,16 @@ $$;
 
 -- After activation a self-registered Coach's edits publish straight away (owner decision).
 -- Admins can still unpublish with unpublish_coach_profile.
-create function public.publish_my_coach_profile()
+create function public.publish_my_coach_profile(
+  target_coach_id uuid, expected_data jsonb, expected_photo_path text, validated_data jsonb
+)
 returns void
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  caller uuid := (select auth.uid());
+  caller uuid := target_coach_id;
 begin
   if caller is null or not private.has_role(caller, 'coach') then
     raise exception 'Coach access required' using errcode = '42501';
@@ -631,14 +640,19 @@ begin
   ) then
     raise exception 'Finish onboarding first' using errcode = 'P0001';
   end if;
-  perform private.publish_coach_draft(caller);
+  perform private.publish_coach_draft(caller, expected_data, expected_photo_path, validated_data);
 end;
 $$;
 
-revoke all on function public.complete_coach_registration(), public.activate_coach_account(),
-  public.publish_my_coach_profile() from public, anon;
-grant execute on function public.complete_coach_registration(), public.activate_coach_account(),
-  public.publish_my_coach_profile() to authenticated;
+revoke all on function public.complete_coach_registration() from public, anon;
+grant execute on function public.complete_coach_registration() to authenticated;
+
+-- The server uses the authenticated account ID and validates a specific draft before it invokes
+-- either of these. Direct client calls must not be able to publish an unvalidated draft.
+revoke all on function public.activate_coach_account(uuid, jsonb, text, jsonb),
+  public.publish_my_coach_profile(uuid, jsonb, text, jsonb) from public, anon, authenticated;
+grant execute on function public.activate_coach_account(uuid, jsonb, text, jsonb),
+  public.publish_my_coach_profile(uuid, jsonb, text, jsonb) to service_role;
 
 -- Hidden profiles (not yet active, or more than 30 days past a lapse) stay readable by the Coach
 -- and Admins only.

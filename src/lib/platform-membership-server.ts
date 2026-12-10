@@ -789,7 +789,7 @@ async function createPlatformCheckoutSessionAttempt(
   }
   if (
     billing.state.testEntitlement &&
-    (billing.state.testEntitlement.tier === "premium" || tier === "regular")
+    tierIncludes(billing.state.testEntitlement.tier, tier)
   ) {
     throw new PlatformMembershipError("already_entitled");
   }
