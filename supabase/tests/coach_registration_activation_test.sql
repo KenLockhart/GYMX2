@@ -2,6 +2,15 @@
 begin;
 select plan(93);
 
+set local role service_role;
+insert into storage.objects (bucket_id, name, owner, metadata) values
+  ('coach-photos', 'c0ac0000-0000-4000-8000-0000000000c1/20000000-0000-4000-8000-000000000001.jpg', 'c0ac0000-0000-4000-8000-0000000000c1', '{"mimetype":"image/jpeg","size":1024}'::jsonb),
+  ('coach-photos', 'c0ac0000-0000-4000-8000-0000000000c2/20000000-0000-4000-8000-000000000001.jpg', 'c0ac0000-0000-4000-8000-0000000000c2', '{"mimetype":"image/jpeg","size":1024}'::jsonb),
+  ('coach-photos', 'c0ac0000-0000-4000-8000-0000000000c3/20000000-0000-4000-8000-000000000001.jpg', 'c0ac0000-0000-4000-8000-0000000000c3', '{"mimetype":"image/jpeg","size":1024}'::jsonb),
+  ('coach-photos', 'c0ac0000-0000-4000-8000-0000000000c4/20000000-0000-4000-8000-000000000001.jpg', 'c0ac0000-0000-4000-8000-0000000000c4', '{"mimetype":"image/jpeg","size":1024}'::jsonb),
+  ('coach-photos', 'c0ac0000-0000-4000-8000-0000000000d1/20000000-0000-4000-8000-000000000001.jpg', 'c0ac0000-0000-4000-8000-0000000000d1', '{"mimetype":"image/jpeg","size":1024}'::jsonb);
+reset role;
+
 create function pg_temp.valid_coach_draft() returns jsonb
 language sql immutable as $$
   select jsonb_build_object(
@@ -55,7 +64,7 @@ insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) value
 update public.profiles set role = 'admin' where id = 'c0ac0000-0000-4000-8000-0000000000a1';
 update public.profiles set role = 'coach' where id = 'c0ac0000-0000-4000-8000-0000000000d1';
 insert into public.coach_profiles_public (coach_id, data, photo_path)
-values ('c0ac0000-0000-4000-8000-0000000000d1', '{"headline":"Legacy"}', 'c0ac0000-0000-4000-8000-0000000000d1/p.jpg');
+values ('c0ac0000-0000-4000-8000-0000000000d1', '{"headline":"Legacy"}', 'c0ac0000-0000-4000-8000-0000000000d1/20000000-0000-4000-8000-000000000001.jpg');
 
 -- Paid Coach memberships, as the Stripe webhook sync would write them (c6 never pays; c5 pays but
 -- has not verified the email; c4 uses an Admin test grant).
@@ -117,7 +126,7 @@ set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000c1","r
 select throws_ok($$select public.activate_coach_account()$$, 'P0001', 'Finish your profile and add a photo first',
   'activation needs the onboarding profile');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('c0ac0000-0000-4000-8000-0000000000c1', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c1/p.jpg');
+values ('c0ac0000-0000-4000-8000-0000000000c1', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c1/20000000-0000-4000-8000-000000000001.jpg');
 select is(public.activate_coach_account(), 'activated', 'a Coach with no credentials activates');
 select is(public.activate_coach_account(), 'active', 'activation is idempotent');
 reset role;
@@ -167,7 +176,7 @@ select lives_ok($$select public.request_credential_verification(public._t_cred('
 select lives_ok($$select public.request_credential_verification(public._t_cred('CPT'))$$, 'credential two sent for review');
 select lives_ok($$select public.request_credential_verification(public._t_cred('CPR'))$$, 'credential three sent for review');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('c0ac0000-0000-4000-8000-0000000000c2', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c2/p.jpg');
+values ('c0ac0000-0000-4000-8000-0000000000c2', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c2/20000000-0000-4000-8000-000000000001.jpg');
 select is(public.activate_coach_account(), 'activated', 'a Coach with pending credentials activates');
 select is((select count(*)::int from public.notifications where type = 'credential_received'),
   3, 'the Coach is told each submission was received');
@@ -261,7 +270,7 @@ insert into public.coach_credentials (coach_id, kind, organization, title, docum
   ('c0ac0000-0000-4000-8000-0000000000c3', 'certification', 'Unknown', 'Online cert', 'c0ac0000-0000-4000-8000-0000000000c3/a.pdf');
 select lives_ok($$select public.request_credential_verification(public._t_cred('Online cert'))$$, 'sent for review');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('c0ac0000-0000-4000-8000-0000000000c3', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c3/p.jpg');
+values ('c0ac0000-0000-4000-8000-0000000000c3', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c3/20000000-0000-4000-8000-000000000001.jpg');
 select is(public.activate_coach_account(), 'activated', 'third Coach activates');
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000a1","role":"authenticated"}';
 select lives_ok($$select public.verify_credential(public._t_cred('Online cert'), false, '', 'Issuer not recognised')$$,
@@ -281,7 +290,7 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000c4","role":"authenticated"}';
 select is(public.complete_coach_registration(), 'registered', 'a Coach on an Admin test grant registers');
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('c0ac0000-0000-4000-8000-0000000000c4', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c4/p.jpg');
+values ('c0ac0000-0000-4000-8000-0000000000c4', pg_temp.valid_coach_draft(), 'c0ac0000-0000-4000-8000-0000000000c4/20000000-0000-4000-8000-000000000001.jpg');
 select is(public.activate_coach_account(), 'activated', 'and activates');
 insert into public.coach_credentials (coach_id, kind, organization, title, document_path) values
   ('c0ac0000-0000-4000-8000-0000000000c4', 'certification', 'NASM', 'NASM CPT', 'c0ac0000-0000-4000-8000-0000000000c4/a.pdf');

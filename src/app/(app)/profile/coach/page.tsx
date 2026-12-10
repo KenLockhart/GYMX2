@@ -35,7 +35,7 @@ export default async function CoachProfileEditorPage({
       .maybeSingle(),
   ]);
   const [photoUrl, credentials, identity, capabilityResult, params, payoutStatus] = await Promise.all([
-    signedCoachPhoto(draft.photoPath),
+    signedCoachPhoto(profile.id, draft.photoPath),
     loadOwnCredentials(profile.id),
     loadNutritionistWorkspaceIdentity(profile.role, profile.id),
     supabase.from("coach_professional_capabilities")
