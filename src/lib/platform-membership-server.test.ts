@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import {
   cancelAllPlatformMemberships,
   confirmPlatformCheckout,
+  createCoachNutritionUpgradePortalSession,
   createPlatformBillingPortalSession,
   createPlatformCheckoutSession,
   getPlatformEntitlement,
@@ -361,6 +362,7 @@ beforeEach(() => {
   vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", "");
   vi.stubEnv("STRIPE_PLATFORM_MEMBER_PORTAL_CONFIGURATION_ID", "bpc_memberSynthetic");
   vi.stubEnv("STRIPE_PLATFORM_PREMIUM_PORTAL_CONFIGURATION_ID", "bpc_premiumSynthetic");
+  vi.stubEnv("STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID", "");
   mocks.tableResults = {};
   mocks.rpcResults = {};
   mocks.subscriptionResults = [];
@@ -407,6 +409,33 @@ afterEach(() => {
 });
 
 describe("platform subscription compare-and-swap orchestration", () => {
+  it("derives the synced tier from the verified current price, not subscription metadata", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    queueRevision(7);
+    queueNotDeleting();
+    queueStripeSubscriptions(subscription("coach_nutritionist", "active", {
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier: "coach",
+        checkout_request_id: REQUEST_ID,
+      },
+    }));
+    queueRpc("sync_platform_membership", ok("applied"));
+
+    await expect(syncPlatformSubscriptionById("sub_synthetic_platform", null)).resolves.toBe(true);
+
+    expect(syncCalls()).toHaveLength(1);
+    expect(syncCalls()[0]).toMatchObject({
+      target_member_id: MEMBER_ID,
+      target_tier: "coach_nutritionist",
+      target_price_id: COACH_NUTRITIONIST_PRICE_ID,
+      target_status: "active",
+    });
+    expect(mocks.operations.some((operation) => operation.table === "coach_activations")).toBe(false);
+  });
+
   it("reads each revision before retrieving fresh Stripe state and retries a CAS conflict", async () => {
     queueRevision(7, 8);
     queueNotDeleting(2);
@@ -739,6 +768,42 @@ describe("confirmation and portal reconciliation", () => {
     );
   });
 
+  it("keeps the paid Coach entitlement when a combined upgrade invoice is still unpaid", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    const coachRow = billingRow("coach", "active", {
+      current_period_end: "2099-12-31T00:00:00.000Z",
+    });
+    queueTable("platform_memberships", ok({ state_revision: 7 }), ok([coachRow]), ok([coachRow]));
+    queueNotDeleting();
+    appendTable("platform_membership_deletion_locks", ok(null));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueStripeSubscriptions(subscription("coach_nutritionist", "active", {
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier: "coach",
+        checkout_request_id: REQUEST_ID,
+      },
+      latest_invoice: { id: "in_combined_upgrade_unpaid", status: "open" },
+    }));
+
+    await expect(syncPlatformSubscriptionById("sub_synthetic_platform", null)).resolves.toBe(false);
+    const entitlement = await getPlatformEntitlement(MEMBER_ID);
+
+    expect(syncCalls()).toHaveLength(0);
+    expect(entitlement).toEqual({
+      ok: true,
+      entitlement: {
+        tier: "coach",
+        source: "stripe",
+        currentPeriodEnd: coachRow.current_period_end,
+      },
+    });
+    expect(mocks.operations.some((operation) => operation.table === "coach_activations")).toBe(false);
+  });
+
   it.each([
     { label: "an unpaid renewal", freshTier: "regular" as const },
     { label: "an unpaid Premium upgrade", freshTier: "premium" as const },
@@ -769,6 +834,143 @@ describe("confirmation and portal reconciliation", () => {
         currentPeriodEnd: savedPeriodEnd,
       },
     });
+  });
+
+  it("opens an upgrade confirmation for the owned Coach subscription and verified combined price", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID", "bpc_upgradeSynthetic");
+    queueTable("platform_memberships", ok([billingRow("coach", "active")]));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueTable("platform_membership_deletion_locks", ok(null));
+    queueStripeSubscriptions(subscription("coach", "active", {
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier: "coach_nutritionist",
+        checkout_request_id: REQUEST_ID,
+      },
+    }));
+    mocks.stripe.prices.retrieve.mockResolvedValueOnce(price("coach_nutritionist"));
+
+    await expect(createCoachNutritionUpgradePortalSession(MEMBER_ID)).resolves.toBe(
+      "https://billing.example/synthetic",
+    );
+
+    expect(mocks.stripe.prices.retrieve).toHaveBeenCalledWith(COACH_NUTRITIONIST_PRICE_ID);
+    const [payload] = mocks.stripe.billingPortal.sessions.create.mock.calls[0] ?? [];
+    expect(payload).toEqual({
+      customer: "cus_synthetic_platform",
+      configuration: "bpc_upgradeSynthetic",
+      return_url: "https://gymx2.example/nutrition",
+      flow_data: {
+        type: "subscription_update_confirm",
+        after_completion: {
+          type: "redirect",
+          redirect: { return_url: "https://gymx2.example/nutrition?upgrade=returned" },
+        },
+        subscription_update_confirm: {
+          subscription: "sub_synthetic_platform",
+          items: [{ id: "si_synthetic_platform", price: COACH_NUTRITIONIST_PRICE_ID, quantity: 1 }],
+        },
+      },
+    });
+    expect(testRecord(testRecord(testRecord(payload).flow_data).subscription_update_confirm))
+      .not.toHaveProperty("discounts");
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.operations.some((operation) => operation.kind === "rpc")).toBe(false);
+    expect(mocks.operations.some((operation) => operation.table === "coach_activations")).toBe(false);
+  });
+
+  it("fails closed before any reads when the dedicated upgrade portal is missing", async () => {
+    await expect(createCoachNutritionUpgradePortalSession(MEMBER_ID)).rejects.toMatchObject({
+      code: "not_configured",
+    });
+
+    expect(mocks.operations).toHaveLength(0);
+    expect(mocks.stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an upgrade if Stripe ownership metadata belongs to another account", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID", "bpc_upgradeSynthetic");
+    queueTable("platform_memberships", ok([billingRow("coach", "active")]));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueTable("platform_membership_deletion_locks", ok(null));
+    queueStripeSubscriptions(subscription("coach", "active", {
+      metadata: { kind: "platform_membership", member_id: OTHER_MEMBER_ID },
+    }));
+
+    await expect(createCoachNutritionUpgradePortalSession(MEMBER_ID)).rejects.toMatchObject({
+      code: "invalid_subscription",
+    });
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.stripe.prices.retrieve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["amount", { unit_amount: 7_499 }],
+    ["currency", { currency: "eur" }],
+    ["billing interval", { recurring: { interval: "year", interval_count: 1 } }],
+    ["price status", { active: false }],
+  ])("refuses the combined %s when verifying the target price", async (_case, overrides) => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID", "bpc_upgradeSynthetic");
+    queueTable("platform_memberships", ok([billingRow("coach", "active")]));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueTable("platform_membership_deletion_locks", ok(null));
+    queueStripeSubscriptions(subscription("coach", "active"));
+    mocks.stripe.prices.retrieve.mockResolvedValueOnce({
+      ...price("coach_nutritionist"),
+      ...overrides,
+    });
+
+    await expect(createCoachNutritionUpgradePortalSession(MEMBER_ID)).rejects.toMatchObject({
+      code: "invalid_price",
+    });
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("does not open an upgrade for a subscription with an unpaid current invoice", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID", "bpc_upgradeSynthetic");
+    queueTable("platform_memberships", ok([billingRow("coach", "active")]));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueTable("platform_membership_deletion_locks", ok(null));
+    queueStripeSubscriptions(subscription("coach", "active", {
+      latest_invoice: { id: "in_upgrade_unpaid", status: "open" },
+    }));
+
+    await expect(createCoachNutritionUpgradePortalSession(MEMBER_ID)).rejects.toMatchObject({
+      code: "subscription_unavailable",
+    });
+    expect(mocks.stripe.prices.retrieve).not.toHaveBeenCalled();
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("does not create another confirmation for an already combined membership", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID", "bpc_upgradeSynthetic");
+    queueTable("platform_memberships", ok([billingRow("coach_nutritionist", "active")]));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueTable("platform_membership_deletion_locks", ok(null));
+    queueStripeSubscriptions(subscription("coach_nutritionist", "active"));
+
+    await expect(createCoachNutritionUpgradePortalSession(MEMBER_ID)).rejects.toMatchObject({
+      code: "already_entitled",
+    });
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
 
   it("retrieves and verifies an unexpanded latest invoice before syncing", async () => {

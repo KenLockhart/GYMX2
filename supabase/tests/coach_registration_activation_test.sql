@@ -1,6 +1,6 @@
 -- Coach self-registration, activation and per-credential review (spec section 11).
 begin;
-select plan(93);
+select plan(94);
 
 create function pg_temp.valid_coach_draft() returns jsonb
 language sql immutable as $$
@@ -308,8 +308,12 @@ insert into public.coach_professional_capabilities (
   'c0ac0000-0000-4000-8000-0000000000c4', 'nutrition_education', 'registered_dietitian', 'approved', 'US', 'CA',
   'c0ac0000-0000-4000-8000-0000000c4002', 1, 'nutrition_application'
 );
+select ok(not private.has_professional_capability('c0ac0000-0000-4000-8000-0000000000c4', 'nutrition_education'),
+  'a $40 Coach test grant does not authorize nutrition education');
+update public.platform_test_entitlements set tier = 'coach_nutritionist'
+where member_id = 'c0ac0000-0000-4000-8000-0000000000c4' and revoked_at is null;
 select ok(private.has_professional_capability('c0ac0000-0000-4000-8000-0000000000c4', 'nutrition_education'),
-  'nutrition education works with its approved licence');
+  'the combined $75 test grant and approved licence authorize nutrition education');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c0ac0000-0000-4000-8000-0000000000a1","role":"authenticated"}';
 select lives_ok($$select public.review_credential('c0ac0000-0000-4000-8000-0000000c4002', 'revoke', '', 'Licence lapsed', '')$$,

@@ -2,6 +2,7 @@ import { aiAgents } from "./ai-agents";
 import { coachPortal } from "./coach-portal";
 import { coachRegistration } from "./coach-registration";
 import { nutritionistWorkspace } from "./nutritionist-workspace";
+import { nutritionUpgrade } from "./nutrition-upgrade";
 import { coachTools } from "./coach-tools";
 import { coachToolsB } from "./coach-tools-b";
 import { emails } from "./emails";
@@ -29,6 +30,7 @@ const parts: Record<string, string>[] = [
   sharedB,
   sharedC,
   nutritionistWorkspace,
+  nutritionUpgrade,
   coachRegistration,
 ];
 
