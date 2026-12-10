@@ -10,9 +10,15 @@ import {
   getPlatformEntitlement,
   reconcilePlatformMembership,
 } from "@/lib/platform-membership-server";
-import { PLATFORM_PLANS } from "@/lib/platform-memberships";
+import { redirect } from "next/navigation";
+import {
+  isProfessionalTier,
+  MEMBER_PLATFORM_PLANS,
+  platformPlan,
+} from "@/lib/platform-memberships";
+import { PROFESSIONAL_JOIN_PATH } from "@/lib/coach-registration";
 import { formatMoney } from "@/lib/armory";
-import { requireAuthenticatedAccount } from "@/lib/auth";
+import { getApplicantPlan, requireAuthenticatedAccount } from "@/lib/auth";
 import {
   openPlatformBillingPortal,
   resumePlatformPlan,
@@ -33,6 +39,8 @@ export default async function PlatformMembershipPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { profile } = await requireAuthenticatedAccount();
+  // Professional applicants pay their plan in professional registration, never on the Member plan page.
+  if (await getApplicantPlan(profile)) redirect(PROFESSIONAL_JOIN_PATH);
   const params = await searchParams;
   const checkout = requestedValue(params.checkout);
   const portalReturn = requestedValue(params.plan);
@@ -128,10 +136,10 @@ export default async function PlatformMembershipPage({
               <T>Current plan</T>
             </p>
             <h2 className="mt-1 text-3xl">
-              {active.tier === "premium" ? tr("Premium") : tr("Regular")}
+              {tr(platformPlan(active.tier).label)}
             </h2>
             <p className="mt-1 text-muted">
-              {formatMoney(PLATFORM_PLANS.find((plan) => plan.tier === active.tier)!.priceCents)}
+              {formatMoney(platformPlan(active.tier).priceCents)}
               <T>/month</T>
             </p>
             <p className="mt-2 text-sm text-muted">
@@ -152,7 +160,7 @@ export default async function PlatformMembershipPage({
               <FormStatus />
             </ActionForm>
 
-            {active.cancel_at_period_end ? (
+            {isProfessionalTier(active.tier) ? null : active.cancel_at_period_end ? (
               <ActionForm
                 action={resumePlatformPlan}
                 confirmMessage={tr("Resume your platform membership and monthly billing?")}
@@ -175,7 +183,7 @@ export default async function PlatformMembershipPage({
               </ActionForm>
             )}
 
-            {(active.tier === "regular" || accountCanChooseRegular) && (
+            {!isProfessionalTier(active.tier) && (active.tier === "regular" || accountCanChooseRegular) && (
               <ActionForm
                 action={openPlatformBillingPortal}
                 confirmMessage={tr("Stripe will show the new amount and any proration before you confirm the plan change.")}
@@ -203,7 +211,7 @@ export default async function PlatformMembershipPage({
             <T>Access provided by GYMX2</T>
           </p>
           <h2 className="text-3xl">
-            {testGrant.tier === "premium" ? tr("Premium") : tr("Regular")}
+            {tr(platformPlan(testGrant.tier).label)}
           </h2>
           <p className="text-sm text-muted">
             <T>This access is managed by GYMX2 and does not include a Stripe subscription or bill.</T>
@@ -247,7 +255,7 @@ export default async function PlatformMembershipPage({
         </section>
       ) : billingReady ? (
         <section className="grid gap-4 md:grid-cols-2">
-          {PLATFORM_PLANS.filter((plan) => accountCanChooseRegular || plan.tier === "premium").map((plan) => (
+          {MEMBER_PLATFORM_PLANS.filter((plan) => accountCanChooseRegular || plan.tier === "premium").map((plan) => (
             <article key={plan.tier} className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-5">
               <div>
                 <h2 className="text-3xl">{tr(plan.label)}</h2>

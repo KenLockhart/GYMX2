@@ -34,13 +34,22 @@ export const auth: Messages["auth"] = {
     professionalPriceNotice:
       "Crear una cuenta no inicia una suscripción de pago.",
     coachChoice: "Coach",
-    coachChoiceHint: "Solicita herramientas para compartir tu entrenamiento y trabajar con alumnos.",
+    coachChoiceHint: "Membresía de Coach: tu perfil público de Coach, el panel completo de Coach y las herramientas de coaching. Se paga al registrarte.",
     nutritionistChoice: "Nutricionista",
-    nutritionistChoiceHint: "Solicita herramientas para compartir educación general sobre nutrición.",
+    nutritionistChoiceHint: "Membresía de Nutricionista: tu perfil público y tu panel profesional. Las herramientas de nutrición se desbloquean cuando GYMX2 aprueba una credencial para tu estado. Se paga al registrarte.",
     combinedChoice: "Coach + Nutricionista",
-    combinedChoiceHint: "Solicita herramientas de coach y educación sobre nutrición.",
+    combinedChoiceHint: "Una sola membresía para ambos: herramientas de Coach al activar y herramientas de nutrición cuando GYMX2 apruebe una credencial para tu estado. Se paga al registrarte.",
     professionalRegion: "Estado de EE. UU. donde esperas ejercer",
     chooseProfessionalRegion: "Elige un estado",
+    coachPriceNotice:
+      "Tu membresía se cobra al continuar al pago, antes de activar tu cuenta. Puedes cancelarla cuando quieras.",
+    coachActivationNotice:
+      "Después del pago y de verificar tu correo pasas directamente a la configuración de Coach. Tu cuenta se activa y tu perfil se publica al terminarla. Las credenciales son opcionales y se revisan por separado; nunca retrasan la activación.",
+    coachEmailNotice:
+      "A continuación pagarás tu membresía. También te enviaremos un código de verificación por correo; verifícalo para continuar con la configuración.",
+    coachSubmit: "Continuar al pago",
+    nutritionActivationNotice:
+      "Después del pago y de verificar tu correo pasas directamente a la configuración. Tu cuenta se activa y tu perfil se publica al terminarla. Las herramientas de nutrición y la búsqueda de nutrición se desbloquean solo cuando GYMX2 aprueba una credencial que coincide con tu clasificación y tu estado de EE. UU. Elegir esta opción no afirma ni concede una licencia profesional.",
     professionalReviewNotice:
       "El acceso profesional comienza con una cuenta de miembro y requiere la revisión de un administrador. La opción de nutricionista solicita un rol de educación general; no afirma ni concede una licencia profesional.",
     agreeBefore: "Al crear una cuenta, aceptas los",

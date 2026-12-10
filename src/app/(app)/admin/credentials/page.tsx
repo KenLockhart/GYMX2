@@ -45,16 +45,16 @@ export default async function CredentialQueuePage() {
   const supabase = await createClient();
   const columns =
     "id, coach_id, kind, organization, title, credential_number, issued_on, expires_on, professional_classification, jurisdiction_country, jurisdiction_region, document_path, status, verification_source, verified_at, updated_at, coach:profiles!coach_id(display_name)";
-  const [{ data: pendingData }, { data: recentData }] = await Promise.all([
+  const [{ data: pendingData, error: pendingError }, { data: recentData, error: recentError }] = await Promise.all([
     supabase
       .from("coach_credentials")
       .select(columns)
-      .eq("status", "pending")
+      .in("status", ["pending", "info_requested"])
       .order("updated_at"),
     supabase
       .from("coach_credentials")
       .select(columns)
-      .in("status", ["verified", "rejected"])
+      .in("status", ["verified", "rejected", "revoked"])
       .order("updated_at", { ascending: false })
       .limit(20),
   ]);
@@ -122,16 +122,30 @@ export default async function CredentialQueuePage() {
     : { data: [] };
   const docUrl = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
 
-  const { data: events } = pending.length
+  // The audit history of every decision (including Admin-only internal notes).
+  const historyIds = [...pending, ...recent].map((row) => row.id);
+  const { data: events } = historyIds.length
     ? await supabase
         .from("credential_events")
         .select("credential_id, action, note, created_at")
-        .in(
-          "credential_id",
-          pending.map((row) => row.id),
-        )
+        .in("credential_id", historyIds)
         .order("created_at")
     : { data: [] };
+  const history = (credentialId: string) => (
+    <ol className="space-y-0.5 text-xs text-muted">
+      {(events ?? [])
+        .filter((e) => e.credential_id === credentialId)
+        .map((e, i) => (
+          <li key={i}>
+            {new Date(e.created_at as string).toLocaleString("en-US", {
+              timeZone: "America/New_York",
+            })}
+            : {e.action === "note" ? "internal note" : (e.action as string)}
+            {e.note ? ` (${e.note as string})` : ""}
+          </li>
+        ))}
+    </ol>
+  );
 
   return (
     <div className="space-y-8">
@@ -150,7 +164,11 @@ export default async function CredentialQueuePage() {
 
       <section className="space-y-3">
         <h2 className="text-3xl">Waiting ({pending.length})</h2>
-        {pending.length === 0 ? (
+        {pendingError ? (
+          <p role="alert" className="rounded-lg border border-danger bg-surface p-4 text-danger">
+            Unable to load the credential queue. Refresh before reviewing.
+          </p>
+        ) : pending.length === 0 ? (
           <p className="rounded-lg border border-border bg-surface p-4 text-muted">
             Nothing waiting.
           </p>
@@ -167,6 +185,11 @@ export default async function CredentialQueuePage() {
                       {row.title}{" "}
                       <span className="text-muted">· {row.organization}</span>
                     </p>
+                    {row.status === "info_requested" && (
+                      <p className="text-sm font-semibold text-accent">
+                        More information requested: waiting for the coach
+                      </p>
+                    )}
                     <p className="text-sm text-muted">
                       {kindLabel(row.kind)} for{" "}
                       <Link
@@ -216,21 +239,8 @@ export default async function CredentialQueuePage() {
                     </dd>
                   </div>
                 </dl>
-                <ol className="space-y-0.5 text-xs text-muted">
-                  {(events ?? [])
-                    .filter((e) => e.credential_id === row.id)
-                    .map((e, i) => (
-                      <li key={i}>
-                        {new Date(e.created_at as string).toLocaleString(
-                          "en-US",
-                          { timeZone: "America/New_York" },
-                        )}
-                        : {e.action as string}
-                        {e.note ? ` (${e.note as string})` : ""}
-                      </li>
-                    ))}
-                </ol>
-                <CredentialDecision id={row.id} />
+                {history(row.id)}
+                <CredentialDecision id={row.id} status={row.status} />
               </li>
             ))}
           </ul>
@@ -316,27 +326,37 @@ export default async function CredentialQueuePage() {
         )}
       </section>
 
-      {recent.length > 0 && (
+      {recentError ? (
+        <p role="alert" className="rounded-lg border border-danger bg-surface p-4 text-danger">
+          Unable to load recent decisions.
+        </p>
+      ) : recent.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-3xl">Recently decided</h2>
           <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
             {recent.map((row) => {
               const shown = displayStatus(row.status, row.expires_on);
               return (
-                <li
-                  key={row.id}
-                  className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm"
-                >
-                  <span>
-                    <span className="font-semibold">
-                      {row.coach?.display_name}
+                <li key={row.id} className="space-y-2 p-4 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <span className="font-semibold">
+                        {row.coach?.display_name}
+                      </span>
+                      : {row.title} ({row.organization})
                     </span>
-                    : {row.title} ({row.organization})
-                  </span>
-                  <span className="text-muted">
-                    {shown ? DISPLAY_LABEL[shown] : "Rejected"}
-                    {row.verification_source && ` · ${row.verification_source}`}
-                  </span>
+                    <span className="text-muted">
+                      {shown ? DISPLAY_LABEL[shown] : "Rejected"}
+                      {row.verification_source && ` · ${row.verification_source}`}
+                    </span>
+                  </div>
+                  <details>
+                    <summary className="cursor-pointer text-xs text-muted">History and actions</summary>
+                    <div className="mt-2 space-y-2">
+                      {history(row.id)}
+                      <CredentialDecision id={row.id} status={row.status} />
+                    </div>
+                  </details>
                 </li>
               );
             })}

@@ -2,14 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAuthenticatedAccount } from "@/lib/auth";
+import { getApplicantPlan, requireAuthenticatedAccount } from "@/lib/auth";
 import {
   createPlatformBillingPortalSession,
   createPlatformCheckoutSession,
   PlatformMembershipError,
   resumePlatformMembership,
 } from "@/lib/platform-membership-server";
-import { isPlatformTier } from "@/lib/platform-memberships";
+import { isMemberPlatformTier } from "@/lib/platform-memberships";
 import type { ActionState } from "@/lib/types";
 
 function messageForPlatformError(error: unknown) {
@@ -46,7 +46,11 @@ export async function startPlatformCheckout(
 ): Promise<ActionState> {
   const { profile, email } = await requireAuthenticatedAccount();
   const tier = formData.get("tier");
-  if (!isPlatformTier(tier)) return { error: "Choose a platform plan." };
+  // Professional plans are sold only in professional registration.
+  if (!isMemberPlatformTier(tier)) return { error: "Choose a platform plan." };
+  if (await getApplicantPlan(profile)) {
+    return { error: "Professional applicants pay their membership in professional registration." };
+  }
   if (tier === "regular" && profile.role !== "member") {
     return { error: "Regular membership is available to members. Choose Premium to access items marked Premium across all categories." };
   }
@@ -72,7 +76,7 @@ export async function openPlatformBillingPortal(
   let request: { type: "manage" } | { type: "cancel" } | { type: "change"; tier: "regular" | "premium" };
   if (intent === "manage") request = { type: "manage" };
   else if (intent === "cancel") request = { type: "cancel" };
-  else if (intent === "change" && isPlatformTier(formData.get("tier"))) {
+  else if (intent === "change" && isMemberPlatformTier(formData.get("tier"))) {
     request = { type: "change", tier: formData.get("tier") as "regular" | "premium" };
   } else {
     return { error: "Choose a billing action." };

@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { requireCoach } from "@/lib/auth";
+import { getCoachActivation, requireCoachOnboarding } from "@/lib/auth";
 import {
   coachDraftSchema,
   profileCompletion,
@@ -26,7 +26,7 @@ const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 export async function saveCoachDraft(
   input: unknown,
 ): Promise<{ error?: string; savedAt?: string }> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const parsed = coachDraftSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -56,7 +56,7 @@ export async function prepareCoachPhoto(file: {
   name: string;
   size: number;
 }): Promise<{ error?: string; path?: string; token?: string }> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const extension =
     String(file?.name ?? "")
       .split(".")
@@ -77,7 +77,7 @@ export async function prepareCoachPhoto(file: {
 export async function setCoachPhoto(
   path: string | null,
 ): Promise<{ error?: string; url?: string | null }> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const admin = createAdminClient();
   if (path !== null) {
     if (
@@ -127,8 +127,14 @@ export async function setCoachPhoto(
   return { url: data?.signedUrl ?? null };
 }
 
-export async function submitCoachProfile(): Promise<{ error?: string }> {
-  const { profile } = await requireCoach();
+// Self-registered Coaches: the first submit finishes onboarding (activates the account and
+// publishes the profile, no credential needed); later submits publish straight away. Coaches an
+// Admin made before self-registration keep the Admin profile review.
+export async function submitCoachProfile(): Promise<{
+  error?: string;
+  outcome?: "submitted" | "activated" | "published";
+}> {
+  const { profile } = await requireCoachOnboarding();
   const supabase = await createClient();
   const { data } = await supabase
     .from("coach_profile_drafts")
@@ -144,6 +150,24 @@ export async function submitCoachProfile(): Promise<{ error?: string }> {
     };
   const warnings = profileWarnings(draft);
   if (warnings.length) return { error: warnings.join(" ") };
+  const activation = await getCoachActivation(profile.id);
+  if (activation) {
+    const rpc = activation.activated_at ? "publish_my_coach_profile" : "activate_coach_account";
+    const { error: publishError } = await supabase.rpc(rpc);
+    if (publishError)
+      return {
+        error:
+          publishError.code === "P0001"
+            ? `${publishError.message}.`
+            : "We couldn't publish your profile. Please try again.",
+      };
+    revalidatePath("/profile/coach");
+    revalidatePath("/coaches");
+    revalidatePath(`/coaches/${profile.id}`);
+    revalidatePath("/dashboard");
+    revalidatePath("/", "layout");
+    return { outcome: activation.activated_at ? "published" : "activated" };
+  }
   const { error } = await supabase.rpc("submit_coach_profile");
   if (error)
     return {
@@ -154,11 +178,11 @@ export async function submitCoachProfile(): Promise<{ error?: string }> {
     };
   revalidatePath("/profile/coach");
   revalidatePath("/admin/coach-profiles");
-  return {};
+  return { outcome: "submitted" };
 }
 
 export async function unpublishMyProfile(): Promise<{ error?: string }> {
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const supabase = await createClient();
   const { error } = await supabase.rpc("unpublish_coach_profile", {
     target_coach_id: profile.id,

@@ -10,7 +10,10 @@ import {
   MATCH_CATEGORIES,
   startingMonthlyPrice,
 } from "@/lib/coach-profile";
-import { PROFESSIONAL_CLASSIFICATIONS } from "@/lib/credentials";
+import {
+  type DisplayStatus,
+  PROFESSIONAL_CLASSIFICATIONS,
+} from "@/lib/credentials";
 import {
   Card,
   CheckList,
@@ -43,18 +46,24 @@ const SECTIONS = [
   { id: "book", label: "Book" },
 ] as const;
 
-const STATUS_STYLE = {
+// Members only ever get approved, unexpired credentials (public_coach_credentials). The other
+// statuses stay so the sample profile and older cached rows still render.
+const STATUS_STYLE: Record<DisplayStatus, string> = {
   verified: "border-success/40 text-success",
   pending: "border-border text-muted",
   unverified: "border-border text-muted",
   expired: "border-border text-muted",
-} as const;
-const STATUS_LABEL = {
-  verified: "Verified",
+  info_requested: "border-border text-muted",
+  revoked: "border-border text-muted",
+};
+const STATUS_LABEL: Record<DisplayStatus, string> = {
+  verified: "GYMX2 verified credential",
   pending: "Pending verification",
   unverified: "Unverified",
   expired: "Expired",
-} as const;
+  info_requested: "Pending verification",
+  revoked: "Not verified",
+};
 
 // On the sample profile, booking and saving are shown but switched off.
 function ActionButtons({
@@ -684,9 +693,10 @@ export function CoachProfile({
               </ul>
               <p className="text-xs text-muted">
                 <T>
-                  Verified means a GYMX2 admin checked the certificate with the
-                  organization that issued it. Expired certificates never show
-                  as verified.
+                  GYMX2 verified means a GYMX2 admin checked this certificate
+                  with the organization that issued it. It covers only the
+                  credential listed, not every qualification the coach
+                  describes. Expired certificates are never shown.
                 </T>
               </p>
             </Section>

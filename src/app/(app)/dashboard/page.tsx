@@ -3,7 +3,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getLocale, getT } from "@/i18n/server";
 import { syncProgress } from "@/lib/achievements-data";
-import { hasTrainerCapability, requireAccount } from "@/lib/auth";
+import {
+  getCoachActivation,
+  hasTrainerCapability,
+  requireAccount,
+} from "@/lib/auth";
+import { PROFESSIONAL_JOIN_PATH, coachMembershipNotice } from "@/lib/coach-registration";
 import { CoachDashboard } from "@/components/coach-dashboard";
 import { MemberDashboard } from "@/components/member-dashboard";
 import { PendingMemberIntakeBanner } from "@/components/pending-member-intake-banner";
@@ -29,19 +34,59 @@ export default async function DashboardPage() {
   // New members answer a few questions first (they can skip).
   if (profile.role === "member" && !profile.onboarded_at) redirect("/welcome");
   if (profile.role === "coach") {
+    // A self-registered professional whose membership lapsed: 30 days' grace, then the profile is
+    // hidden. Coaches and Nutritionists see the same notice.
+    const notice = coachMembershipNotice(
+      await getCoachActivation(profile.id).catch(() => null),
+    );
+    const membershipBanner = notice && (
+      <div
+        role="status"
+        className="mx-auto mb-6 max-w-5xl rounded-2xl border border-danger/50 bg-surface p-4 text-sm"
+      >
+        <p className="font-semibold">
+          {notice.hidden ? (
+            <T>Your profile is hidden from members until your membership is paid.</T>
+          ) : (
+            <T>Your membership payment didn&apos;t go through.</T>
+          )}
+        </p>
+        <p className="text-muted">
+          {notice.hidden ? (
+            <T>Update your billing to show your profile again.</T>
+          ) : (
+            <>
+              <T>Your account stays active. Update your billing before</T>{" "}
+              {new Date(notice.hiddenFrom).toLocaleDateString(await getLocale(), {
+                dateStyle: "long",
+                timeZone: "UTC",
+              })}{" "}
+              <T>or your profile will be hidden from members.</T>
+            </>
+          )}
+        </p>
+        <Link href={PROFESSIONAL_JOIN_PATH} className="btn-primary mt-3 inline-block px-4 py-2 text-sm">
+          <T>Update billing</T>
+        </Link>
+      </div>
+    );
     if (!(await hasTrainerCapability(profile.id))) {
       const workspace = await loadNutritionistWorkspaceDashboard(profile.id);
       if (workspace) {
         return (
-          <NutritionistWorkspaceDashboard
-            profile={profile}
-            data={workspace}
-            locale={await getLocale()}
-          />
+          <>
+            {membershipBanner}
+            <NutritionistWorkspaceDashboard
+              profile={profile}
+              data={workspace}
+              locale={await getLocale()}
+            />
+          </>
         );
       }
       return (
         <div className="mx-auto max-w-3xl space-y-6">
+          {membershipBanner}
           <header className="space-y-2">
             <p className="text-sm font-semibold uppercase tracking-widest text-accent">
               {t.common.roles.coach}
@@ -64,6 +109,8 @@ export default async function DashboardPage() {
     await syncProgress(profile).catch(() => null);
     const data = await loadCoachDashboardData(profile.id);
     return (
+      <>
+      {membershipBanner}
       <CoachDashboard
         profile={profile}
         photoUrl={data.photoUrl}
@@ -75,6 +122,7 @@ export default async function DashboardPage() {
         copy={d}
         roleLabel={t.common.roles.coach}
       />
+      </>
     );
   }
 

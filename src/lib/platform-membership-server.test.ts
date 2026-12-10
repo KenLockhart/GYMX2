@@ -9,6 +9,7 @@ import {
   reconcilePlatformMembership,
   syncPlatformSubscriptionById,
 } from "./platform-membership-server";
+import type { PlatformTier } from "./platform-memberships";
 
 const mocks = vi.hoisted(() => ({
   tableResults: {} as Record<string, Array<{ data: unknown; error: unknown }>>,
@@ -96,6 +97,31 @@ const REQUEST_ID = "00000000-0000-4000-8000-000000000002";
 const NEXT_REQUEST_ID = "00000000-0000-4000-8000-000000000004";
 const REGULAR_PRICE_ID = "price_Regular";
 const PREMIUM_PRICE_ID = "price_Premium";
+const COACH_PRICE_ID = "price_Coach";
+const NUTRITIONIST_PRICE_ID = "price_Nutritionist";
+const COACH_NUTRITIONIST_PRICE_ID = "price_CoachNutritionist";
+
+const PRICE_CONFIG: Record<PlatformTier, { id: string; amount: number }> = {
+  regular: { id: REGULAR_PRICE_ID, amount: 800 },
+  premium: { id: PREMIUM_PRICE_ID, amount: 2495 },
+  coach: { id: COACH_PRICE_ID, amount: 4000 },
+  nutritionist: { id: NUTRITIONIST_PRICE_ID, amount: 5000 },
+  coach_nutritionist: { id: COACH_NUTRITIONIST_PRICE_ID, amount: 7500 },
+};
+
+const PROFESSIONAL_PRICE_CASES = [
+  { tier: "coach", env: "STRIPE_PLATFORM_COACH_PRICE_ID", ...PRICE_CONFIG.coach },
+  {
+    tier: "nutritionist",
+    env: "STRIPE_PLATFORM_NUTRITIONIST_PRICE_ID",
+    ...PRICE_CONFIG.nutritionist,
+  },
+  {
+    tier: "coach_nutritionist",
+    env: "STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID",
+    ...PRICE_CONFIG.coach_nutritionist,
+  },
+] as const;
 
 function ok(data: unknown) {
   return { data, error: null };
@@ -116,10 +142,11 @@ function checkoutAttempt(
   expiresAt: string,
   sessionId: string | null = null,
   requestId = REQUEST_ID,
+  tier: PlatformTier = "regular",
 ) {
   return {
     member_id: MEMBER_ID,
-    tier: "regular",
+    tier,
     request_id: requestId,
     stripe_session_id: sessionId,
     stripe_customer_id: null,
@@ -164,18 +191,18 @@ function queueCheckoutSessions(...results: unknown[]) {
   mocks.checkoutSessionResults.push(...results);
 }
 
-function price(tier: "regular" | "premium") {
+function price(tier: PlatformTier) {
   return {
-    id: tier === "regular" ? REGULAR_PRICE_ID : PREMIUM_PRICE_ID,
+    id: PRICE_CONFIG[tier].id,
     active: true,
     currency: "usd",
-    unit_amount: tier === "regular" ? 800 : 2495,
+    unit_amount: PRICE_CONFIG[tier].amount,
     recurring: { interval: "month", interval_count: 1 },
   };
 }
 
 function subscription(
-  tier: "regular" | "premium" = "premium",
+  tier: PlatformTier = "premium",
   status: string = "active",
   overrides: Record<string, unknown> = {},
 ) {
@@ -189,6 +216,7 @@ function subscription(
     metadata: {
       kind: "platform_membership",
       member_id: MEMBER_ID,
+      tier,
       checkout_request_id: REQUEST_ID,
     },
     latest_invoice: {
@@ -255,7 +283,7 @@ function testRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function paidInvoiceRecord(tier: "regular" | "premium") {
+function paidInvoiceRecord(tier: PlatformTier) {
   const invoice = subscription(tier).latest_invoice;
   if (!invoice || typeof invoice === "string") {
     throw new Error("Expected a synthetic expanded invoice.");
@@ -264,7 +292,7 @@ function paidInvoiceRecord(tier: "regular" | "premium") {
 }
 
 function billingRow(
-  tier: "regular" | "premium" = "premium",
+  tier: PlatformTier = "premium",
   status: string = "active",
   overrides: Record<string, unknown> = {},
 ) {
@@ -274,7 +302,7 @@ function billingRow(
     tier,
     stripe_subscription_id: "sub_synthetic_platform",
     stripe_customer_id: "cus_synthetic_platform",
-    stripe_price_id: tier === "regular" ? REGULAR_PRICE_ID : PREMIUM_PRICE_ID,
+    stripe_price_id: PRICE_CONFIG[tier].id,
     status,
     current_period_end: "2099-12-31T00:00:00.000Z",
     cancel_at_period_end: false,
@@ -328,6 +356,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("STRIPE_PLATFORM_REGULAR_PRICE_ID", REGULAR_PRICE_ID);
   vi.stubEnv("STRIPE_PLATFORM_PREMIUM_PRICE_ID", PREMIUM_PRICE_ID);
+  vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", "");
+  vi.stubEnv("STRIPE_PLATFORM_NUTRITIONIST_PRICE_ID", "");
+  vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", "");
   vi.stubEnv("STRIPE_PLATFORM_MEMBER_PORTAL_CONFIGURATION_ID", "bpc_memberSynthetic");
   vi.stubEnv("STRIPE_PLATFORM_PREMIUM_PORTAL_CONFIGURATION_ID", "bpc_premiumSynthetic");
   mocks.tableResults = {};
@@ -351,6 +382,7 @@ beforeEach(() => {
     return result;
   });
   mocks.stripe.subscriptions.cancel.mockResolvedValue({});
+  mocks.stripe.checkout.sessions.create.mockReset();
   mocks.stripe.checkout.sessions.create.mockImplementation(async () =>
     createdCheckoutSession(reservationExpiry()),
   );
@@ -588,6 +620,41 @@ describe("confirmation and portal reconciliation", () => {
     expect(baselineIndex).toBeGreaterThanOrEqual(0);
     expect(baselineIndex).toBeLessThan(subscriptionReadIndex);
   });
+
+  it.each(PROFESSIONAL_PRICE_CASES)(
+    "confirms a paid $tier checkout against the bound member, request, and Stripe price",
+    async ({ tier, env, id }) => {
+      vi.stubEnv(env, id);
+      const session = {
+        id: "cs_platform_professional_synthetic",
+        mode: "subscription",
+        status: "complete",
+        payment_status: "paid",
+        subscription: "sub_synthetic_platform",
+        client_reference_id: MEMBER_ID,
+        metadata: {
+          kind: "platform_membership",
+          member_id: MEMBER_ID,
+          tier,
+          checkout_request_id: REQUEST_ID,
+        },
+      };
+      queueCheckoutSessions(session);
+      queueRevision(3);
+      queueNotDeleting();
+      queueStripeSubscriptions(subscription(tier, "active"));
+      queueRpc("sync_platform_membership", ok("applied"));
+
+      await expect(confirmPlatformCheckout(session.id, MEMBER_ID)).resolves.toBe(true);
+
+      expect(syncCalls()[0]).toMatchObject({
+        target_member_id: MEMBER_ID,
+        target_tier: tier,
+        target_price_id: id,
+        target_checkout_request_id: REQUEST_ID,
+      });
+    },
+  );
 
   it("confirms a checkout that a promotion code made free", async () => {
     const session = {
@@ -910,6 +977,287 @@ describe("platform checkout lifecycle", () => {
     ).resolves.toBe("https://checkout.example/existing");
     expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
   });
+
+  it.each(PROFESSIONAL_PRICE_CASES)(
+    "creates a $tier checkout with the trusted monthly price and member metadata",
+    async ({ tier, env, id }) => {
+      vi.stubEnv(env, id);
+      const expiresAt = reservationExpiry();
+      const metadata = {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier,
+        checkout_request_id: REQUEST_ID,
+      };
+      queueEmptyBillingState();
+      appendTable(
+        "platform_checkout_attempts",
+        ok(checkoutAttempt(expiresAt, null, REQUEST_ID, tier)),
+      );
+      queueRpc(
+        "reserve_platform_checkout",
+        ok({
+          outcome: "reserved",
+          request_id: REQUEST_ID,
+          stripe_session_id: null,
+          expires_at: expiresAt,
+        }),
+      );
+      queueRpc("attach_platform_checkout_session", ok(true));
+      mocks.stripe.prices.retrieve.mockResolvedValueOnce(price(tier));
+      mocks.stripe.checkout.sessions.create.mockResolvedValueOnce(
+        createdCheckoutSession(expiresAt, { metadata }),
+      );
+
+      await expect(
+        createPlatformCheckoutSession(
+          { id: MEMBER_ID, email: "synthetic@example.test" },
+          tier,
+        ),
+      ).resolves.toBe("https://checkout.example/synthetic");
+
+      expect(mocks.stripe.prices.retrieve).toHaveBeenCalledWith(id);
+      expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: "subscription",
+          line_items: [{ price: id, quantity: 1 }],
+          customer_email: "synthetic@example.test",
+          client_reference_id: MEMBER_ID,
+          metadata,
+          subscription_data: { metadata },
+        }),
+        { idempotencyKey: `platform-membership-${MEMBER_ID}-${REQUEST_ID}` },
+      );
+    },
+  );
+
+  const entitlementCoverageCases = [
+    ...PROFESSIONAL_PRICE_CASES.map(({ tier, env, id }) => ({
+      entitlementTier: "premium" as const,
+      tier,
+      env,
+      id,
+      shouldAllow: true,
+      description: `a Premium grant does not block ${tier}`,
+    })),
+    ...PROFESSIONAL_PRICE_CASES.map(({ tier, env, id }) => ({
+      entitlementTier: tier,
+      tier,
+      env,
+      id,
+      shouldAllow: false,
+      description: `a matching ${tier} grant blocks a duplicate checkout`,
+    })),
+    ...PROFESSIONAL_PRICE_CASES.filter(({ tier }) => tier !== "coach_nutritionist").map(
+      ({ tier, env, id }) => ({
+        entitlementTier: "coach_nutritionist" as const,
+        tier,
+        env,
+        id,
+        shouldAllow: false,
+        description: `a Combined grant covers ${tier}`,
+      }),
+    ),
+    {
+      entitlementTier: "coach" as const,
+      tier: "nutritionist" as const,
+      env: "STRIPE_PLATFORM_NUTRITIONIST_PRICE_ID",
+      id: NUTRITIONIST_PRICE_ID,
+      shouldAllow: true,
+      description: "a Coach grant does not cover Nutritionist",
+    },
+    {
+      entitlementTier: "nutritionist" as const,
+      tier: "coach" as const,
+      env: "STRIPE_PLATFORM_COACH_PRICE_ID",
+      id: COACH_PRICE_ID,
+      shouldAllow: true,
+      description: "a Nutritionist grant does not cover Coach",
+    },
+  ] as const;
+
+  it.each(entitlementCoverageCases)(
+    "$description",
+    async ({ entitlementTier, tier, env, id, shouldAllow }) => {
+      vi.stubEnv(env, id);
+      queueEmptyBillingState();
+      queueTable("platform_test_entitlements", ok([{ tier: entitlementTier }]));
+      mocks.stripe.prices.retrieve.mockResolvedValueOnce(price(tier));
+
+      if (!shouldAllow) {
+        queueRpc("reserve_platform_checkout", ok({ outcome: "already_entitled" }));
+
+        await expect(
+          createPlatformCheckoutSession(
+            { id: MEMBER_ID, email: "synthetic@example.test" },
+            tier,
+          ),
+        ).rejects.toMatchObject({ code: "already_entitled" });
+
+        expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+        return;
+      }
+
+      const expiresAt = reservationExpiry();
+      appendTable(
+        "platform_checkout_attempts",
+        ok(checkoutAttempt(expiresAt, null, REQUEST_ID, tier)),
+      );
+      queueRpc(
+        "reserve_platform_checkout",
+        ok({
+          outcome: "reserved",
+          request_id: REQUEST_ID,
+          stripe_session_id: null,
+          expires_at: expiresAt,
+        }),
+      );
+      queueRpc("attach_platform_checkout_session", ok(true));
+      const metadata = {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier,
+        checkout_request_id: REQUEST_ID,
+      };
+      mocks.stripe.checkout.sessions.create.mockResolvedValueOnce(
+        createdCheckoutSession(expiresAt, { metadata }),
+      );
+
+      await expect(
+        createPlatformCheckoutSession(
+          { id: MEMBER_ID, email: "synthetic@example.test" },
+          tier,
+        ),
+      ).resolves.toBe("https://checkout.example/synthetic");
+      expect(mocks.stripe.prices.retrieve).toHaveBeenCalledWith(id);
+      expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          line_items: [{ price: id, quantity: 1 }],
+          metadata,
+          subscription_data: { metadata },
+        }),
+        { idempotencyKey: `platform-membership-${MEMBER_ID}-${REQUEST_ID}` },
+      );
+    },
+  );
+
+  async function expectRejectedProfessionalPrice(
+    tier: PlatformTier,
+    env: string,
+    id: string,
+    overrides: Record<string, unknown>,
+  ) {
+    vi.stubEnv(env, id);
+    mocks.stripe.prices.retrieve.mockResolvedValueOnce({ ...price(tier), ...overrides });
+
+    await expect(
+      createPlatformCheckoutSession(
+        { id: MEMBER_ID, email: "synthetic@example.test" },
+        tier,
+      ),
+    ).rejects.toMatchObject({ code: "invalid_price" });
+
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    expect(
+      mocks.operations.some((operation) => operation.kind === "rpc"),
+    ).toBe(false);
+  }
+
+  it.each(PROFESSIONAL_PRICE_CASES)(
+    "refuses a $tier price with the wrong amount before reserving checkout",
+    async ({ tier, env, id, amount }) => {
+      await expectRejectedProfessionalPrice(tier, env, id, { unit_amount: amount + 1 });
+    },
+  );
+
+  it.each(PROFESSIONAL_PRICE_CASES)(
+    "refuses a $tier price in a currency other than USD before reserving checkout",
+    async ({ tier, env, id }) => {
+      await expectRejectedProfessionalPrice(tier, env, id, { currency: "eur" });
+    },
+  );
+
+  it.each(PROFESSIONAL_PRICE_CASES)(
+    "refuses a non-monthly $tier price before reserving checkout",
+    async ({ tier, env, id }) => {
+      await expectRejectedProfessionalPrice(tier, env, id, {
+        recurring: { interval: "year", interval_count: 1 },
+      });
+    },
+  );
+
+  it.each(PROFESSIONAL_PRICE_CASES)(
+    "reuses an open $tier checkout instead of creating a duplicate",
+    async ({ tier, env, id }) => {
+      vi.stubEnv(env, id);
+      const expiresAt = reservationExpiry();
+      const sessionId = "cs_existing_professional_synthetic";
+      queueEmptyBillingState();
+      appendTable(
+        "platform_checkout_attempts",
+        ok(checkoutAttempt(expiresAt, sessionId, REQUEST_ID, tier)),
+      );
+      queueRpc(
+        "reserve_platform_checkout",
+        ok({
+          outcome: "pending",
+          request_id: REQUEST_ID,
+          stripe_session_id: sessionId,
+          expires_at: expiresAt,
+          existing_tier: tier,
+        }),
+      );
+      mocks.stripe.prices.retrieve.mockResolvedValueOnce(price(tier));
+      queueCheckoutSessions({
+        id: sessionId,
+        mode: "subscription",
+        status: "open",
+        url: "https://checkout.example/existing-professional",
+        client_reference_id: MEMBER_ID,
+        metadata: {
+          kind: "platform_membership",
+          member_id: MEMBER_ID,
+          tier,
+          checkout_request_id: REQUEST_ID,
+        },
+      });
+
+      await expect(
+        createPlatformCheckoutSession(
+          { id: MEMBER_ID, email: "synthetic@example.test" },
+          tier,
+        ),
+      ).resolves.toBe("https://checkout.example/existing-professional");
+
+      expect(mocks.stripe.prices.retrieve).toHaveBeenCalledWith(id);
+      expect(mocks.stripe.checkout.sessions.retrieve).toHaveBeenCalledWith(sessionId);
+      expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(PROFESSIONAL_PRICE_CASES)(
+    "refuses a second $tier checkout when the professional membership is already active",
+    async ({ tier, env, id }) => {
+      vi.stubEnv(env, id);
+      queueEmptyBillingState();
+      queueTable("platform_memberships", ok([billingRow(tier)]));
+      mocks.stripe.prices.retrieve.mockResolvedValueOnce(price(tier));
+
+      await expect(
+        createPlatformCheckoutSession(
+          { id: MEMBER_ID, email: "synthetic@example.test" },
+          tier,
+        ),
+      ).rejects.toMatchObject({ code: "active_membership" });
+
+      expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+      expect(
+        mocks.operations.some(
+          (operation) => operation.kind === "rpc" && operation.name === "reserve_platform_checkout",
+        ),
+      ).toBe(false);
+    },
+  );
 
   it("expires a verified owned Stripe URL when the database rejects attachment", async () => {
     const expiresAt = reservationExpiry();

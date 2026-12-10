@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { CoachProfileEditor } from "@/components/coach-editor/editor";
 import { PayoutSetupPanel } from "@/components/payout-setup-panel";
 import { loadPayoutStatus } from "@/lib/payout-status-server";
-import { requireCoach } from "@/lib/auth";
+import { getCoachActivation, requireCoachOnboarding } from "@/lib/auth";
 import { loadDraft, signedCoachPhoto } from "@/lib/coach-profile-server";
 import { loadOwnCredentials } from "@/lib/credentials-server";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +24,7 @@ export default async function CoachProfileEditorPage({
   searchParams: Promise<{ tab?: string }>;
 }) {
   const tr = await getTr();
-  const { profile } = await requireCoach();
+  const { profile } = await requireCoachOnboarding();
   const supabase = await createClient();
   const [draft, { data: published }] = await Promise.all([
     loadDraft(profile.id, profile.bio),
@@ -45,6 +45,7 @@ export default async function CoachProfileEditorPage({
     // Stripe is the source of truth, so the payout status is refreshed whenever the profile opens.
     loadPayoutStatus(profile.id, { refresh: true }),
   ]);
+  const activation = await getCoachActivation(profile.id);
   if (identity.nutritionistOnly && params.tab === "payouts") redirect("/armory/payouts");
   if (identity.nutritionistOnly && !capabilityResult.error) {
     const review = nutritionWorkspaceReview(
@@ -64,11 +65,20 @@ export default async function CoachProfileEditorPage({
         initialCredentials={credentials}
         review={review}
         initialTab={params.tab === "credentials" ? "credentials" : "profile"}
+        selfPublish={activation ? { activated: Boolean(activation.activated_at) } : undefined}
       />
     );
   }
   return (
     <>
+      {activation && !activation.activated_at && (
+        <p role="status" className="mb-6 rounded-lg border border-accent bg-surface p-4 text-sm">
+          <T>Coach onboarding: complete your profile, services and professional details, then choose Finish onboarding and go live. Credentials are optional and are reviewed separately; you can add them now or later.</T>{" "}
+          <Link href="/join" className="text-link">
+            <T>Back to your registration checklist</T>
+          </Link>
+        </p>
+      )}
       <nav
         aria-label={tr("Coach profile tools")}
         className="mb-6 flex flex-wrap gap-2 text-sm"
@@ -92,6 +102,7 @@ export default async function CoachProfileEditorPage({
         payouts={<PayoutSetupPanel status={payoutStatus} returnTo="profile" />}
         payoutsReady={payoutStatus?.charges_enabled === true}
         initialStep={params.tab}
+        selfPublish={activation ? { activated: Boolean(activation.activated_at) } : undefined}
       />
     </>
   );

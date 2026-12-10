@@ -30,9 +30,11 @@ export const SIGNUP_MONTHLY_PRICES: Record<
     { key: "basic", amountCents: platformPlan("regular").priceCents },
     { key: "premium", amountCents: platformPlan("premium").priceCents },
   ],
-  coach: [{ key: "coach", amountCents: 4000 }],
-  nutritionist: [{ key: "nutritionist", amountCents: 5000 }],
-  coach_nutritionist: [{ key: "combined", amountCents: 7500, total: true }],
+  coach: [{ key: "coach", amountCents: platformPlan("coach").priceCents }],
+  nutritionist: [{ key: "nutritionist", amountCents: platformPlan("nutritionist").priceCents }],
+  coach_nutritionist: [
+    { key: "combined", amountCents: platformPlan("coach_nutritionist").priceCents, total: true },
+  ],
 };
 
 export function isSignupAccountType(value: unknown): value is SignupAccountType {

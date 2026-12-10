@@ -6,9 +6,11 @@ import {
   attachCredentialDocument,
   deleteCredential,
   prepareCredentialDocument,
+  renewCredential,
   requestVerification,
 } from "@/app/(app)/profile/coach/credential-actions";
 import {
+  canRequestReview,
   CREDENTIAL_KINDS,
   type CredentialKind,
   DISPLAY_LABEL,
@@ -38,7 +40,9 @@ const TONE = {
   verified: "border-success/50 text-success",
   pending: "border-border text-foreground",
   unverified: "border-border text-muted",
-  expired: "border-border text-muted",
+  expired: "border-danger/60 text-danger",
+  info_requested: "border-accent/60 text-accent",
+  revoked: "border-danger/60 text-danger",
 } as const;
 
 export function CredentialsStep({
@@ -59,6 +63,8 @@ export function CredentialsStep({
   const [pending, start] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
   const [uploadFor, setUploadFor] = useState<string | null>(null);
+  const [renewing, setRenewing] = useState<string | null>(null);
+  const [renewal, setRenewal] = useState({ issuedOn: "", expiresOn: "" });
 
   function run(
     action: () => Promise<{ error?: string; credentials?: OwnCredential[] }>,
@@ -100,9 +106,10 @@ export function CredentialsStep({
         <T>
           Add each certification, then upload the certificate and ask GYMX2 to
           verify it. An admin checks it with the organization that issued it.
-          Members see only the name, organization and status: never your ID
-          number or documents. Only GYMX2 can mark a credential Verified, and
-          expired ones never show as verified.
+          Your account and profile stay active while a credential is checked.
+          Members see only approved, unexpired credentials, marked GYMX2
+          verified: never your ID number, documents or ones still being
+          checked.
         </T>
       </Note>
 
@@ -133,11 +140,14 @@ export function CredentialsStep({
                   <T>
                     {c.shown
                       ? DISPLAY_LABEL[c.shown]
-                      : "Not verified: see note"}
+                      : "Rejected: see note"}
                   </T>
                 </span>
               </div>
-              {c.status === "rejected" && c.adminNote && (
+              {(c.status === "rejected" ||
+                c.status === "info_requested" ||
+                c.status === "revoked") &&
+                c.adminNote && (
                 <p className="rounded-lg bg-surface-raised p-3 text-sm">
                   <span className="font-semibold">
                     <T>GYMX2 note:</T>
@@ -159,7 +169,7 @@ export function CredentialsStep({
                     ? tr("Replace document")
                     : tr("Upload certificate")}
                 </button>
-                {(c.status === "unverified" || c.status === "rejected") && (
+                {canRequestReview(c.status) && (
                   <button
                     type="button"
                     disabled={pending || !c.hasDocument}
@@ -171,7 +181,24 @@ export function CredentialsStep({
                     onClick={() => run(() => requestVerification(c.id))}
                     className="btn-primary px-3 py-1.5 text-sm"
                   >
-                    <T>Ask GYMX2 to verify</T>
+                    <T>
+                      {c.status === "unverified"
+                        ? "Ask GYMX2 to verify"
+                        : "Send for review again"}
+                    </T>
+                  </button>
+                )}
+                {c.expiresOn && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => {
+                      setRenewing(renewing === c.id ? null : c.id);
+                      setRenewal({ issuedOn: "", expiresOn: "" });
+                    }}
+                    className="btn-secondary px-3 py-1.5 text-sm"
+                  >
+                    <T>Renew or update expiry</T>
                   </button>
                 )}
                 <button
@@ -188,6 +215,55 @@ export function CredentialsStep({
                   <T>Remove</T>
                 </button>
               </div>
+              {renewing === c.id && (
+                <div className="grid gap-3 rounded-lg border border-dashed border-border p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                  <label className="block space-y-1.5">
+                    <span className="block text-sm font-semibold">
+                      <T>New issue date (optional)</T>
+                    </span>
+                    <input
+                      type="date"
+                      value={renewal.issuedOn}
+                      onChange={(e) =>
+                        setRenewal({ ...renewal, issuedOn: e.target.value })
+                      }
+                      className="field-input"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="block text-sm font-semibold">
+                      <T>New expiry date</T>
+                    </span>
+                    <input
+                      type="date"
+                      value={renewal.expiresOn}
+                      onChange={(e) =>
+                        setRenewal({ ...renewal, expiresOn: e.target.value })
+                      }
+                      className="field-input"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() =>
+                      run(
+                        () => renewCredential(c.id, renewal),
+                        () => setRenewing(null),
+                      )
+                    }
+                    className="btn-primary px-3 py-2 text-sm"
+                  >
+                    <T>Save dates</T>
+                  </button>
+                  <p className="text-xs text-muted sm:col-span-3">
+                    <T>
+                      Upload the renewed certificate too, then send it for
+                      review. Members see it again once GYMX2 approves it.
+                    </T>
+                  </p>
+                </div>
+              )}
               {c.hasDocument && c.status !== "verified" && (
                 <p className="text-xs text-muted">
                   <T>

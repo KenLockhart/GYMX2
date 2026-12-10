@@ -27,10 +27,13 @@ export function SignupForm({
   next,
   initialAccountType = "member",
   startWithVerification = false,
+  initialVerificationEmail,
 }: {
   next?: string;
   initialAccountType?: SignupAccountType;
   startWithVerification?: boolean;
+  // Coach registration already knows the address it is waiting to verify.
+  initialVerificationEmail?: string;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -78,7 +81,7 @@ export function SignupForm({
   const verificationEmail =
     emailDraft?.source === signupState
       ? emailDraft.value
-      : activeVerification?.email ?? "";
+      : activeVerification?.email ?? initialVerificationEmail ?? "";
   const verifyNext = verification?.next ?? next ?? "/dashboard";
   const cooldownUntil = Math.max(
     activeVerification?.resendAfter ?? 0,
@@ -305,7 +308,9 @@ export function SignupForm({
           </div>
         </fieldset>
         <p className="text-xs text-muted">
-          {t.auth.signup.professionalPriceNotice}
+          {accountType !== "member"
+            ? t.auth.signup.coachPriceNotice
+            : t.auth.signup.professionalPriceNotice}
         </p>
         {nutritionRequest && (
           <label className="block space-y-1.5">
@@ -324,9 +329,13 @@ export function SignupForm({
             </select>
           </label>
         )}
-        <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
-          {t.auth.signup.professionalReviewNotice}
-        </p>
+        {accountType !== "member" && (
+          <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
+            {accountType === "coach"
+              ? t.auth.signup.coachActivationNotice
+              : t.auth.signup.nutritionActivationNotice}
+          </p>
+        )}
         <p className="text-sm text-muted">
           {t.auth.signup.agreeBefore}{" "}
           <Link href="/terms" className="text-link">
@@ -340,7 +349,9 @@ export function SignupForm({
           {t.auth.signup.agreeAfter}
         </p>
         <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
-          {t.auth.signup.emailRequiredNotice}
+          {accountType !== "member"
+            ? t.auth.signup.coachEmailNotice
+            : t.auth.signup.emailRequiredNotice}
         </p>
         {signupState.error && (
           <p role="alert" className="text-sm text-danger">
@@ -348,7 +359,11 @@ export function SignupForm({
           </p>
         )}
         <button type="submit" disabled={signupPending} className="btn-primary w-full">
-          {signupPending ? t.auth.signup.pending : t.auth.signup.submit}
+          {signupPending
+            ? t.auth.signup.pending
+            : accountType !== "member"
+              ? t.auth.signup.coachSubmit
+              : t.auth.signup.submit}
         </button>
       </form>
       <p className="text-center text-sm text-muted">

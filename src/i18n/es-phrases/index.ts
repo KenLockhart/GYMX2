@@ -1,5 +1,6 @@
 import { aiAgents } from "./ai-agents";
 import { coachPortal } from "./coach-portal";
+import { coachRegistration } from "./coach-registration";
 import { nutritionistWorkspace } from "./nutritionist-workspace";
 import { coachTools } from "./coach-tools";
 import { coachToolsB } from "./coach-tools-b";
@@ -28,6 +29,7 @@ const parts: Record<string, string>[] = [
   sharedB,
   sharedC,
   nutritionistWorkspace,
+  coachRegistration,
 ];
 
 export const esPhrases: Record<string, string> = Object.assign({}, ...parts);

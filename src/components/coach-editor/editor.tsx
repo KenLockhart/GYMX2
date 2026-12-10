@@ -86,6 +86,7 @@ export function CoachProfileEditor({
   payouts,
   payoutsReady = false,
   initialStep,
+  selfPublish,
 }: {
   coachId: string;
   coachName: string;
@@ -97,6 +98,8 @@ export function CoachProfileEditor({
   initialCredentials: OwnCredential[];
   hideCredentialStep?: boolean;
   title?: string;
+  // A self-registered Coach publishes without Admin review: the first submit finishes onboarding.
+  selfPublish?: { activated: boolean };
   // The Stripe Connect payout box, rendered on the server. Without it the "Get paid" step is hidden.
   payouts?: ReactNode;
   payoutsReady?: boolean;
@@ -992,16 +995,32 @@ export function CoachProfileEditor({
                       lastSaved.current = JSON.stringify(draft);
                       const result = await submitCoachProfile();
                       if (result.error) return setSubmitError(result.error);
+                      if (result.outcome === "activated") {
+                        // Activated: straight into the full Coach dashboard.
+                        window.location.assign("/dashboard");
+                        return;
+                      }
+                      if (result.outcome === "published") {
+                        setStatus("approved");
+                        setIsLive(true);
+                        return;
+                      }
                       setStatus("submitted");
                     });
                   }}
                   className="btn-primary"
                 >
-                  {status === "submitted"
-                    ? tr("Submitted")
-                    : pending
-                      ? tr("Submitting...")
-                      : tr("Submit for review")}
+                  {selfPublish
+                    ? pending
+                      ? tr("Publishing...")
+                      : selfPublish.activated
+                        ? tr("Publish changes")
+                        : tr("Finish onboarding and go live")
+                    : status === "submitted"
+                      ? tr("Submitted")
+                      : pending
+                        ? tr("Submitting...")
+                        : tr("Submit for review")}
                 </button>
                 {isLive && (
                   <button
