@@ -4,6 +4,7 @@ import { PHOTO_BUCKET } from "@/lib/coach-profile-server";
 import { startingMonthlyPrice } from "@/lib/coach-profile";
 import type { CoachCard } from "@/lib/discovery";
 import { computeMatch } from "@/lib/matching";
+import { isOwnedCoachPhotoPath } from "@/lib/coach-photo-path";
 import {
   loadCoachIdentities,
   loadMatchWeights,
@@ -112,9 +113,11 @@ export async function loadDiscoveryCards(viewer: {
   const blockedSet = new Set((blocks ?? []).map((r) => r.coach_id as string));
   const passedSet = new Set((passed ?? []).map((r) => r.coach_id as string));
 
-  const photoPaths = (published ?? []).flatMap((r) =>
-    r.photo_path ? [r.photo_path as string] : [],
-  );
+  const photoPaths = (published ?? []).flatMap((r) => {
+    const coachId = r.coach_id as string;
+    const path = r.photo_path as string | null;
+    return isOwnedCoachPhotoPath(coachId, path) ? [path] : [];
+  });
   const { data: signed } = photoPaths.length
     ? await createAdminClient()
         .storage.from(PHOTO_BUCKET)
@@ -153,7 +156,7 @@ export async function loadDiscoveryCards(viewer: {
     return {
       id,
       name: coach.display_name as string,
-      photoUrl: row?.photo_path
+      photoUrl: row?.photo_path && isOwnedCoachPhotoPath(id, row.photo_path as string)
         ? (photoUrl.get(row.photo_path as string) ?? null)
         : null,
       headline: draft?.headline || ((coach.bio as string) ?? "").slice(0, 160),
