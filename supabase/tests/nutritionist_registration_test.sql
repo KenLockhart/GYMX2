@@ -3,6 +3,35 @@
 begin;
 select plan(24);
 
+create function pg_temp.valid_coach_draft() returns jsonb
+language sql immutable as $$
+  select jsonb_build_object(
+    'headline', 'Strength coaching',
+    'location', 'New York',
+    'formats', jsonb_build_array('online'),
+    'experienceYears', 0,
+    'specialties', jsonb_build_array('Strength'),
+    'about', jsonb_build_object(
+      'intro', 'I help people build strength with patient coaching, thoughtful plans, and steady progress.'
+    ),
+    'populations', jsonb_build_array(jsonb_build_object('label', 'Complete beginners')),
+    'style', jsonb_build_object(
+      'motivation', jsonb_build_object('primary', 'encouraging'),
+      'structure', jsonb_build_object('primary', 'moderate'),
+      'communication', jsonb_build_object('primary', 'educational'),
+      'accountability', jsonb_build_object('primary', 'weekly'),
+      'relationship', jsonb_build_object('primary', 'mentor')
+    ),
+    'loveLanguages', jsonb_build_object('primary', 'encouragement'),
+    'coaching', jsonb_build_object('included', jsonb_build_array('Personalized training plans')),
+    'packages', jsonb_build_array(jsonb_build_object(
+      'name', 'Starter', 'kind', 'monthly', 'priceCents', 10000
+    )),
+    'policies', jsonb_build_object('cancellation', 'Cancel any time with notice.')
+  );
+$$;
+grant execute on function pg_temp.valid_coach_draft() to authenticated;
+
 -- a1 admin, b1 member, n1 Nutritionist applicant, n2 Nutritionist paid with the wrong (Coach) plan,
 -- n3 unverified Nutritionist, j1 Coach + Nutritionist applicant.
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data) values
@@ -53,7 +82,7 @@ select is((select role::text from public.profiles where id = 'd0ac0000-0000-4000
 
 -- 2. Activation publishes the profile but never unlocks nutrition education ------------------------
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('d0ac0000-0000-4000-8000-0000000000e1', '{"headline":"Food education"}', 'd0ac0000-0000-4000-8000-0000000000e1/p.jpg');
+values ('d0ac0000-0000-4000-8000-0000000000e1', pg_temp.valid_coach_draft(), 'd0ac0000-0000-4000-8000-0000000000e1/p.jpg');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"d0ac0000-0000-4000-8000-0000000000e1","role":"authenticated"}';
 select is(public.activate_coach_account(), 'activated', 'a Nutritionist activates without any credential');
@@ -96,7 +125,7 @@ set local request.jwt.claims = '{"sub":"d0ac0000-0000-4000-8000-0000000000f1","r
 select is(public.complete_coach_registration(), 'registered', 'a combined applicant registers with one payment');
 reset role;
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('d0ac0000-0000-4000-8000-0000000000f1', '{"headline":"Both"}', 'd0ac0000-0000-4000-8000-0000000000f1/p.jpg');
+values ('d0ac0000-0000-4000-8000-0000000000f1', pg_temp.valid_coach_draft(), 'd0ac0000-0000-4000-8000-0000000000f1/p.jpg');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"d0ac0000-0000-4000-8000-0000000000f1","role":"authenticated"}';
 select is(public.activate_coach_account(), 'activated', 'a combined professional activates');
