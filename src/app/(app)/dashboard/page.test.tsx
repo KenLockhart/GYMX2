@@ -16,6 +16,7 @@ const {
   mockCreateClient,
   mockRedirect,
   mockLoadNutritionistWorkspace,
+  mockLoadNutritionistIdentity,
 } = vi.hoisted(() => ({
   mockRequireAccount: vi.fn(),
   mockHasTrainerCapability: vi.fn(),
@@ -29,6 +30,7 @@ const {
   mockCreateClient: vi.fn(),
   mockRedirect: vi.fn(),
   mockLoadNutritionistWorkspace: vi.fn(),
+  mockLoadNutritionistIdentity: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ redirect: mockRedirect }));
@@ -44,7 +46,10 @@ vi.mock("@/lib/member-dashboard-data", () => ({ loadMemberDashboardData: mockLoa
 vi.mock("@/lib/member-daily-fuel-data", () => ({ loadMemberDailyFuel: mockLoadDailyFuel }));
 vi.mock("@/lib/member-intake-server", () => ({ loadMemberIntakeBanner: mockLoadMemberIntakeBanner }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mockCreateClient }));
-vi.mock("@/lib/nutritionist-workspace-server", () => ({ loadNutritionistWorkspaceDashboard: mockLoadNutritionistWorkspace }));
+vi.mock("@/lib/nutritionist-workspace-server", () => ({
+  loadNutritionistWorkspaceDashboard: mockLoadNutritionistWorkspace,
+  loadNutritionistWorkspaceIdentity: mockLoadNutritionistIdentity,
+}));
 vi.mock("@/lib/reminders", () => ({ todayKey: () => "2026-11-17" }));
 vi.mock("@/components/coach-dashboard", () => ({
   CoachDashboard: () => createElement("div", { "data-testid": "coach-dashboard" }),
@@ -74,9 +79,16 @@ function profile(role: "member" | "coach" | "moderator" | "admin") {
   };
 }
 
-async function renderPage(role: "member" | "coach" | "moderator" | "admin") {
+type SearchParams = Record<string, string | string[] | undefined>;
+
+async function renderPage(
+  role: "member" | "coach" | "moderator" | "admin",
+  searchParams?: Promise<SearchParams>,
+) {
   mockRequireAccount.mockResolvedValue({ profile: profile(role) });
-  return renderToStaticMarkup(await DashboardPage());
+  return renderToStaticMarkup(
+    await DashboardPage(searchParams ? { searchParams } : undefined),
+  );
 }
 
 describe("dashboard role routing", () => {
@@ -87,6 +99,13 @@ describe("dashboard role routing", () => {
     mockSyncProgress.mockResolvedValue(null);
     mockHasTrainerCapability.mockResolvedValue(true);
     mockLoadNutritionistWorkspace.mockResolvedValue(null);
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: false,
+      nutritionistOnly: false,
+      workspaceKind: "professional",
+      reviewStatus: null,
+      error: false,
+    });
     mockLoadCoachData.mockResolvedValue({
       photoUrl: null,
       sessions: { items: [], error: false },
@@ -111,7 +130,10 @@ describe("dashboard role routing", () => {
   });
 
   it("routes coaches to the existing coach dashboard only", async () => {
-    const html = await renderPage("coach");
+    const html = await renderPage(
+      "coach",
+      Promise.resolve({ view: "nutritionist" }),
+    );
 
     expect(html).toContain('data-testid="coach-dashboard"');
     expect(mockLoadCoachData).toHaveBeenCalledOnce();
@@ -121,6 +143,13 @@ describe("dashboard role routing", () => {
 
   it("routes only a classified nutritionist-only account to the new workspace", async () => {
     mockHasTrainerCapability.mockResolvedValue(false);
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: true,
+      workspaceKind: "nutritionist",
+      reviewStatus: "pending",
+      error: false,
+    });
     mockLoadNutritionistWorkspace.mockResolvedValue({ review: { status: "pending" } });
 
     const html = await renderPage("coach");
@@ -186,6 +215,186 @@ describe("dashboard role routing", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain(en.dashboard.dashboardLoadError);
     expect(html).toContain('href="/dashboard"');
+  });
+
+  it("defaults a joint account with no searchParams prop to Overview", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "approved",
+      error: false,
+    });
+    mockRequireAccount.mockResolvedValue({ profile: profile("coach") });
+
+    const html = renderToStaticMarkup(await DashboardPage());
+
+    expect(html).toContain("Professional overview");
+    expect(html).toContain('aria-current="page"');
+    expect(html).not.toContain('data-testid="coach-dashboard"');
+    expect(mockLoadNutritionistWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("loads the existing CoachDashboard only in the Coach view when capability is active", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "approved",
+      error: false,
+    });
+
+    const html = await renderPage(
+      "coach",
+      Promise.resolve({ view: "coach" }),
+    );
+
+    expect(html).toContain('data-testid="coach-dashboard"');
+    expect(mockLoadCoachData).toHaveBeenCalledOnce();
+    expect(mockSyncProgress).toHaveBeenCalledOnce();
+    expect(mockLoadNutritionistWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("shows pending nutrition review without hiding existing private draft routes", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "pending",
+      error: false,
+    });
+
+    const html = await renderPage(
+      "coach",
+      Promise.resolve({ view: "nutritionist" }),
+    );
+
+    expect(html).toContain("Waiting for GYMX2 review");
+    expect(html).toContain('href="/nutrition-studio"');
+    expect(html).toContain('href="/nutrition-meal-plans"');
+    expect(html).not.toContain('href="/nutrition-templates"');
+    expect(mockLoadNutritionistWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("keeps nutrition template links hidden when the approved credential is no longer current", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "authorization_unavailable",
+      error: false,
+    });
+
+    const html = await renderPage(
+      "coach",
+      Promise.resolve({ view: "nutritionist" }),
+    );
+
+    expect(html).toContain("Approved qualification needs updating");
+    expect(html).not.toContain('href="/nutrition-templates"');
+    expect(html).toContain('href="/nutrition-studio"');
+  });
+
+  it("shows an unavailable nutrition status when the joint identity loader reports an error", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: false,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: null,
+      error: true,
+    });
+
+    const html = await renderPage(
+      "coach",
+      Promise.resolve({ view: "nutritionist" }),
+    );
+
+    expect(html).toContain("Nutrition education review status is unavailable");
+    expect(html).not.toContain('href="/nutrition-templates"');
+  });
+
+  it("fails closed when Coach capability lookup rejects", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "approved",
+      error: false,
+    });
+    mockHasTrainerCapability.mockRejectedValue(new Error("capability lookup failed"));
+
+    const html = await renderPage(
+      "coach",
+      Promise.resolve({ view: "coach" }),
+    );
+
+    expect(html).toContain("Coaching is currently unavailable");
+    expect(html).not.toContain('data-testid="coach-dashboard"');
+    expect(mockLoadCoachData).not.toHaveBeenCalled();
+  });
+
+  it("shows an alert if the Coach dashboard data loader rejects", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "approved",
+      error: false,
+    });
+    mockLoadCoachData.mockRejectedValue(new Error("dashboard lookup failed"));
+
+    const html = await renderPage(
+      "coach",
+      Promise.resolve({ view: "coach" }),
+    );
+
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Unable to load the Coach dashboard right now.");
+  });
+
+  it.each([
+    { label: "unrecognized", view: "unexpected" },
+    { label: "repeated", view: ["coach", "nutritionist"] },
+  ])("falls back to Overview for $label view values", async ({ view }) => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "approved",
+      error: false,
+    });
+
+    const html = await renderPage("coach", Promise.resolve({ view }));
+
+    expect(html).toContain("Professional overview");
+    expect(html).toContain('aria-current="page"');
+    expect(html).not.toContain('data-testid="coach-dashboard"');
+  });
+
+  it("defaults to Overview when the searchParams promise rejects", async () => {
+    mockLoadNutritionistIdentity.mockResolvedValue({
+      nutritionProfile: true,
+      nutritionistOnly: false,
+      workspaceKind: "joint",
+      reviewStatus: "approved",
+      error: false,
+    });
+
+    const html = await renderPage(
+      "coach",
+      Promise.reject(new Error("search params failed")),
+    );
+
+    expect(html).toContain("Professional overview");
+  });
+
+  it("keeps a normal Coach dashboard when joint identity lookup fails", async () => {
+    mockLoadNutritionistIdentity.mockRejectedValue(new Error("identity lookup failed"));
+
+    const html = await renderPage("coach");
+
+    expect(html).toContain('data-testid="coach-dashboard"');
+    expect(html).not.toContain("Professional overview");
   });
 
   it.each(["moderator", "admin"] as const)(

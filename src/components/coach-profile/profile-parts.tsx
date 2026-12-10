@@ -15,7 +15,7 @@ export function SampleTag({ className = "" }: { className?: string }) {
 
 const STATUS = {
   verified: {
-    label: "Credentials verified",
+    label: "Has a verified credential",
     tone: "text-success",
     icon: <path d="M9 12.5l2 2 4-4.5M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z" />,
   },
