@@ -148,10 +148,16 @@ select is((select array_agg(channel_key order by sort_order) from public.sharing
   array['facebook','instagram','tiktok','x','linkedin','threads','whatsapp','telegram',
         'pinterest','snapchat','email','sms','native','copy_link']::text[],
   'the seeded channel keys and order are stable');
-select is((select count(*)::int from public.sharing_feature_registry), 7,
+-- Later migrations add more switches (all default off; see sharing_campaign_content_test), so
+-- these two checks are limited to the seven foundation keys.
+select is((select count(*)::int from public.sharing_feature_registry
+  where flag_key in ('engine', 'campaign_library', 'channel_enabled', 'quick_share',
+    'copy_message_share', 'native_share', 'copy_link')), 7,
   'the foundation seeds seven sharing feature flags');
 select is((select array_agg(flag_key || ':' || default_enabled::text order by flag_key)
-  from public.sharing_feature_registry),
+  from public.sharing_feature_registry
+  where flag_key in ('engine', 'campaign_library', 'channel_enabled', 'quick_share',
+    'copy_message_share', 'native_share', 'copy_link')),
   array['campaign_library:true','channel_enabled:false','copy_link:false',
         'copy_message_share:false','engine:false','native_share:false','quick_share:false']::text[],
   'all feature defaults are fail closed with the master engine OFF');

@@ -35,3 +35,33 @@ The separate app-check clone used `gymx2_main_fresh_regress_20261206`, which pre
 ## Validation limits
 
 The shared code graph and shared main checkout remain at `4fe1a1b`, ten commits behind `origin/main` at `4a37e71`; the graph also excludes unmerged sharing files. Registration and sharing behavior was checked directly against source. The shared checkout/graph were not synchronized or regenerated.
+
+## PR A2: campaign content and the full switch inventory
+
+Migration `20261220011000_sharing_campaign_content.sql`, stacked on the foundation. Still inactive.
+
+- **Switches:** 33 more registry keys (40 in all), each with a group (`core`, `experience`, `placement`, `prompts`, `reporting`, `analytics`) and a description. Every new key defaults off. The analytics keys are global-only and only cover optional events and reports, never attribution, financial or audit records. `multiple_active_campaigns`, the placement, prompt, reporting and attribution keys are registered here and enforced by the later phases that add those features. `admin_sharing_list_features()` lists them with their global override.
+- **Campaign details:** `display_name`, `internal_description`, `category` (the spec §14 list), `priority` (0–1000) and `featured`, set through the audited `admin_sharing_set_campaign_details`.
+- **Version content:** `admin_sharing_append_campaign_content_version` appends a version and its content in one call and one audit row. Content is immutable: headline, call to action, up to 30 hashtags (letters, digits, `_`, no `#`), Open Graph title and description, a destination path, and captions per channel (or a default caption) with variations numbered 1–10 without gaps. Captions use the same placeholder rule as templates (`{{campaign_title}}` only). New versions stay `unavailable_pending_review`.
+- **Destination paths:** same-site only (owner deferred external destinations). Mirrors `safeRedirectPath` and also refuses whitespace, control characters, percent-encoding in the first segment, and the `/r`, `/s`, `/api`, `/auth` and `/_next` routes, so a campaign can't point at another affiliate's `/r/<code>` link.
+- **Duplicate:** `admin_sharing_duplicate_campaign` copies details, audiences, credential rules, channel settings and one version (with content and captions) into an unscheduled, unpublished, unfeatured draft. Campaign-scoped switch overrides are not copied.
+- **Preview as role:** `admin_sharing_preview_campaign(campaign, classes, version)` shows what an audience class would get: schedule, disclosure state, audience match or exclusion, switch results, credential rules that would also apply, offered channels and methods, content and captions. Read-only, no audit row.
+- **User read:** `get_my_share_campaign_content(campaign)` returns the published content of a campaign the caller may use, or null (so ids can't be probed). It leaves out the destination path, returns only the default caption and captions for channels offered to the caller, and only variation 1 while `caption_variations` is off.
+
+Not in A2: disclosure approval (needs the disclosure decision), media, external destinations, personalization variables beyond `{{campaign_title}}`, template categories, share links and attribution.
+
+### A2 verification
+
+Local Docker only. Baseline `gymx2_share_a2_base_053d1b9`: a clone of `gymx2_pgtap_baseline_9aca23f_20261206` plus the 15 main migrations at `4a37e71` and the foundation migration, held `20261205120100` skipped. Each suite ran on its own fresh clone with the A2 migration applied, counted from TAP lines:
+
+| Suite | Result |
+|---|---|
+| `sharing_campaign_content_test` (new) | 109 ok, 0 not ok, no SQL errors |
+| `sharing_foundation_test` | 76/76 (two switch-count checks now limited to the seven foundation keys; also 76/76 without A2) |
+| `sharing_eligibility_test` | 52/52 |
+| `affiliates_test` | 8/8 |
+| `affiliate_removal_test` | 42/42 |
+| `affiliate_payout_claims_test` | 32/32 |
+| `coach_registration_activation_test` | 93/93 |
+
+No `src/` or package files changed, so Vitest, tsc and eslint were not re-run.
