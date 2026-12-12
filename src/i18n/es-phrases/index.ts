@@ -4,6 +4,7 @@ import { coachRegistration } from "./coach-registration";
 import { combinedDashboard } from "./combined-dashboard";
 import { combinedProfile } from "./combined-profile";
 import { nutritionistWorkspace } from "./nutritionist-workspace";
+import { nutritionUpgrade } from "./nutrition-upgrade";
 import { coachTools } from "./coach-tools";
 import { coachToolsB } from "./coach-tools-b";
 import { emails } from "./emails";
@@ -31,6 +32,7 @@ const parts: Record<string, string>[] = [
   sharedB,
   sharedC,
   nutritionistWorkspace,
+  nutritionUpgrade,
   coachRegistration,
   combinedDashboard,
   combinedProfile,
