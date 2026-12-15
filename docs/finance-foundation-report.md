@@ -89,6 +89,10 @@ Section 47 coverage is scoped to the foundation:
 
 Items 1–10, 23–64, 69, 71–72, 75–77, 79–83, 87, 90–93, 97–98, 101, 112–113 and 115 are not claimed as complete end-to-end product capabilities. Source adapters, subledgers, statements, reconciliation, document storage, portals and historical migration need later PRs. Existing boundary unit suites provide limited regression evidence for items 104–111; they do not replace live payment or registration acceptance testing. No UI was added, so no new desktop/tablet/mobile financial interface is claimed for item 113.
 
+## Merge verification
+
+Verified merged HEAD `1c3b2cc` contains base `cc87acb` (PR #155). The finance Vitest suite passed **45/45 tests in 5 files**; `platform-membership-server.test.ts` passed **78/78 tests**. The first fresh-clone runner attempt stopped before clones because the Docker pipe was unavailable. After Docker Desktop was started hidden, the local engine became ready (`29.7.2`), but the runner retry failed its template preflight: `supabase_db_GYMX2` was already running but unhealthy, and PostgreSQL refused connections while syncing its data directory. No clones, migrations, pgTAP assertions or cleanup occurred; the container was not restarted. Local-only retry evidence folder basename: `gymx2-finance-local-20261215041007_46d3f4b5-iy9rGa`; the private absolute path and logs remain outside the repository.
+
 ## Business dependencies
 
 The owner approved manual initial Owner assignment, CPA-gated mappings, calendar-year/USD defaults and the RPC-only security design. No user access is granted by migration.
@@ -101,4 +105,4 @@ External accounting, bank-feed, tax and payout integrations remain deferred unde
 
 Implementation and test execution use the named Output route (`gpt-6-luna`, xhigh). A read-only adversarial review uses `gpt-6-astra`, high, because this is a large new financial feature. The main driver inspects their evidence before accepting the draft. Review findings are addressed with regression coverage rather than weakening database access controls.
 
-The draft is source review only. Deployment is temporarily disabled for both this branch and `main`; the `main` guard prevents an automatic production deployment when PR #153 merges and remains until a separate owner-approved production plan. Finance roles remain unassigned, and finance migrations remain unapplied live. Merging, enabling payment adapters, applying hosted migrations, bootstrapping a production Owner, deploying and historical backfill each remain outside this delivery's authorization.
+The draft is source review only. Deployment is temporarily disabled for both this branch and `main`; the `main` guard prevents an automatic production deployment when PR #153 merges and remains until a separate owner-approved production plan. Finance roles remain unassigned, and finance migrations remain unapplied live. Merging PR #153 is authorized; enabling payment adapters, applying hosted migrations, bootstrapping a production Owner, deploying and historical backfill remain outside this delivery's authorization.
