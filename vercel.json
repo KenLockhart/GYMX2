@@ -10,7 +10,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "codex/finance-ledger-foundation": false
+      "codex/finance-ledger-foundation": false,
+      "main": false
     }
   }
 }
