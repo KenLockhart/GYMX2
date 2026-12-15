@@ -121,7 +121,11 @@ export const esServerText: Record<string, string> = {
     "No pudimos verificar tu membresía de la plataforma. Actualiza la página e inténtalo de nuevo.",
   "Checkout isn't available while your account is being closed.":
     "El pago no está disponible mientras se cierra tu cuenta.",
-  "Stripe couldn't open billing management. Please try again later.":
+  "Your combined membership is already active.": "Tu membresía combinada ya está activa.",
+  "This upgrade isn't available for your account.":
+    "Esta mejora no está disponible para tu cuenta.",
+  "We couldn't open the combined membership upgrade. Please try again.":
+    "No pudimos abrir la mejora a la membresía combinada. Inténtalo de nuevo.",  "Stripe couldn't open billing management. Please try again later.":
     "Stripe no pudo abrir la administración de pagos. Inténtalo más tarde.",
   "We couldn't start checkout. Please try again later.":
     "No pudimos iniciar el pago. Inténtalo más tarde.",

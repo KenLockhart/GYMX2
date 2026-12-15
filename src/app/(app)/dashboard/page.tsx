@@ -21,13 +21,27 @@ import { todayKey } from "@/lib/reminders";
 import { createClient } from "@/lib/supabase/server";
 import { T } from "@/i18n/t";
 import { NutritionistWorkspaceDashboard } from "@/components/nutritionist-workspace-dashboard";
-import { loadNutritionistWorkspaceDashboard } from "@/lib/nutritionist-workspace-server";
+import {
+  CombinedProfessionalDashboard,
+  resolveCombinedDashboardView,
+} from "@/components/combined-professional-dashboard";
+import {
+  loadNutritionistWorkspaceDashboard,
+  loadNutritionistWorkspaceIdentity,
+} from "@/lib/nutritionist-workspace-server";
+import type { NutritionWorkspaceStatus } from "@/lib/nutritionist-workspace";
+
+type DashboardSearchParams = Record<string, string | string[] | undefined>;
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getT()).dashboard.title };
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams?: Promise<DashboardSearchParams>;
+} = {}) {
   const { profile } = await requireAccount();
   const t = await getT();
   const d = t.dashboard;
@@ -70,6 +84,63 @@ export default async function DashboardPage() {
         </Link>
       </div>
     );
+
+    const workspaceIdentity = await loadNutritionistWorkspaceIdentity(
+      profile.role,
+      profile.id,
+    ).catch(() => null);
+    if (workspaceIdentity?.workspaceKind === "joint") {
+      const emptySearchParams: DashboardSearchParams = {};
+      const [params, coachAccess] = await Promise.all([
+        (searchParams ?? Promise.resolve(emptySearchParams)).catch(
+          () => emptySearchParams,
+        ),
+        hasTrainerCapability(profile.id).catch(() => false),
+      ]);
+      const view = resolveCombinedDashboardView(params.view);
+      let coachData: Awaited<ReturnType<typeof loadCoachDashboardData>> | null = null;
+      let coachDashboardError = false;
+
+      if (view === "coach" && coachAccess) {
+        await syncProgress(profile).catch(() => null);
+        try {
+          coachData = await loadCoachDashboardData(profile.id);
+        } catch {
+          coachDashboardError = true;
+        }
+      }
+
+      return (
+        <>
+          {membershipBanner}
+          <CombinedProfessionalDashboard
+            view={view}
+            coachAccess={coachAccess}
+            nutritionReviewStatus={
+              workspaceIdentity.reviewStatus as NutritionWorkspaceStatus | null
+            }
+            nutritionStatusUnavailable={
+              workspaceIdentity.error || workspaceIdentity.reviewStatus === null
+            }
+            coachDashboardError={coachDashboardError}
+            coachDashboard={coachData && (
+              <CoachDashboard
+                profile={profile}
+                photoUrl={coachData.photoUrl}
+                sessions={coachData.sessions.items}
+                sessionsError={coachData.sessions.error}
+                activity={coachData.activity.items}
+                activityError={coachData.activity.error}
+                goals={t.options.goals}
+                copy={d}
+                roleLabel={t.common.roles.coach}
+              />
+            )}
+          />
+        </>
+      );
+    }
+
     if (!(await hasTrainerCapability(profile.id))) {
       const workspace = await loadNutritionistWorkspaceDashboard(profile.id);
       if (workspace) {
@@ -93,7 +164,7 @@ export default async function DashboardPage() {
             </p>
             <h1 className="text-5xl"><T>Professional dashboard</T></h1>
             <p className="max-w-2xl text-muted">
-              <T>Review your nutrition education application and approved profile status. This area does not provide individual nutrition services. You see a member's health information only when that member shares their intake with you.</T>
+              <T>Review your nutrition education application and approved profile status. This area does not provide individual nutrition services. You see a member&apos;s health information only when that member shares their intake with you.</T>
             </p>
           </header>
           <div className="flex flex-wrap gap-3">

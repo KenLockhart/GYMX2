@@ -176,6 +176,11 @@ function Hero({
             status={profile.verification}
             sample={profile.sample}
           />
+          {profile.combinedProfessional && (
+            <p className="inline-flex rounded-full border border-accent/40 px-3 py-1 text-xs font-semibold text-accent">
+              <T>Coach + Nutritionist</T>
+            </p>
+          )}
           {profile.nutritionEducation && profile.nutritionEducation.length > 0 && (
             <p className="inline-flex rounded-full border border-accent/40 px-3 py-1 text-xs font-semibold text-accent">
               <T>Approved for general nutrition education</T>

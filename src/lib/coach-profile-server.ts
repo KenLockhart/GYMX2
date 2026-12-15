@@ -183,12 +183,18 @@ export async function buildView(
               .then(({ data }) => Boolean(data)),
           )
         : Promise.resolve(undefined),
-      createClient().then(async (db) => {
-        const { data } = await db.rpc("list_nutrition_education_profiles");
-        return ((data ?? []) as { coach_id: string; classification: string }[])
-          .filter((row) => row.coach_id === coach.id)
-          .map((row) => row.classification);
-      }),
+      createClient()
+        .then(async (db) => {
+          const { data, error } = await db.rpc("list_nutrition_education_profiles");
+          if (error || !data) return [];
+          return (data as unknown as {
+            coach_id: string;
+            classification: string;
+          }[])
+            .filter((row) => row.coach_id === coach.id)
+            .map((row) => row.classification);
+        })
+        .catch(() => []),
     ]);
   const view = toCoachView(draft, {
     id: coach.id,
@@ -202,9 +208,16 @@ export async function buildView(
     nutritionEducation,
   });
   const supabase = await createClient();
-  const { data: trainerRows } = await supabase.rpc("list_trainer_profiles");
-  const hasTrainerCapability = ((trainerRows ?? []) as { coach_id: string }[])
-    .some((row) => row.coach_id === coach.id);
+  const { data: trainerRows, error: trainerError } = await supabase.rpc(
+    "list_trainer_profiles",
+  );
+  const hasTrainerCapability =
+    !trainerError &&
+    ((trainerRows ?? []) as { coach_id: string }[]).some(
+      (row) => row.coach_id === coach.id,
+    );
+  if (hasTrainerCapability && nutritionEducation.length > 0)
+    view.combinedProfessional = true;
   if (slots.length && hasTrainerCapability) {
     view.intro = {
       title: "Free intro session",

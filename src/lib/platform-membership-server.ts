@@ -28,9 +28,10 @@ const PRICE_ENV: Record<PlatformTier, string> = {
 const PORTAL_CONFIGURATION_ENV = {
   member: "STRIPE_PLATFORM_MEMBER_PORTAL_CONFIGURATION_ID",
   premium: "STRIPE_PLATFORM_PREMIUM_PORTAL_CONFIGURATION_ID",
-  // Professional plans (Coach, Nutritionist, Coach + Nutritionist) share one portal that never
-  // offers the Member plans or plan switching.
+  // Professional plans share a portal that never offers the Member plans or plan switching.
   professional: "STRIPE_PLATFORM_PROFESSIONAL_PORTAL_CONFIGURATION_ID",
+  // Upgrade-only portal config: only Coach -> combined price update-confirm is enabled.
+  professionalUpgrade: "STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID",
 } as const;
 
 export type PlatformPortalKind = keyof typeof PORTAL_CONFIGURATION_ENV;
@@ -1311,6 +1312,62 @@ export async function createPlatformBillingPortalSession(
   }
 }
 
+export async function createCoachNutritionUpgradePortalSession(memberId: string) {
+  // This dedicated configuration must allow only the combined monthly price. Fail closed before
+  // Stripe access if the operator has not configured that restricted hosted flow.
+  const configuration = configuredPortalId("professionalUpgrade");
+  const current = await getLatestOwnedStripeSubscription(memberId);
+
+  if (current.tier === "coach_nutritionist") {
+    throw new PlatformMembershipError("already_entitled");
+  }
+  if (
+    current.tier !== "coach" ||
+    current.subscription.status !== "active" ||
+    !hasCurrentPaidPlatformMembership(current.row)
+  ) {
+    throw new PlatformMembershipError("invalid_subscription");
+  }
+
+  let currentInvoicePaid: boolean;
+  try {
+    currentInvoicePaid = await hasVerifiedPaidCurrentPeriod(
+      current.subscription,
+      current.item,
+    );
+  } catch {
+    throw new PlatformMembershipError("subscription_unavailable");
+  }
+  if (!currentInvoicePaid) {
+    throw new PlatformMembershipError("subscription_unavailable");
+  }
+
+  // Price ID, amount, currency, and monthly interval are checked against the server plan table.
+  const combinedPrice = await verifiedStripePrice("coach_nutritionist");
+  const returnUrl = `${getSiteUrl()}/nutrition`;
+
+  try {
+    const session = await getStripe().billingPortal.sessions.create({
+      customer: current.row.stripe_customer_id,
+      configuration,
+      return_url: returnUrl,
+      flow_data: {
+        type: "subscription_update_confirm",
+        after_completion: {
+          type: "redirect",
+          redirect: { return_url: `${returnUrl}?upgrade=returned` },
+        },
+        subscription_update_confirm: {
+          subscription: current.subscription.id,
+          items: [{ id: current.item.id, price: combinedPrice.id, quantity: 1 }],
+        },
+      },
+    });
+    return session.url;
+  } catch {
+    throw new PlatformMembershipError("portal_unavailable");
+  }
+}
 export async function resumePlatformMembership(memberId: string) {
   const current = await getOwnedCurrentStripeSubscription(memberId);
   if (!current.subscription.cancel_at_period_end) {
