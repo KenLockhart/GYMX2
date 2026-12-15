@@ -84,8 +84,14 @@ export async function recordPurchase(session: Stripe.Checkout.Session) {
   const purchaseId = inserted?.[0]?.id as string | undefined;
   if (purchaseId) {
     after(async () => {
-      await notifyNewSale(purchaseId);
+      let notificationError: unknown;
+      try {
+        await notifyNewSale(purchaseId);
+      } catch (error) {
+        notificationError = error;
+      }
       await recordAffiliateCommissions(purchaseId);
+      if (notificationError) throw notificationError;
     });
   }
   return true;

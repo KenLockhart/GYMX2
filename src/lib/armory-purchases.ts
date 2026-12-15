@@ -203,8 +203,14 @@ export async function recordArmoryCheckoutPurchase(
 
   if (saved.inserted && !saved.refunded) {
     after(async () => {
-      await notifyNewSale(saved.purchase_id);
+      let notificationError: unknown;
+      try {
+        await notifyNewSale(saved.purchase_id);
+      } catch (error) {
+        notificationError = error;
+      }
       await recordAffiliateCommissions(saved.purchase_id);
+      if (notificationError) throw notificationError;
     });
   }
   if (intent.buyer_was_guest && !saved.refunded) {
