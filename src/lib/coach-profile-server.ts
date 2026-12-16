@@ -21,6 +21,7 @@ import {
 } from "@/lib/matching-server";
 import { formatIntroFormats } from "@/lib/intros";
 import { loadOpenSlots } from "@/lib/intros-server";
+import { isOwnedCoachPhotoPath } from "@/lib/coach-photo-path";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -31,8 +32,8 @@ export type DraftStatus =
 
 // A short-lived link to a coach photo. Photos are private files; the server signs them only for
 // profiles the viewer is allowed to see.
-export async function signedCoachPhoto(path: string | null) {
-  if (!path) return null;
+export async function signedCoachPhoto(coachId: string, path: string | null) {
+  if (!isOwnedCoachPhotoPath(coachId, path)) return null;
   const { data } = await createAdminClient()
     .storage.from(PHOTO_BUCKET)
     .createSignedUrl(path, 60 * 60);
@@ -166,7 +167,7 @@ export async function buildView(
   const isMember = viewer?.role === "member" && viewer.id !== coach.id;
   const [photoUrl, reviews, creds, answers, weights, slots, saved, nutritionEducation] =
     await Promise.all([
-      signedCoachPhoto(photoPath),
+      signedCoachPhoto(coach.id, photoPath),
       loadCoachReviews(coach.id),
       loadPublicCredentials(coach.id),
       isMember ? loadMyAnswers(viewer!.id) : Promise.resolve(null),
