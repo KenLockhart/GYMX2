@@ -219,6 +219,8 @@ export const esServerText: Record<string, string> = {
     "Stripe no pudo reembolsar este pedido. Inténtalo de nuevo o reembólsalo desde el panel de Stripe.",
   "Stripe has no payment for this order.":
     "Stripe no tiene un pago para este pedido.",
+  "Stripe processed the refund, but recording the refund and commission updates is still pending.":
+    "Stripe procesó el reembolso, pero aún está pendiente registrar el reembolso y actualizar las comisiones.",
   "Thanks! Your review is posted.": "¡Gracias! Tu reseña está publicada.",
   "That comment wasn't found.": "No encontramos ese comentario.",
   "That photo upload didn't work. Please try again.":

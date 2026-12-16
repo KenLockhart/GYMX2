@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   after: vi.fn(),
+  afterCallbacks: [] as Array<() => Promise<void> | void>,
   bind: vi.fn(),
   chargesList: vi.fn(),
   intent: vi.fn(),
@@ -12,11 +13,15 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   sendEmail: vi.fn(),
   createToken: vi.fn(),
+  recordAffiliateCommissions: vi.fn(),
+  notifyNewSale: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: mocks.after }));
-vi.mock("@/lib/affiliate-server", () => ({ recordAffiliateCommissions: vi.fn() }));
+vi.mock("@/lib/affiliate-server", () => ({
+  recordAffiliateCommissions: mocks.recordAffiliateCommissions,
+}));
 vi.mock("@/lib/email", () => ({ sendEmail: mocks.sendEmail }));
 vi.mock("@/lib/email-templates", () => ({ guestArmoryOrderEmail: vi.fn() }));
 vi.mock("@/lib/guest-armory-token", () => ({
@@ -26,7 +31,7 @@ vi.mock("@/lib/guest-armory-token", () => ({
 vi.mock("@/lib/armory-checkout-binding", () => ({
   bindArmoryCheckoutSession: mocks.bind,
 }));
-vi.mock("@/lib/notify", () => ({ notifyNewSale: vi.fn() }));
+vi.mock("@/lib/notify", () => ({ notifyNewSale: mocks.notifyNewSale }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => ({
@@ -110,6 +115,18 @@ const paidSession = {
 describe("Armory paid Checkout settlement", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.afterCallbacks = [];
+    mocks.after.mockImplementation((callback: () => Promise<void> | void) => {
+      mocks.afterCallbacks.push(callback);
+    });
+    mocks.recordAffiliateCommissions.mockResolvedValue({
+      outcome: "recorded",
+      safeCode: "affiliate_commissions_recorded",
+      decisionCode: "eligible",
+      replayable: false,
+      insertedCount: 1,
+    });
+    mocks.notifyNewSale.mockResolvedValue(undefined);
     mocks.intent.mockResolvedValue({ data: { ...intent }, error: null });
     mocks.purchase.mockResolvedValue({ data: null, error: null });
     mocks.refund.mockResolvedValue({ data: null, error: null });
@@ -167,6 +184,27 @@ describe("Armory paid Checkout settlement", () => {
       mocks.rpc.mock.invocationCallOrder[0],
     );
     expect(mocks.recordResult).toHaveBeenCalledOnce();
+  });
+
+  it("runs fresh affiliate work after Armory purchase commit and propagates result-report failure", async () => {
+    const purchaseId = "e5555555-5555-4555-8555-555555555555";
+    mocks.recordResult.mockResolvedValue({
+      data: { purchase_id: purchaseId, inserted: true, refunded: false },
+      error: null,
+    });
+    mocks.recordAffiliateCommissions.mockRejectedValue(
+      new Error("finance domain result could not be recorded"),
+    );
+
+    await expect(recordArmoryCheckoutPurchase(paidSession as never)).resolves.toBe(true);
+
+    expect(mocks.afterCallbacks).toHaveLength(1);
+    expect(mocks.recordAffiliateCommissions).not.toHaveBeenCalled();
+    await expect(mocks.afterCallbacks[0]?.()).rejects.toThrow(
+      "finance domain result could not be recorded",
+    );
+    expect(mocks.notifyNewSale).toHaveBeenCalledWith(purchaseId);
+    expect(mocks.recordAffiliateCommissions).toHaveBeenCalledWith(purchaseId);
   });
 
   it("refuses to replace an intent already bound to a different Stripe session", async () => {

@@ -12,27 +12,124 @@ import { updateArmoryCheckoutStatus } from "@/lib/armory-purchases";
 import { handlePrintfulApparelRiskEvent, handlePrintfulApparelStripeEvent } from "@/lib/printful/apparel-stripe-events";
 import { handleProgramStripeEvent } from "@/lib/program-billing-server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  beginFinanceCaptureWebhook,
+  failFinanceCaptureWork,
+  finishFinanceCaptureWebhook,
+  getFinanceCaptureConfiguration,
+  materializeFinanceCaptureJob,
+  readFinanceCaptureEvidence,
+  renewFinanceCaptureJob,
+} from "@/lib/finance/capture-server";
+import { handleVerifiedStripeWebhook, toFinanceCaptureEventDescriptor, type StripeWebhookDispatchResult, type VerifiedStripeWebhookEvent } from "@/lib/finance/capture-webhook";
+
+export const runtime = "nodejs";
 
 // Stripe calls this after a payment. The signature check proves the message really came from Stripe.
-export async function POST(request: NextRequest) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  const signature = request.headers.get("stripe-signature");
-  if (!secret || !signature) return new NextResponse("Not configured", { status: 400 });
+type DomainDispatchOutcome = StripeWebhookDispatchResult["domain_outcome"];
+const explicitDispatchOutcomes = new WeakMap<Response, DomainDispatchOutcome>();
+const FINANCE_ONLY_NOOP_EVENT_TYPES = new Set([
+  "application_fee.created",
+  "application_fee.refunded",
+  "application_fee.refund.updated",
+  "refund.created",
+  "refund.updated",
+  "refund.failed",
+  "transfer.created",
+  "transfer.updated",
+  "transfer.reversed",
+  "payout.created",
+  "payout.updated",
+  "payout.paid",
+  "payout.failed",
+  "payout.canceled",
+]);
 
-  let event: Stripe.Event;
-  try {
-    event = getStripe().webhooks.constructEvent(await request.text(), signature, secret);
-  } catch {
-    return new NextResponse("Invalid signature", { status: 400 });
+function tagDispatch(response: NextResponse, outcome: DomainDispatchOutcome): NextResponse {
+  explicitDispatchOutcomes.set(response, outcome);
+  return response;
+}
+
+function inferDispatchOutcome(event: Stripe.Event, result: Response): DomainDispatchOutcome {
+  if (!result.ok) return "retryable_failure";
+  if (FINANCE_ONLY_NOOP_EVENT_TYPES.has(event.type)) return "no_op";
+  const object = event.data.object as unknown as Record<string, unknown>;
+  const metadata = object.metadata && typeof object.metadata === "object"
+    ? object.metadata as Record<string, unknown>
+    : {};
+
+  if (event.type === "checkout.session.completed" && object.mode === "subscription") {
+    if (metadata.kind === "platform_membership") {
+      const subscription = object.subscription;
+      return metadata.member_id && metadata.checkout_request_id && typeof subscription === "string"
+        ? "completed"
+        : "needs_review";
+    }
+    if (metadata.kind === "armory_purchase") return "no_op";
+    if (typeof object.subscription === "string" && metadata.member_id && metadata.coach_id) return "completed";
+    return "needs_review";
   }
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    return object.payment_status === "paid" ? "completed" : "no_op";
+  }
+  if (event.type === "charge.refunded") return "completed";
+  if (event.type.startsWith("charge.dispute.")) {
+    return metadata.kind === "printful_apparel_purchase" ? "completed" : "no_op";
+  }
+  if (event.type === "customer.subscription.paused" || event.type === "customer.subscription.resumed") {
+    return metadata.kind === "platform_membership" ? "completed" : "no_op";
+  }
+  if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
+    if (metadata.kind === "armory_purchase") return "no_op";
+    if (metadata.kind === "platform_membership") return "completed";
+    return metadata.member_id && metadata.coach_id ? "completed" : "needs_review";
+  }
+  if (event.type === "invoice.payment_failed") {
+    const parent = object.parent && typeof object.parent === "object" ? object.parent as Record<string, unknown> : {};
+    const details = parent.subscription_details && typeof parent.subscription_details === "object"
+      ? parent.subscription_details as Record<string, unknown>
+      : {};
+    return details.metadata && typeof details.metadata === "object" && (details.metadata as Record<string, unknown>).kind === "platform_membership"
+      ? "completed"
+      : "no_op";
+  }
+  if (event.type === "invoice.paid") {
+    const parent = object.parent && typeof object.parent === "object" ? object.parent as Record<string, unknown> : {};
+    const details = parent.subscription_details && typeof parent.subscription_details === "object"
+      ? parent.subscription_details as Record<string, unknown>
+      : {};
+    const invoiceMetadata = details.metadata && typeof details.metadata === "object"
+      ? details.metadata as Record<string, unknown>
+      : {};
+    if (invoiceMetadata.kind === "armory_purchase") return "no_op";
+    if (invoiceMetadata.kind === "platform_membership") return "completed";
+    if (object.amount_paid === 0) return "no_op";
+    if (
+      typeof object.id === "string" && typeof object.amount_paid === "number" && object.amount_paid > 0 &&
+      typeof invoiceMetadata.member_id === "string" && invoiceMetadata.member_id.length > 0 &&
+      typeof invoiceMetadata.coach_id === "string" && invoiceMetadata.coach_id.length > 0
+    ) return "completed";
+    return "needs_review";
+  }
+  if (event.type === "checkout.session.expired") {
+    if (metadata.kind === "platform_membership") return "completed";
+    if (metadata.kind === "armory_purchase") return "completed";
+    return "no_op";
+  }
+  if (event.type === "checkout.session.async_payment_failed") {
+    return metadata.kind === "armory_purchase" ? "completed" : "no_op";
+  }
+  return "unknown";
+}
 
+async function dispatchStripeEventResponse(event: Stripe.Event) {
   // Program billing is resolved from its persisted checkout/session/PI/subscription binding
   // before any legacy membership, apparel, refund, or purchase fallback can see the event.
   try {
     const programResult = await handleProgramStripeEvent(event);
     if (programResult !== "not_program") {
       return programResult === "handled"
-        ? NextResponse.json({ received: true })
+        ? tagDispatch(NextResponse.json({ received: true }), "completed")
         : new NextResponse("Could not record program billing event", { status: 500 });
     }
   } catch {
@@ -51,7 +148,7 @@ export async function POST(request: NextRequest) {
     : "not_apparel";
   if (apparelResult !== "not_apparel") {
     return apparelResult === "handled"
-      ? NextResponse.json({ received: true })
+      ? tagDispatch(NextResponse.json({ received: true }), "completed")
       : new NextResponse("Could not record apparel payment", { status: 500 });
   }
 
@@ -62,10 +159,10 @@ export async function POST(request: NextRequest) {
     });
     if (riskResult !== "not_apparel") {
       return riskResult === "handled"
-        ? NextResponse.json({ received: true })
+        ? tagDispatch(NextResponse.json({ received: true }), "completed")
         : new NextResponse("Could not record apparel payment risk", { status: 500 });
     }
-    if (event.type.startsWith("charge.dispute.")) return NextResponse.json({ received: true });
+    if (event.type.startsWith("charge.dispute.")) return tagDispatch(NextResponse.json({ received: true }), "no_op");
   }
 
   // Memberships: reconcile subscription and invoice state without crossing billing systems.
@@ -202,4 +299,60 @@ export async function POST(request: NextRequest) {
   }
 
   return NextResponse.json({ received: true });
+}
+
+async function dispatchStripeEvent(event: Stripe.Event): Promise<StripeWebhookDispatchResult> {
+  const response = await dispatchStripeEventResponse(event);
+  return {
+    response,
+    domain_outcome: explicitDispatchOutcomes.get(response) ?? inferDispatchOutcome(event, response),
+  };
+}
+
+export async function POST(request: NextRequest) {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  const signature = request.headers.get("stripe-signature");
+  if (!secret || !signature) return new NextResponse("Not configured", { status: 400 });
+
+  const rawBody = Buffer.from(await request.arrayBuffer());
+  let event: Stripe.Event;
+  try {
+    event = getStripe().webhooks.constructEvent(rawBody, signature, secret);
+  } catch {
+    return new NextResponse("Invalid signature", { status: 400 });
+  }
+
+  const verifiedEvent = {
+    id: event.id,
+    type: event.type,
+    created: event.created,
+    account_id: event.account ?? null,
+    livemode: event.livemode,
+    data: { object: event.data.object },
+  } as VerifiedStripeWebhookEvent;
+
+  return handleVerifiedStripeWebhook(verifiedEvent, rawBody, {
+    api: {
+      getConfiguration: getFinanceCaptureConfiguration,
+      beginWebhook: beginFinanceCaptureWebhook,
+      renew: renewFinanceCaptureJob,
+      materialize: materializeFinanceCaptureJob,
+      finishWebhook: finishFinanceCaptureWebhook,
+      fail: failFinanceCaptureWork,
+    },
+    async dispatchLegacy() {
+      return dispatchStripeEvent(event);
+    },
+    async readEvidence(verified, job, configuration) {
+      const descriptor = toFinanceCaptureEventDescriptor(verified);
+      return readFinanceCaptureEvidence({
+        kind: "provider_event",
+        event: descriptor,
+        object: event.data.object,
+        account_id: configuration.account_id,
+        livemode: configuration.livemode,
+        forward_after: configuration.forward_after,
+      });
+    },
+  });
 }

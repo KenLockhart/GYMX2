@@ -57,6 +57,16 @@ describe("translateServerText", () => {
       "El enlace de Instagram debe ser una dirección completa que empiece con https://",
     );
   });
+  it("translates the refund-recording-pending message", () => {
+    expect(
+      translateServerText(
+        "Stripe processed the refund, but recording the refund and commission updates is still pending.",
+        "es",
+      ),
+    ).toBe(
+      "Stripe procesó el reembolso, pero aún está pendiente registrar el reembolso y actualizar las comisiones.",
+    );
+  });
   it("falls back to the English text when there's no translation", () => {
     expect(translateServerText("Something new.", "es")).toBe("Something new.");
   });

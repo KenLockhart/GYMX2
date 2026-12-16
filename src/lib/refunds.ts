@@ -9,6 +9,7 @@ import {
   invoiceForPaymentIntent,
   invoicePaymentIntent,
 } from "@/lib/membership-server";
+import { recordFinanceDomainOutcome } from "@/lib/finance/capture-server";
 import { getStripe } from "@/lib/stripe";
 import {
   isArmoryChargeRefunded,
@@ -31,6 +32,41 @@ type PurchaseForRefund = {
 
 const COLUMNS =
   "id, member_id, seller_id, item_title, amount_cents, stripe_session_id, checkout_intent_id, fulfillment_status, refunded_at";
+
+type RefundDomainOutcome = "recorded" | "no_op" | "retryable_failure";
+
+type RefundDomainResult = {
+  outcome: RefundDomainOutcome;
+  safeCode: "refund_recorded" | "refund_already_recorded" | "refund_update_retryable";
+  replayable: boolean;
+};
+
+async function reportRefundResult(purchaseId: string, result: RefundDomainResult) {
+  const report = await recordFinanceDomainOutcome({
+    source_kind: "purchase",
+    source_id: purchaseId,
+    stage: "refund.record",
+    outcome: result.outcome,
+    safe_code: result.safeCode,
+    safe_evidence: {
+      decision_code: "not_applicable",
+      replayable: result.replayable,
+    },
+  });
+  if (
+    report.status !== "inactive" &&
+    (report.status !== "recorded" || report.outcome !== result.outcome)
+  ) {
+    throw new Error("Refund finance outcome was not durably recorded");
+  }
+}
+
+class RefundStageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RefundStageError";
+  }
+}
 
 // Refunds an order in full through Stripe, then records it. For a coach's sale, the coach's share
 // is taken back and GYMX2 returns its fee, so the buyer gets everything back.
@@ -85,7 +121,14 @@ export async function refundPurchase(purchaseId: string, refundedBy: string) {
     }
   }
 
-  await recordRefund(purchase, refundedBy);
+  try {
+    await recordRefund(purchase, refundedBy);
+  } catch {
+    return {
+      error:
+        "Stripe processed the refund, but recording the refund and commission updates is still pending.",
+    };
+  }
   return { ok: true as const };
 }
 
@@ -96,7 +139,7 @@ export async function recordRefund(
   refundedBy: string | null,
 ) {
   const cancelled = purchase.fulfillment_status === "to_ship";
-  const { data } = await createAdminClient()
+  const { data, error } = await createAdminClient()
     .from("purchases")
     .update({
       refunded_at: new Date().toISOString(),
@@ -105,65 +148,108 @@ export async function recordRefund(
     .eq("id", purchase.id)
     .is("refunded_at", null)
     .select("id");
-  if (!data?.length) return;
-  await voidCommissionsForPurchase(purchase.id);
+  if (error) {
+    const result: RefundDomainResult = {
+      outcome: "retryable_failure",
+      safeCode: "refund_update_retryable",
+      replayable: true,
+    };
+    await reportRefundResult(purchase.id, result);
+    throw new RefundStageError("Refund purchase update failed");
+  }
 
-  after(async () => {
-    try {
-      const buyer = purchase.member_id
-        ? await loadRecipient(purchase.member_id)
-        : null;
-      const common = {
-        siteUrl: getSiteUrl(),
-        itemTitle: purchase.item_title,
-        amountCents: purchase.amount_cents,
-        buyerName: buyer?.name ?? "",
-        orderCancelled: cancelled,
+  let alreadyRefunded = false;
+  if (!data?.length) {
+    const { data: persisted, error: verificationError } = await createAdminClient()
+      .from("purchases")
+      .select("id, refunded_at")
+      .eq("id", purchase.id)
+      .maybeSingle<{ id: string; refunded_at: string | null }>();
+
+    if (verificationError || !persisted?.refunded_at) {
+      const result: RefundDomainResult = {
+        outcome: "retryable_failure",
+        safeCode: "refund_update_retryable",
+        replayable: true,
       };
-      if (buyer)
-        await sendEmail(
-          buyer.email,
-          refundEmail({ ...common, locale: buyer.locale, audience: "buyer" }),
-        );
-      else if (purchase.checkout_intent_id) {
-        const { data: buyerIntent } = await createAdminClient()
-          .from("armory_checkout_intents")
-          .select("buyer_was_guest, guest_email, locale")
-          .eq("id", purchase.checkout_intent_id)
-          .maybeSingle<{
-            buyer_was_guest: boolean;
-            guest_email: string | null;
-            locale: "en" | "es";
-          }>();
-        if (buyerIntent?.buyer_was_guest && buyerIntent.guest_email) {
-          await sendEmail(
-            buyerIntent.guest_email,
-            refundEmail({
-              ...common,
-              locale: buyerIntent.locale,
-              audience: "buyer",
-            }),
-          );
-        }
-      }
-      if (purchase.seller_id && purchase.seller_id !== refundedBy) {
-        const seller = await loadRecipient(purchase.seller_id);
-        if (seller)
-          await sendEmail(
-            seller.email,
-            refundEmail({
-              ...common,
-              buyerName:
-                common.buyerName || translate("A member", seller.locale),
-              locale: seller.locale,
-              audience: "seller",
-            }),
-          );
-      }
-    } catch (error) {
-      console.error("Refund emails failed", error);
+      await reportRefundResult(purchase.id, result);
+      throw new RefundStageError("Refund purchase update could not be verified");
     }
-  });
+    alreadyRefunded = true;
+  }
+
+  const newlyRefunded = !alreadyRefunded;
+  const refundResult: RefundDomainResult = newlyRefunded
+    ? { outcome: "recorded", safeCode: "refund_recorded", replayable: false }
+    : { outcome: "no_op", safeCode: "refund_already_recorded", replayable: false };
+
+  if (newlyRefunded) {
+    after(async () => {
+      try {
+        const buyer = purchase.member_id
+          ? await loadRecipient(purchase.member_id)
+          : null;
+        const common = {
+          siteUrl: getSiteUrl(),
+          itemTitle: purchase.item_title,
+          amountCents: purchase.amount_cents,
+          buyerName: buyer?.name ?? "",
+          orderCancelled: cancelled,
+        };
+        if (buyer)
+          await sendEmail(
+            buyer.email,
+            refundEmail({ ...common, locale: buyer.locale, audience: "buyer" }),
+          );
+        else if (purchase.checkout_intent_id) {
+          const { data: buyerIntent } = await createAdminClient()
+            .from("armory_checkout_intents")
+            .select("buyer_was_guest, guest_email, locale")
+            .eq("id", purchase.checkout_intent_id)
+            .maybeSingle<{
+              buyer_was_guest: boolean;
+              guest_email: string | null;
+              locale: "en" | "es";
+            }>();
+          if (buyerIntent?.buyer_was_guest && buyerIntent.guest_email) {
+            await sendEmail(
+              buyerIntent.guest_email,
+              refundEmail({
+                ...common,
+                locale: buyerIntent.locale,
+                audience: "buyer",
+              }),
+            );
+          }
+        }
+        if (purchase.seller_id && purchase.seller_id !== refundedBy) {
+          const seller = await loadRecipient(purchase.seller_id);
+          if (seller)
+            await sendEmail(
+              seller.email,
+              refundEmail({
+                ...common,
+                buyerName:
+                  common.buyerName || translate("A member", seller.locale),
+                locale: seller.locale,
+                audience: "seller",
+              }),
+            );
+        }
+      } catch (error) {
+        console.error("Refund emails failed", error);
+      }
+    });
+  }
+
+  await reportRefundResult(purchase.id, refundResult);
+
+  // Also run this on duplicate refund deliveries. A committed refunded_at marker proves only the
+  // refund stage; the commission.void stage has its own durable result and retry path.
+  const voidResult = await voidCommissionsForPurchase(purchase.id);
+  if (voidResult.outcome === "retryable_failure" || voidResult.outcome === "needs_review") {
+    throw new RefundStageError("Refund commission update is pending");
+  }
 }
 
 // A full refund made in the Stripe dashboard: find the order it belongs to and record it.
@@ -191,7 +277,7 @@ export async function recordRefundFromCharge(charge: Stripe.Charge) {
         .select(COLUMNS)
         .eq("id", purchaseId)
         .maybeSingle<PurchaseForRefund>();
-      if (purchase && !purchase.refunded_at) await recordRefund(purchase, null);
+      if (purchase) await recordRefund(purchase, null);
     }
     return;
   }
@@ -213,5 +299,5 @@ export async function recordRefundFromCharge(charge: Stripe.Charge) {
     .select(COLUMNS)
     .eq("stripe_session_id", sessionId)
     .maybeSingle<PurchaseForRefund>();
-  if (purchase && !purchase.refunded_at) await recordRefund(purchase, null);
+  if (purchase) await recordRefund(purchase, null);
 }

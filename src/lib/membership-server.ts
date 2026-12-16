@@ -349,7 +349,11 @@ export async function recordMembershipInvoice(invoice: Stripe.Invoice) {
     return false;
   }
   const purchaseId = inserted?.[0]?.id as string | undefined;
-  if (purchaseId) after(() => recordAffiliateCommissions(purchaseId));
+  if (purchaseId) {
+    after(async () => {
+      await recordAffiliateCommissions(purchaseId);
+    });
+  }
   return true;
 }
 

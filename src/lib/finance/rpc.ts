@@ -24,6 +24,8 @@ export const FINANCE_RPC = {
   listEvents: "finance_list_events",
   listExceptions: "finance_list_exceptions",
   listAudit: "finance_list_audit",
+  captureDetail: "finance_get_capture_detail",
+  captureAttention: "finance_list_capture_attention",
   createAccount: "finance_create_account",
   changeAccount: "finance_change_account",
   reviewAccount: "finance_review_account",
