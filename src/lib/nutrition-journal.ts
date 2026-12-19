@@ -10,9 +10,9 @@ import {
 } from "@/lib/nutrition-studio";
 import { convertNutritionInputToCanonical, type NutritionDisplayUnit } from "@/lib/nutrition-us-measurements";
 
-export const JOURNAL_MAX_ENTRIES_PER_DAY = 200;
 export const JOURNAL_HISTORY_PAGE_SIZE = 20;
 export const JOURNAL_MAX_HISTORY_PAGES = 1000;
+export const JOURNAL_ENTRY_PAGE_SIZE = 100;
 export const JOURNAL_MAX_AMOUNT = 1_000_000;
 export const JOURNAL_MAX_RECIPE_PORTIONS = 1000;
 export const JOURNAL_MAX_WATER_ML = 10_000;
@@ -73,7 +73,7 @@ export type NutritionJournalEntry = {
   amount_unit: NutritionUnit | null;
   water_ml: number | string | null;
   personal_notes: string;
-  food_snapshot: FoodNutritionSnapshot | null;
+  food_snapshot: (FoodNutritionSnapshot & { textOnly?: boolean }) | null;
   recipe_snapshot: JournalRecipeSnapshot | null;
   created_at: string;
 };
@@ -119,9 +119,20 @@ export function journalEditorIdentity(input: {
   dayId: string | null;
   revision: number;
   historyPage: number;
+  todayEntryPage: number;
+  historyEntryPage: number;
   hideCalorieAmounts: boolean;
 }): string {
-  return [input.ownerId, input.today, input.dayId ?? "missing", input.revision, input.historyPage, input.hideCalorieAmounts ? "hidden" : "shown"].join(":");
+  return [input.ownerId, input.today, input.dayId ?? "missing", input.revision, input.historyPage,
+    input.todayEntryPage, input.historyEntryPage, input.hideCalorieAmounts ? "hidden" : "shown"].join(":");
+}
+
+export function journalHideCaloriesPreference(preference: boolean | null | undefined): boolean {
+  return preference ?? true;
+}
+
+export function journalEntryIsPlainText(entry: NutritionJournalEntry): boolean {
+  return entry.entry_type === "manual_food" && entry.food_snapshot?.textOnly === true;
 }
 
 export function journalEntryCountsMatch(
@@ -133,10 +144,21 @@ export function journalEntryCountsMatch(
   return days.every((day) => (counts.get(day.id) ?? 0) === day.entry_count);
 }
 
-export function formatJournalQuantity(value: unknown, unit: string): string {
+export function journalPageCount(total: number, pageSize = JOURNAL_ENTRY_PAGE_SIZE): number {
+  if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(pageSize) || pageSize < 1) return 1;
+  return Math.max(1, Math.ceil(total / pageSize));
+}
+
+export function journalPageIndex(requested: unknown, total: number, pageSize = JOURNAL_ENTRY_PAGE_SIZE): number {
+  const page = typeof requested === "number" ? requested : Number(requested);
+  if (!Number.isSafeInteger(page) || page < 0) return 0;
+  return page < journalPageCount(total, pageSize) ? page : 0;
+}
+
+export function formatJournalQuantity(value: unknown, unit: string, locale = "en-US"): string {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount <= 0) return "Unknown";
-  const text = Number(amount.toFixed(8)).toLocaleString("en-US", { maximumFractionDigits: 8 });
+  const text = Number(amount.toFixed(8)).toLocaleString(locale, { maximumFractionDigits: 8 });
   return `${text} ${unit}`;
 }
 

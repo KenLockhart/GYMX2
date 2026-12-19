@@ -8,7 +8,11 @@ import {
   isCurrentJournalDay,
   journalEditorIdentity,
   journalEntryHasConvertiblePortion,
+  journalEntryIsPlainText,
   journalEntryCountsMatch,
+  journalHideCaloriesPreference,
+  journalPageCount,
+  journalPageIndex,
   JOURNAL_MAX_WATER_ML,
   readStableJournalSnapshot,
   sumJournalNutrition,
@@ -77,6 +81,28 @@ describe("private nutrition journal helpers", () => {
     expect(sumJournalNutrition([manualEntry()]).carbohydrate_g).toEqual({ amount: null, complete: false });
   });
 
+  it("recognizes text-only entries without exposing their internal serving amount", () => {
+    const textEntry = manualEntry({
+      amount: 1,
+      amount_unit: "serving",
+      food_snapshot: {
+        ...manualEntry().food_snapshot!,
+        nutrients: {},
+        textOnly: true,
+      },
+    });
+    expect(journalEntryIsPlainText(textEntry)).toBe(true);
+    expect(journalEntryIsPlainText(manualEntry())).toBe(false);
+    expect(journalEntryIsPlainText(manualEntry({ entry_type: "food" }))).toBe(false);
+  });
+
+  it("hides calorie amounts by default while retaining saved visibility choices", () => {
+    expect(journalHideCaloriesPreference(undefined)).toBe(true);
+    expect(journalHideCaloriesPreference(null)).toBe(true);
+    expect(journalHideCaloriesPreference(true)).toBe(true);
+    expect(journalHideCaloriesPreference(false)).toBe(false);
+  });
+
   it("does not convert incompatible units using an assumed density", () => {
     const entry = manualEntry({ amount: 200, amount_unit: "ml" });
     expect(calculateJournalEntryNutrition(entry)?.energy_kcal).toEqual({ amount: null, complete: false });
@@ -123,6 +149,20 @@ describe("private nutrition journal helpers", () => {
     expect(journalEntryCountsMatch([{ id: "with-entry", entry_count: 1 }], [{ day_id: "with-entry" }])).toBe(true);
   });
 
+  it("matches a fully loaded day with more than the former 200-entry cap", () => {
+    const entries = Array.from({ length: 201 }, () => ({ day_id: "large-day" }));
+    expect(journalEntryCountsMatch([{ id: "large-day", entry_count: 201 }], entries)).toBe(true);
+  });
+
+  it("normalizes bounded entry-page navigation without imposing a total-row cap", () => {
+    expect(journalPageCount(0)).toBe(1);
+    expect(journalPageCount(201)).toBe(3);
+    expect(journalPageIndex(2, 201)).toBe(2);
+    expect(journalPageIndex(3, 201)).toBe(0);
+    expect(journalPageIndex("-1", 201)).toBe(0);
+    expect(journalPageIndex("500000", 100_000_000)).toBe(500000);
+  });
+
   it("refuses a mixed today snapshot when the parent revision changes during the read", async () => {
     await expect(readStableJournalSnapshot(
       "day:7",
@@ -147,12 +187,14 @@ describe("private nutrition journal helpers", () => {
   });
 
   it("remounts uncontrolled editors when owner, Eastern day, revision, history page, or preference changes", () => {
-    const base = { ownerId: "owner-a", today: "2026-11-01", dayId: "day-a", revision: 4, historyPage: 0, hideCalorieAmounts: false };
+    const base = { ownerId: "owner-a", today: "2026-11-01", dayId: "day-a", revision: 4, historyPage: 0, todayEntryPage: 0, historyEntryPage: 0, hideCalorieAmounts: false };
     const identity = journalEditorIdentity(base);
     expect(journalEditorIdentity({ ...base, ownerId: "owner-b" })).not.toBe(identity);
     expect(journalEditorIdentity({ ...base, today: "2026-11-02" })).not.toBe(identity);
     expect(journalEditorIdentity({ ...base, revision: 5 })).not.toBe(identity);
     expect(journalEditorIdentity({ ...base, historyPage: 1 })).not.toBe(identity);
+    expect(journalEditorIdentity({ ...base, todayEntryPage: 1 })).not.toBe(identity);
+    expect(journalEditorIdentity({ ...base, historyEntryPage: 1 })).not.toBe(identity);
     expect(journalEditorIdentity({ ...base, hideCalorieAmounts: true })).not.toBe(identity);
   });
 });

@@ -8,11 +8,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/auth", () => ({ requireAuthenticatedAccount: mocks.requireAuthenticatedAccount }));
+vi.mock("@/i18n/server", () => ({ getLocale: async () => "es" }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
 
 import {
   addNutritionJournalFoodOrRecipe,
   addNutritionJournalManualFood,
+  addNutritionJournalTextDescription,
   addNutritionJournalWater,
   saveNutritionJournalDay,
 } from "./actions";
@@ -47,7 +49,7 @@ describe("private journal server actions", () => {
       personal_notes: "",
     }));
 
-    expect(result.message).toMatch(/water entry added/i);
+    expect(result.message).toMatch(/agua añadida/i);
     expect(mocks.rpc).toHaveBeenCalledWith("add_private_nutrition_journal_entry", expect.objectContaining({
       p_entry_type: "water",
       p_water_ml: 240,
@@ -61,7 +63,7 @@ describe("private journal server actions", () => {
       const result = await addNutritionJournalManualFood({}, form({
         entry_date, revision: "0", food_name: "Oats", amount: "50", amount_unit: "g", meal_slot: "breakfast", label_basis: "none",
       }));
-      expect(result.error).toMatch(/only be changed for today/i);
+      expect(result.error).toMatch(/solo se puede cambiar para el día de hoy/i);
     }
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
@@ -71,7 +73,7 @@ describe("private journal server actions", () => {
     const result = await saveNutritionJournalDay({}, form({
       entry_date: "2026-03-08", revision: "0", hunger: "", energy: "", personal_notes: "",
     }));
-    expect(result.error).toMatch(/only be changed for today/i);
+    expect(result.error).toMatch(/solo se puede cambiar para el día de hoy/i);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
@@ -93,7 +95,7 @@ describe("private journal server actions", () => {
       owner_id: "forged-owner",
     }));
 
-    expect(result.message).toMatch(/manual food entry added/i);
+    expect(result.message).toMatch(/descripción añadida/i);
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).toHaveBeenCalledWith("add_private_nutrition_journal_manual_entry", expect.objectContaining({
       p_entry_date: today,
@@ -121,7 +123,44 @@ describe("private journal server actions", () => {
       entry_date: today, revision: "0", food_name: "Apple", amount: "1", amount_unit: "serving",
       meal_slot: "snack", label_basis: "none", energy_kcal: "not-a-number",
     }));
-    expect(invalid.error).toMatch(/label values/i);
+    expect(invalid.error).toMatch(/valores de la etiqueta/i);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("saves a typed description through the unmeasured text-entry RPC", async () => {
+    const result = await addNutritionJournalTextDescription({}, form({
+      entry_date: today, revision: "0", description: "  Té de menta  ",
+    }));
+
+    expect(result.message).toMatch(/descripción añadida/i);
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith("add_private_nutrition_journal_text_entry", {
+      p_entry_date: today, p_expected_revision: 0, p_description: "Té de menta",
+    });
+  });
+
+  it("rejects empty or overlong typed descriptions before the RPC", async () => {
+    for (const description of ["   ", "x".repeat(121)]) {
+      const result = await addNutritionJournalTextDescription({}, form({
+        entry_date: today, revision: "0", description,
+      }));
+      expect(result.error).toMatch(/descripción de menos de 120 caracteres/i);
+    }
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("still requires an amount when entering label facts", async () => {
+    const result = await addNutritionJournalManualFood({}, form({
+      entry_date: today,
+      revision: "0",
+      food_name: "Yogur",
+      meal_slot: "snack",
+      label_basis: "per_100g",
+      label_basis_unit: "g",
+      energy_kcal: "60",
+    }));
+
+    expect(result.error).toMatch(/descripción y elige un momento del día/i);
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
