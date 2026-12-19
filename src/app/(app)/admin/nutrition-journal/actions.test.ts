@@ -52,6 +52,16 @@ describe("admin nutrition journal photo quota action", () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin/nutrition-journal");
   });
 
+  it("accepts adjustable quota limits at both supported bounds", async () => {
+    await expect(saveNutritionJournalPhotoQuotaAction(form("0", "1000")))
+      .rejects.toThrow("redirect:/admin/nutrition-journal?status=saved");
+    expect(mocks.save).toHaveBeenCalledWith({
+      basicWeeklyLimit: 0,
+      premiumDailyLimit: 1000,
+      adminId: "c7000000-0000-4000-8000-000000000004",
+    });
+  });
+
   it("shows a localized error status when the settings write fails", async () => {
     mocks.save.mockResolvedValue(false);
     await expect(saveNutritionJournalPhotoQuotaAction(form("0", "0")))

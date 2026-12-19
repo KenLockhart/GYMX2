@@ -22,13 +22,13 @@ describe("OpenAI photo analysis adapter", () => {
     vi.stubEnv("NUTRITION_JOURNAL_PHOTO_OPENAI_BASE_URL", "https://api.openai.test/v1/");
     vi.stubEnv("NUTRITION_JOURNAL_PHOTO_OPENAI_API_KEY", "test-only-key");
     vi.stubEnv("NUTRITION_JOURNAL_PHOTO_OPENAI_MODEL", "vision-test-model");
-    const mockedFetch = vi.fn().mockResolvedValue(Response.json(RESPONSE));
+    const mockedFetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json(RESPONSE)));
     vi.stubGlobal("fetch", mockedFetch);
 
     const { prepareNutritionJournalPhotoInference } = await import("@/lib/nutrition-journal-photo-server");
     const invoke = prepareNutritionJournalPhotoInference(Buffer.from("sanitized-jpeg"), "es");
     expect(mockedFetch).not.toHaveBeenCalled();
-    await expect(invoke()).resolves.toBe("Estimación visual para revisar: Rice (aprox. 1 cup)");
+    await expect(invoke()).resolves.toBe("Estimación visual para revisar: Rice (aproximadamente 1 cup)");
 
     expect(mockedFetch).toHaveBeenCalledOnce();
     const [url, options] = mockedFetch.mock.calls[0] as [URL, RequestInit];
@@ -41,12 +41,24 @@ describe("OpenAI photo analysis adapter", () => {
     expect(body.text.format).toMatchObject({
       type: "json_schema", name: "nutrition_journal_food_photo_estimate", strict: true,
     });
-    expect(body.input[0].content[0].text).toContain("en español");
+    expect(body.input[0].content[0].text).toContain("alimentos, bebidas y suplementos claramente visibles");
+    expect(body.input[0].content[0].text).toContain("Excluye los medicamentos");
+    expect(body.input[0].content[0].text).toContain("omite las pastillas o cápsulas ambiguas");
+    expect(body.input[0].content[0].text).toContain("No calcules calorías ni nutrientes");
+    expect(body.input[0].content[0].text).toContain("no des consejos");
     expect(body.input[0].content[1]).toMatchObject({
       type: "input_image",
       image_url: `data:image/jpeg;base64,${Buffer.from("sanitized-jpeg").toString("base64")}`,
       detail: "high",
     });
+
+    const english = prepareNutritionJournalPhotoInference(Buffer.from("sanitized-jpeg"), "en");
+    await expect(english()).resolves.toBe("Visual estimate to review: Rice (about 1 cup)");
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+    const englishBody = JSON.parse(String((mockedFetch.mock.calls[1] as [URL, RequestInit])[1].body));
+    expect(englishBody.input[0].content[0].text).toContain("foods, drinks, and supplements");
+    expect(englishBody.input[0].content[0].text).toContain("Exclude medications; skip ambiguous pills or capsules");
+    expect(englishBody.input[0].content[0].text).toContain("Do not estimate calories or nutrients");
   });
 
   it("fails configuration before any provider invocation", async () => {

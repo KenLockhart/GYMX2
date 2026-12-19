@@ -32,8 +32,8 @@ Responde `200 {"description":"..."}` o un error localizado `{"error":"..."}`. C�
 
 ## Aviso que debe mostrarse antes de seleccionar/enviar
 
-**English:** “Before continuing: this photo will be sent to OpenAI to estimate visible foods and portions. GYMX2 will not store the photo or the information sent with it. The estimate may be wrong; review it before adding anything to your journal. Do you agree to send this photo for analysis?”
+**English:** “Before continuing: this photo will be sent to the configured OpenAI or OpenAI-compatible provider to estimate visible foods and portions. GYMX2 will not store the photo or the information sent with it. The estimate may be wrong; review it before adding anything to your journal. Do you agree to send this photo for analysis?”
 
-**Español:** “Antes de continuar: enviaremos esta foto a OpenAI para estimar los alimentos visibles y sus porciones. GYMX2 no guardará la foto ni la información enviada. La estimación puede ser incorrecta; revísala antes de añadir algo al diario. ¿Aceptas enviar esta foto para analizarla?”
+**Español:** “Antes de continuar: enviaremos esta foto al proveedor configurado, OpenAI o un servicio compatible con OpenAI, para estimar los alimentos visibles y sus porciones. GYMX2 no guardará la foto ni la información enviada. La estimación puede ser incorrecta; revísala antes de añadir algo al diario. ¿Aceptas enviar esta foto para analizarla?”
 
 La interfaz debe capturar esta aceptación antes de iniciar la carga. Debe reducir la imagen en el dispositivo hasta que el archivo pese 3.500.000 bytes o menos y mostrar los mensajes `error` localizados que devuelve el endpoint.

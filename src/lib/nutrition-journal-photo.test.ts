@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { nutritionJournalPhotoCopy } from "@/lib/nutrition-journal-photo-copy";
 import {
   formatNutritionJournalPhotoDescription,
   isNutritionJournalPhotoRequestId,
@@ -62,9 +63,9 @@ describe("nutrition journal photo input and output", () => {
       foods: [{ name: "Arroz", portion: "1 taza" }],
     });
     expect(formatNutritionJournalPhotoDescription(guesses, "es"))
-      .toBe("Estimación visual para revisar: Arroz (aprox. 1 taza)");
+      .toBe("Estimación visual para revisar: Arroz (aproximadamente 1 taza)");
     expect(formatNutritionJournalPhotoDescription(guesses, "en"))
-      .toBe("Visual estimate to review: Arroz (aprox. 1 taza)");
+      .toBe("Visual estimate to review: Arroz (about 1 taza)");
     expect(parseNutritionJournalPhotoGuesses({
       foods: [{ name: "Rice", portion: "1.5 cups" }],
     })).toEqual([{ name: "Rice", portion: "1.5 cups" }]);
@@ -86,5 +87,12 @@ describe("nutrition journal photo input and output", () => {
     expect(parseNutritionJournalPhotoQuotaLimit("1001")).toBeNull();
     expect(parseNutritionJournalPhotoQuotaLimit("1.5")).toBeNull();
     expect(parseNutritionJournalPhotoQuotaLimit("-1")).toBeNull();
+  });
+
+  it("discloses the configured provider without expanding the documented provider scope", () => {
+    expect(nutritionJournalPhotoCopy("en").disclosure)
+      .toContain("configured OpenAI or OpenAI-compatible provider");
+    expect(nutritionJournalPhotoCopy("es").disclosure)
+      .toContain("proveedor configurado, OpenAI o un servicio compatible con OpenAI");
   });
 });

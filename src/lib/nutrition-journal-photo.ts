@@ -117,8 +117,10 @@ export function formatNutritionJournalPhotoDescription(
   locale: unknown = "en",
 ): string {
   if (!guesses.length) throw new NutritionJournalPhotoError("invalid_guess");
-  return `${nutritionJournalPhotoCopy(nutritionJournalPhotoLocale(locale)).estimatePrefix} ${guesses
-    .map(({ name, portion }) => `${name} (aprox. ${portion})`)
+  const language = nutritionJournalPhotoLocale(locale);
+  const approximate = language === "es" ? "aproximadamente" : "about";
+  return `${nutritionJournalPhotoCopy(language).estimatePrefix} ${guesses
+    .map(({ name, portion }) => `${name} (${approximate} ${portion})`)
     .join("; ")}`;
 }
 

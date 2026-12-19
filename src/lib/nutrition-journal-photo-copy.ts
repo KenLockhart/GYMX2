@@ -7,7 +7,7 @@ export function nutritionJournalPhotoLocale(value: unknown): NutritionJournalPho
 const copy = {
   en: {
     title: "Photo estimate",
-    disclosure: "Before continuing: this photo will be sent to OpenAI to estimate visible foods and portions. GYMX2 will not store the photo or the information sent with it. The estimate may be wrong; review it before adding anything to your journal. Do you agree to send this photo for analysis?",
+    disclosure: "Before continuing: this photo will be sent to the configured OpenAI or OpenAI-compatible provider to estimate visible foods and portions. GYMX2 will not store the photo or the information sent with it. The estimate may be wrong; review it before adding anything to your journal. Do you agree to send this photo for analysis?",
     consent: "I agree to send this photo for analysis",
     accountUnavailable: "We couldn't check your account. Please try again.",
     signIn: "Sign in to analyze a photo.",
@@ -27,7 +27,7 @@ const copy = {
     analysisUnavailable: "We couldn't analyze the photo. This attempt was counted because it was sent for analysis.",
     chargeUnknown: "The photo was sent for analysis, but we couldn't confirm the result. This attempt remains counted; check your limit before trying again.",
     settingsTitle: "Nutrition journal photo limits",
-    settingsDescription: "Set the photo analysis allowance for active member plans. Administrator accounts bypass these limits. Once a request is sent to OpenAI, it counts even if the provider fails or cannot identify food. Local validation and configuration errors do not count.",
+    settingsDescription: "Set the photo analysis allowance for active member plans. Administrator accounts bypass these limits. Once a request is sent to the configured OpenAI or OpenAI-compatible provider, it counts even if the provider fails or cannot identify food. Local validation and configuration errors do not count.",
     basicWeekly: "Basic members (Regular plan), per week",
     premiumDaily: "Premium members, per day",
     save: "Save limits",
@@ -39,7 +39,7 @@ const copy = {
   },
   es: {
     title: "Estimación con foto",
-    disclosure: "Antes de continuar: enviaremos esta foto a OpenAI para estimar los alimentos visibles y sus porciones. GYMX2 no guardará la foto ni la información enviada. La estimación puede ser incorrecta; revísala antes de añadir algo al diario. ¿Aceptas enviar esta foto para analizarla?",
+    disclosure: "Antes de continuar: enviaremos esta foto al proveedor configurado, OpenAI o un servicio compatible con OpenAI, para estimar los alimentos visibles y sus porciones. GYMX2 no guardará la foto ni la información enviada. La estimación puede ser incorrecta; revísala antes de añadir algo al diario. ¿Aceptas enviar esta foto para analizarla?",
     consent: "Acepto enviar esta foto para analizarla",
     accountUnavailable: "No se pudo comprobar tu cuenta. Inténtalo de nuevo.",
     signIn: "Inicia sesión para analizar una foto.",
@@ -59,7 +59,7 @@ const copy = {
     analysisUnavailable: "No se pudo analizar la foto. Este intento se contó porque se envió para analizarlo.",
     chargeUnknown: "La foto se envió para analizarla, pero no se pudo confirmar el resultado. El intento sigue contado; comprueba tu límite antes de volver a probar.",
     settingsTitle: "Límites de fotos del diario de nutrición",
-    settingsDescription: "Configura el límite de análisis de fotos de los planes de miembros activos. Las cuentas de administración no tienen este límite. Una vez enviada la solicitud a OpenAI, se cuenta aunque el proveedor falle o no identifique comida. Los errores de validación o configuración local no cuentan.",
+    settingsDescription: "Configura el límite de análisis de fotos de los planes de miembros activos. Las cuentas de administración no tienen este límite. Una vez enviada la solicitud al proveedor configurado, OpenAI o un servicio compatible, se cuenta aunque el proveedor falle o no identifique comida. Los errores de validación o configuración local no cuentan.",
     basicWeekly: "Miembros Básico (plan Regular), por semana",
     premiumDaily: "Miembros Premium, por día",
     save: "Guardar límites",
