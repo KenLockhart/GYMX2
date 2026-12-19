@@ -189,6 +189,11 @@ export default async function AdminPage({
     { label: "Affiliates", icon: Handshake, href: "/admin/affiliates" },
     { label: "Edit emails", icon: Mail, href: "/admin/emails" },
     {
+      label: "Photo analysis limits",
+      icon: SlidersHorizontal,
+      href: "/admin/nutrition-journal",
+    },
+    {
       label: "Match weights",
       icon: SlidersHorizontal,
       href: "/admin/matching",

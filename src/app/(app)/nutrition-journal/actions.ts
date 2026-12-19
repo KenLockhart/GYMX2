@@ -1,9 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { getLocale } from "@/i18n/server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
+import { nutritionJournalCopy } from "@/lib/nutrition-journal-copy";
 import {
   easternJournalDay,
   JOURNAL_MEAL_SLOTS,
@@ -33,25 +36,28 @@ function validUuid(value: string): boolean {
   return uuidPattern.test(value);
 }
 
-function currentDayError(): ActionState {
-  return { error: "Journal entries can only be changed for today in Eastern Time. Reload after the day changes." };
+function currentDayError(locale: "en" | "es"): ActionState {
+  return { error: nutritionJournalCopy[locale].actions.todayOnly };
 }
 
-function rpcError(code?: string): ActionState {
-  if (code === "40001") return { error: "This journal changed in another tab. Reload and try again." };
-  if (code === "42501") return { error: "Use one of your own saved foods or recipes." };
-  if (code === "P0002") return { error: "That journal entry is no longer available." };
-  if (code === "54000") return { error: "This journal day has reached its entry limit." };
-  if (code === "22023") return currentDayError();
-  return { error: "We couldn't save that journal change. Please refresh and try again." };
+function rpcError(code: string | undefined, locale: "en" | "es"): ActionState {
+  const copy = nutritionJournalCopy[locale].actions;
+  if (code === "40001") return { error: copy.changed };
+  if (code === "42501") return { error: copy.ownSource };
+  if (code === "P0002") return { error: copy.unavailable };
+  if (code === "54000") return { error: copy.entryLimit };
+  if (code === "22023") return currentDayError(locale);
+  return { error: copy.generic };
 }
 
 async function todayClient(formData: FormData) {
+  const locale = await getLocale();
+  const actions = nutritionJournalCopy[locale].actions;
   await requireAuthenticatedAccount();
   const today = easternJournalDay(new Date());
   const submitted = text(formData, "entry_date");
-  if (submitted !== today) return { error: currentDayError() } as const;
-  return { supabase: await createClient(), today } as const;
+  if (submitted !== today) return { ok: false, error: actions.todayOnly, locale, actions } as const;
+  return { ok: true, supabase: await createClient(), today, locale, actions } as const;
 }
 
 function success(message: string): ActionState {
@@ -59,12 +65,30 @@ function success(message: string): ActionState {
   return { message };
 }
 
+function journalPage(formData: FormData, name: string): number {
+  const raw = text(formData, name);
+  if (!/^\d+$/.test(raw)) return 0;
+  const page = Number(raw);
+  return Number.isSafeInteger(page) ? page : 0;
+}
+
+function savedCheckInPath(formData: FormData): string {
+  const query = new URLSearchParams({
+    history: String(journalPage(formData, "history")),
+    historyEntries: String(journalPage(formData, "historyEntries")),
+    todayEntries: String(journalPage(formData, "todayEntries")),
+    checkin: "saved",
+  });
+  return `${JOURNAL_PATH}?${query.toString()}#check-in`;
+}
+
 export async function saveNutritionJournalDay(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
   const context = await todayClient(formData);
-  if ("error" in context) return context.error ?? currentDayError();
+  if (!context.ok) return { error: context.error };
+  const copy = context.actions;
   const expectedRevision = revision(formData);
   const hungerRaw = text(formData, "hunger");
   const energyRaw = text(formData, "energy");
@@ -77,7 +101,7 @@ export async function saveNutritionJournalDay(
   const energy = scaleValue(energyRaw);
   const notes = text(formData, "personal_notes");
   if (expectedRevision === null || hunger === false || energy === false || notes.length > 1000) {
-    return { error: "Use a current journal revision, 1–5 optional scales, and a note under 1,000 characters." };
+    return { error: copy.dayValidation };
   }
   const { error } = await context.supabase.rpc("save_private_nutrition_journal_day", {
     p_entry_date: context.today,
@@ -86,8 +110,9 @@ export async function saveNutritionJournalDay(
     p_energy: energy,
     p_personal_notes: notes,
   });
-  if (error) return rpcError(error.code);
-  return success("Journal notes saved.");
+  if (error) return rpcError(error.code, context.locale);
+  revalidatePath(JOURNAL_PATH);
+  redirect(savedCheckInPath(formData));
 }
 
 export async function addNutritionJournalFoodOrRecipe(
@@ -95,7 +120,8 @@ export async function addNutritionJournalFoodOrRecipe(
   formData: FormData,
 ): Promise<ActionState> {
   const context = await todayClient(formData);
-  if ("error" in context) return context.error ?? currentDayError();
+  if (!context.ok) return { error: context.error };
+  const copy = context.actions;
   const expectedRevision = revision(formData);
   const sourceToken = text(formData, "source_id");
   const [entryType, sourceId] = sourceToken.split(":", 2);
@@ -106,7 +132,7 @@ export async function addNutritionJournalFoodOrRecipe(
   if (expectedRevision === null || !["food", "recipe"].includes(entryType) || !validUuid(sourceId) ||
       !mealSlots.has(slot) || amount === null || !["g", "ml", "serving"].includes(unit) ||
       (entryType === "recipe" && unit !== "serving") || notes.length > 500) {
-    return { error: "Choose your own saved food or recipe, a meal slot, and a valid amount." };
+    return { error: copy.sourceValidation };
   }
   const { error } = await context.supabase.rpc("add_private_nutrition_journal_entry", {
     p_entry_date: context.today,
@@ -119,8 +145,8 @@ export async function addNutritionJournalFoodOrRecipe(
     p_water_ml: null,
     p_personal_notes: notes,
   });
-  if (error) return rpcError(error.code);
-  return success("Food entry added from your saved source facts.");
+  if (error) return rpcError(error.code, context.locale);
+  return success(copy.sourceSaved);
 }
 
 export async function addNutritionJournalManualFood(
@@ -128,13 +154,16 @@ export async function addNutritionJournalManualFood(
   formData: FormData,
 ): Promise<ActionState> {
   const context = await todayClient(formData);
-  if ("error" in context) return context.error ?? currentDayError();
+  if (!context.ok) return { error: context.error };
+  const copy = context.actions;
   const expectedRevision = revision(formData);
   const name = text(formData, "food_name");
   const brand = text(formData, "food_brand");
   const slot = text(formData, "meal_slot");
-  const amount = parsePositiveJournalAmount(text(formData, "amount"));
-  const unit = text(formData, "amount_unit");
+  const amountInput = text(formData, "amount");
+  const unitInput = text(formData, "amount_unit");
+  const amount = parsePositiveJournalAmount(amountInput);
+  const unit = unitInput;
   const notes = text(formData, "personal_notes");
   const basis = text(formData, "label_basis");
   const basisUnit = text(formData, "label_basis_unit");
@@ -152,7 +181,7 @@ export async function addNutritionJournalManualFood(
     }
     const value = Number(raw);
     if (!Number.isFinite(value) || value < 0 || value > 1_000_000) {
-      return { error: "Nutrient label values must be nonnegative numbers or left blank." };
+      return { error: copy.nutrientValidation };
     }
     nutrientValues[key] = value;
     hasNutrientFacts = true;
@@ -171,10 +200,10 @@ export async function addNutritionJournalManualFood(
       amount === null || !["g", "ml", "serving"].includes(unit) || notes.length > 500 || allergen.length > 500 ||
       !basisIsValid || servingNeedsMeasure ||
       (servingMass !== null && servingMass > 1_000_000) || (servingVolume !== null && servingVolume > 1_000_000)) {
-    return { error: "Enter a food name, amount, meal slot, and valid optional label details." };
+    return { error: copy.manualValidation };
   }
   if (basis === "none" && hasNutrientFacts) {
-    return { error: "Choose whether label facts are per 100 g or per label serving." };
+    return { error: copy.basisValidation };
   }
   const { error } = await context.supabase.rpc("add_private_nutrition_journal_manual_entry", {
     p_entry_date: context.today,
@@ -193,8 +222,29 @@ export async function addNutritionJournalManualFood(
     p_allergen_statement: allergen,
     p_personal_notes: notes,
   });
-  if (error) return rpcError(error.code);
-  return success("Manual food entry added to your private journal.");
+  if (error) return rpcError(error.code, context.locale);
+  return success(copy.manualSaved);
+}
+
+export async function addNutritionJournalTextDescription(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const context = await todayClient(formData);
+  if (!context.ok) return { error: context.error };
+  const copy = context.actions;
+  const expectedRevision = revision(formData);
+  const description = text(formData, "description");
+  if (expectedRevision === null || !description || description.length > 120) {
+    return { error: copy.textValidation };
+  }
+  const { error } = await context.supabase.rpc("add_private_nutrition_journal_text_entry", {
+    p_entry_date: context.today,
+    p_expected_revision: expectedRevision,
+    p_description: description,
+  });
+  if (error) return rpcError(error.code, context.locale);
+  return success(copy.textSaved);
 }
 
 export async function addNutritionJournalWater(
@@ -202,12 +252,13 @@ export async function addNutritionJournalWater(
   formData: FormData,
 ): Promise<ActionState> {
   const context = await todayClient(formData);
-  if ("error" in context) return context.error ?? currentDayError();
+  if (!context.ok) return { error: context.error };
+  const copy = context.actions;
   const expectedRevision = revision(formData);
   const waterMl = waterToMillilitres(text(formData, "water_amount"), text(formData, "water_unit"));
   const notes = text(formData, "personal_notes");
   if (expectedRevision === null || waterMl === null || notes.length > 500) {
-    return { error: "Enter a positive water amount in mL, L, or a supported U.S. volume unit, up to 10 L per entry." };
+    return { error: copy.waterValidation };
   }
   const { error } = await context.supabase.rpc("add_private_nutrition_journal_entry", {
     p_entry_date: context.today,
@@ -220,8 +271,8 @@ export async function addNutritionJournalWater(
     p_water_ml: waterMl,
     p_personal_notes: notes,
   });
-  if (error) return rpcError(error.code);
-  return success("Water entry added.");
+  if (error) return rpcError(error.code, context.locale);
+  return success(copy.waterSaved);
 }
 
 export async function updateNutritionJournalEntry(
@@ -229,14 +280,15 @@ export async function updateNutritionJournalEntry(
   formData: FormData,
 ): Promise<ActionState> {
   const context = await todayClient(formData);
-  if ("error" in context) return context.error ?? currentDayError();
+  if (!context.ok) return { error: context.error };
+  const copy = context.actions;
   const expectedRevision = revision(formData);
   const dayId = text(formData, "day_id");
   const entryId = text(formData, "entry_id");
   const mode = text(formData, "entry_type");
   const notes = text(formData, "personal_notes");
   if (expectedRevision === null || !validUuid(dayId) || !validUuid(entryId) || notes.length > 500) {
-    return { error: "Reload today's journal and try that change again." };
+    return { error: copy.updateValidation };
   }
   let mealSlot: string | null = null;
   let amount: number | null = null;
@@ -244,17 +296,17 @@ export async function updateNutritionJournalEntry(
   let waterMl: number | null = null;
   if (mode === "water") {
     waterMl = waterToMillilitres(text(formData, "water_amount"), text(formData, "water_unit"));
-    if (waterMl === null) return { error: "Enter a positive water amount in mL, L, or a supported U.S. volume unit, up to 10 L per entry." };
+    if (waterMl === null) return { error: copy.waterValidation };
   } else if (mode === "food" || mode === "manual_food" || mode === "recipe") {
     mealSlot = text(formData, "meal_slot");
     amount = parsePositiveJournalAmount(text(formData, "amount"), mode === "recipe" ? JOURNAL_MAX_RECIPE_PORTIONS : JOURNAL_MAX_AMOUNT);
     amountUnit = text(formData, "amount_unit");
     if (!mealSlots.has(mealSlot) || amount === null || !["g", "ml", "serving"].includes(amountUnit) ||
         (mode === "recipe" && amountUnit !== "serving")) {
-      return { error: "Choose a valid meal slot and amount." };
+      return { error: copy.updateModeValidation };
     }
   } else {
-    return { error: "Reload today's journal and try that change again." };
+    return { error: copy.updateValidation };
   }
   const { error } = await context.supabase.rpc("update_private_nutrition_journal_entry", {
     p_entry_date: context.today,
@@ -267,8 +319,8 @@ export async function updateNutritionJournalEntry(
     p_water_ml: waterMl,
     p_personal_notes: notes,
   });
-  if (error) return rpcError(error.code);
-  return success("Journal entry updated. Its saved source facts remain unchanged.");
+  if (error) return rpcError(error.code, context.locale);
+  return success(copy.updateSaved);
 }
 
 export async function deleteNutritionJournalEntry(
@@ -276,12 +328,13 @@ export async function deleteNutritionJournalEntry(
   formData: FormData,
 ): Promise<ActionState> {
   const context = await todayClient(formData);
-  if ("error" in context) return context.error ?? currentDayError();
+  if (!context.ok) return { error: context.error };
+  const copy = context.actions;
   const expectedRevision = revision(formData);
   const dayId = text(formData, "day_id");
   const entryId = text(formData, "entry_id");
   if (expectedRevision === null || !validUuid(dayId) || !validUuid(entryId)) {
-    return { error: "Reload today's journal and try that change again." };
+    return { error: copy.updateValidation };
   }
   const { error } = await context.supabase.rpc("delete_private_nutrition_journal_entry", {
     p_entry_date: context.today,
@@ -289,8 +342,8 @@ export async function deleteNutritionJournalEntry(
     p_entry_id: entryId,
     p_expected_revision: expectedRevision,
   });
-  if (error) return rpcError(error.code);
-  return success("Journal entry removed.");
+  if (error) return rpcError(error.code, context.locale);
+  return success(copy.removed);
 }
 
 export async function saveNutritionJournalPreference(
@@ -298,10 +351,11 @@ export async function saveNutritionJournalPreference(
   formData: FormData,
 ): Promise<ActionState> {
   await requireAuthenticatedAccount();
+  const copy = nutritionJournalCopy[await getLocale()].actions;
   const { data, error } = await (await createClient()).rpc("set_nutrition_journal_calorie_visibility", {
-    p_hide_calories: formData.get("hide_calories") === "on",
+    p_hide_calories: formData.get("show_calories") !== "on",
   });
-  if (error || typeof data !== "boolean") return { error: "We couldn't save your journal display preference." };
+  if (error || typeof data !== "boolean") return { error: copy.preferenceError };
   revalidatePath(JOURNAL_PATH);
-  return { message: data ? "Energy amounts are hidden in your journal." : "Energy amounts are shown in your journal." };
+  return { message: data ? copy.caloriesHidden : copy.caloriesShown };
 }

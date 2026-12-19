@@ -22,6 +22,8 @@ export const nav: Messages["nav"] = {
     "/ai-agents": "Agentes de IA",
     "/assigned-meal-plans": "Planes de comidas asignados",
     "/nutrition-journal": "Diario de comida y agua",
+    "/nutrition-journal/sharing": "Compartir diario",
+    "/nutrition-journal/shared": "Revisar diarios compartidos",
     "/nutrition-meal-plans": "Planes de comidas y compras",
     "/membership": "Membresía de GYMX2",
     "/armory/purchases": "Compras",

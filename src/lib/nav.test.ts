@@ -100,6 +100,15 @@ describe("menus", () => {
       .toBe("Food and water journal");
     expect(allDestinations("coach", { trainerProfile: true, nutritionAuthor: true }).some((entry) => entry.href === "/nutrition-journal")).toBe(false);
   });
+  it("shows journal sharing to members and shared review to approved professionals", () => {
+    expect(allDestinations("member").some((entry) => entry.href === "/nutrition-journal/sharing")).toBe(true);
+    expect(allDestinations("coach", { trainerProfile: true }).some((entry) => entry.href === "/nutrition-journal/shared")).toBe(true);
+    expect(allDestinations("coach", { nutritionProfile: true, trainerProfile: false, nutritionAuthor: true, nutritionistOnly: true })
+      .some((entry) => entry.href === "/nutrition-journal/shared")).toBe(true);
+    expect(allDestinations("coach", { trainerProfile: false, nutritionAuthor: false })
+      .some((entry) => entry.href === "/nutrition-journal/shared")).toBe(false);
+    expect(allDestinations("admin").some((entry) => entry.href === "/nutrition-journal/shared")).toBe(false);
+  });
   it("keeps private plan and grocery access discoverable for every role", () => {
     for (const role of roles) {
       expect(allDestinations(role).some((entry) => entry.href === "/nutrition-meal-plans"), role).toBe(true);

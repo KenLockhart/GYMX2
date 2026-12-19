@@ -140,6 +140,7 @@ export function menuGroups(
           // separate Nutrition profile link (/nutrition redirects there).
           item("/profile/coach", "My profile", "coachProfile"),
           ...(nutritionProfile ? [item("/nutrition/members", "Shared intakes", "members")] : []),
+          ...(nutritionAuthor ? [item("/nutrition-journal/shared", "Review shared journals", "track")] : []),
           item("/groups", "My community", "groups"),
           item("/moderation", "Reports", "reports"),
         ],
@@ -175,6 +176,7 @@ export function menuGroups(
         ? [
             item("/assigned-meal-plans", "Assigned meal plans", "library"),
             item("/nutrition-journal", "Food and water journal", "track"),
+            item("/nutrition-journal/sharing", "Journal sharing", "track"),
           ]
         : []),
       item("/nutrition-meal-plans", "Meal plans and groceries", "library"),
@@ -226,6 +228,9 @@ export function menuGroups(
                 item("/nutrition", "Nutrition profile", "coachProfile"),
                 item("/nutrition/members", "Shared intakes", "members"),
               ]
+            : []),
+          ...(trainerProfile || nutritionAuthor
+            ? [item("/nutrition-journal/shared", "Review shared journals", "track")]
             : []),
           ...(trainerProfile
             ? [
