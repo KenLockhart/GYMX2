@@ -8,6 +8,15 @@ import { NUTRIENTS } from "@/lib/nutrition-studio";
 import { nutritionJournalCopy } from "@/lib/nutrition-journal-copy";
 import { nutritionJournalPhotoCopy } from "@/lib/nutrition-journal-photo-copy";
 import {
+  canUseNutritionJournalPhotoSuggestion,
+  NUTRITION_JOURNAL_PHOTO_CLIENT_MAX_BYTES,
+  nutritionJournalPhotoRequestId,
+  nutritionJournalPhotoRetryIdentity,
+  nutritionJournalPhotoRetryAfterResponse,
+  nutritionJournalPhotoResponseIsInProgress,
+  reviewableNutritionJournalPhotoSuggestion,
+} from "@/lib/nutrition-journal-photo-client";
+import {
   convertCanonicalNutritionAmountToDisplay,
   convertNutritionInputToCanonical,
   formatNutritionInputAmount,
@@ -30,6 +39,7 @@ import {
 import {
   calculateJournalEntryNutrition,
   formatJournalQuantity,
+  formatJournalNutrientAmount,
   formatJournalDay,
   journalEntryHasConvertiblePortion,
   journalEntryIsPlainText,
@@ -233,9 +243,14 @@ function nutrientLabel(key: string, locale: "en" | "es"): string {
 }
 
 function journalNutrientAmount(value: number | null, unit: string, hidden = false, locale: "en" | "es" = "en"): string {
-  if (hidden) return nutritionJournalCopy[locale].hidden;
-  if (value === null || !Number.isFinite(value) || value < 0) return nutritionJournalCopy[locale].unknown;
-  return value === 0 ? `0 ${unit}` : formatJournalQuantity(value, unit);
+  const copy = nutritionJournalCopy[locale];
+  return formatJournalNutrientAmount(value, unit, hidden, {
+    locale: copy.dateLocale,
+    hiddenLabel: copy.hidden,
+    noDataLabel: copy.noData,
+    aboutLabel: copy.about,
+    approximate: true,
+  });
 }
 
 function nutrientLine(entry: NutritionJournalEntry, hideCalories: boolean, locale: "en" | "es") {
@@ -366,7 +381,7 @@ function ManualFoodForm({ today, revision }: { today: string; revision: number }
   </ActionForm>;
 }
 
-const PHOTO_UPLOAD_LIMIT = 3_500_000;
+const PHOTO_UPLOAD_LIMIT = NUTRITION_JOURNAL_PHOTO_CLIENT_MAX_BYTES;
 
 async function photoWithinUploadLimit(file: File): Promise<File | null> {
   if (file.size <= PHOTO_UPLOAD_LIMIT) return file;
@@ -410,6 +425,7 @@ function SimpleFoodForm({ today, revision }: { today: string; revision: number }
   const [photoSuggestion, setPhotoSuggestion] = useState<string | null>(null);
   const [photoPending, setPhotoPending] = useState(false);
   const [photoError, setPhotoError] = useState("");
+  const photoRetryRef = useRef<{ identity: string; requestId: string } | null>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
 
   async function describePhoto(file: File, input: HTMLInputElement) {
@@ -418,6 +434,8 @@ function SimpleFoodForm({ today, revision }: { today: string; revision: number }
       input.value = "";
       return;
     }
+    const previousRetry = photoRetryRef.current;
+    photoRetryRef.current = null;
     setPhotoSuggestion(null);
     setPhotoPending(true);
     setPhotoError("");
@@ -427,23 +445,37 @@ function SimpleFoodForm({ today, revision }: { today: string; revision: number }
         setPhotoError(copy.simple.error);
         return;
       }
+      const fileIdentity = await nutritionJournalPhotoRetryIdentity(upload);
+      const requestId = nutritionJournalPhotoRequestId(fileIdentity, previousRetry, () => crypto.randomUUID());
       const photo = new FormData();
       photo.append("photo", upload);
       photo.append("photo_consent", "accepted");
-      photo.append("request_id", crypto.randomUUID());
-      const response = await fetch("/api/nutrition-journal/photo", { method: "POST", body: photo });
-      const payload = await response.json().catch(() => null) as { description?: unknown; error?: unknown } | null;
+      photo.append("request_id", requestId);
+      let response: Response;
+      try {
+        response = await fetch("/api/nutrition-journal/photo", { method: "POST", body: photo });
+      } catch {
+        photoRetryRef.current = nutritionJournalPhotoRetryAfterResponse(fileIdentity, requestId, false);
+        setPhotoError(copy.simple.error);
+        return;
+      }
+      let payload: { description?: unknown; error?: unknown } | null;
+      try {
+        payload = await response.json() as { description?: unknown; error?: unknown } | null;
+      } catch {
+        photoRetryRef.current = nutritionJournalPhotoRetryAfterResponse(fileIdentity, requestId, false);
+        setPhotoError(copy.simple.error);
+        return;
+      }
+      const inProgress = nutritionJournalPhotoResponseIsInProgress(response.status, payload?.error);
+      photoRetryRef.current = nutritionJournalPhotoRetryAfterResponse(fileIdentity, requestId, true, inProgress);
       if (!response.ok || !payload || typeof payload.description !== "string") {
         setPhotoError(payload && typeof payload.error === "string" ? payload.error : copy.simple.error);
         return;
       }
-      const suggestion = payload.description.trim();
+      const suggestion = reviewableNutritionJournalPhotoSuggestion(payload.description);
       if (!suggestion) {
         setPhotoError(copy.simple.empty);
-        return;
-      }
-      if (suggestion.length > 120) {
-        setPhotoError(copy.simple.tooLong);
         return;
       }
       setPhotoSuggestion(suggestion);
@@ -471,11 +503,23 @@ function SimpleFoodForm({ today, revision }: { today: string; revision: number }
         placeholder={copy.simple.placeholder}
       />
     </label>
-    {photoSuggestion && <div aria-live="polite" className="space-y-2 rounded-xl border border-border p-3 text-sm">
-      <p>{copy.simple.suggestion} <span className="font-medium">{photoSuggestion}</span></p>
+    {photoSuggestion !== null && <div className="space-y-2 rounded-xl border border-border p-3 text-sm">
+      <p>{copy.simple.suggestion}</p>
+      <label htmlFor="photo-suggestion-review" className="block space-y-1.5">
+        <span className="font-medium">{copy.simple.editSuggestion}</span>
+        <textarea
+          id="photo-suggestion-review"
+          value={photoSuggestion}
+          maxLength={Math.max(120, photoSuggestion.length)}
+          onChange={(event) => setPhotoSuggestion(event.target.value)}
+          className="field-input min-h-24"
+        />
+      </label>
+      <p className="text-xs text-muted">{copy.simple.suggestionLength.replace("{current}", String(photoSuggestion.length))}</p>
+      {photoSuggestion.trim().length > 120 && <p role="status" className="text-sm text-muted">{copy.simple.tooLong}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-secondary px-3 py-2" onClick={() => {
-          setDescription(photoSuggestion);
+        <button type="button" className="btn-secondary px-3 py-2" disabled={!canUseNutritionJournalPhotoSuggestion(photoSuggestion)} onClick={() => {
+          setDescription(photoSuggestion.trim());
           setPhotoSuggestion(null);
           descriptionRef.current?.focus({ preventScroll: true });
         }}>{copy.simple.useSuggestion}</button>
@@ -587,7 +631,8 @@ function recentOwnEntries(data: NutritionJournalData): NutritionJournalEntry[] {
     .slice(0, 6);
 }
 
-const feelingFaces = ["😣", "🙁", "😐", "🙂", "😊"] as const;
+const hungerFaces = ["😶", "😐", "😕", "😣", "😫"] as const;
+const energyFaces = ["😣", "🙁", "😐", "🙂", "😊"] as const;
 
 function FeelingScale({ name, label, labels, initialValue }: {
   name: "hunger" | "energy";
@@ -597,12 +642,13 @@ function FeelingScale({ name, label, labels, initialValue }: {
 }) {
   const locale = useLocale();
   const optional = nutritionJournalCopy[locale].reflection.optional;
+  const faces = name === "hunger" ? hungerFaces : energyFaces;
   const [value, setValue] = useState<number | null>(initialValue);
   return <fieldset className="space-y-2">
     <legend className="text-sm font-medium">{label} ({optional})</legend>
     <input type="hidden" name={name} value={value ?? ""} />
     <div className="flex flex-wrap gap-2">
-      {feelingFaces.map((face, index) => {
+      {faces.map((face, index) => {
         const score = index + 1;
         const selected = value === score;
         return <button
@@ -627,6 +673,7 @@ function DailyReflection({ today, revision, day }: {
   const locale = useLocale();
   const copy = nutritionJournalCopy[locale].reflection;
   return <ActionForm action={saveNutritionJournalDay} className="grid gap-4 rounded-2xl border border-border p-5 sm:grid-cols-2">
+    <h3 className="text-lg font-semibold sm:col-span-2">{copy.heading}</h3>
     <HiddenToday today={today} revision={revision} />
     <FeelingScale name="hunger" label={copy.hunger} labels={copy.hungerLabels} initialValue={day?.hunger ?? null} />
     <FeelingScale name="energy" label={copy.energy} labels={copy.energyLabels} initialValue={day?.energy ?? null} />
@@ -673,7 +720,7 @@ export function NutritionJournal({ data }: { data: NutritionJournalData }) {
     }
     for (const listener of journalModeListeners) listener();
   }
-  return <main className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6">
+  return <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6">
     <header className="space-y-3">
       <p className="text-sm font-semibold uppercase tracking-wide text-lime-700">{copy.page.eyebrow}</p>
       <h1 className="text-3xl font-bold">{copy.page.title}</h1>
@@ -703,7 +750,7 @@ export function NutritionJournal({ data }: { data: NutritionJournalData }) {
 
     <section id="log-food" className="space-y-5 rounded-2xl border border-border p-5">
       <header><h2 className="text-2xl font-semibold">{mode === "simple" ? copy.page.simpleHeading : copy.page.detailedHeading}</h2><p className="mt-1 text-sm text-muted">{copy.page.composerHelp}</p></header>
-      <div hidden={mode !== "simple"} className="space-y-5">
+      <div className="space-y-5">
         <SimpleFoodForm today={data.today} revision={revision} />
         {recentEntries.length > 0 && <section className="space-y-3" aria-labelledby="recent-own-entries"><h3 id="recent-own-entries" className="text-lg font-semibold">{copy.repeat.heading}</h3><p className="text-sm text-muted">{copy.repeat.help}</p><div className="grid gap-2 sm:grid-cols-2">{recentEntries.map((entry) => <RecentRepeatForm key={entry.id} entry={entry} today={data.today} revision={revision} />)}</div></section>}
       </div>
@@ -813,5 +860,5 @@ export function NutritionJournal({ data }: { data: NutritionJournalData }) {
         {(data.history.page + 1) * data.history.pageSize < data.history.total ? <Link className="btn-secondary px-4 py-2" href={historyHref(data.history.page + 1)}>{copy.page.older}</Link> : <span />}
       </nav>}
     </section>
-  </main>;
+  </div>;
 }

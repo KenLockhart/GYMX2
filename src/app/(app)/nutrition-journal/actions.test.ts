@@ -16,6 +16,7 @@ import {
   addNutritionJournalManualFood,
   addNutritionJournalTextDescription,
   addNutritionJournalWater,
+  saveNutritionJournalPreference,
   saveNutritionJournalDay,
 } from "./actions";
 
@@ -136,6 +137,19 @@ describe("private journal server actions", () => {
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
     expect(mocks.rpc).toHaveBeenCalledWith("add_private_nutrition_journal_text_entry", {
       p_entry_date: today, p_expected_revision: 0, p_description: "Té de menta",
+    });
+  });
+
+  it.each([
+    ["on", false, "calorías están visibles"],
+    ["", true, "calorías están ocultas"],
+  ])("saves the calorie visibility choice with one preference action", async (value, hide, message) => {
+    mocks.rpc.mockResolvedValueOnce({ data: hide, error: null });
+    const result = await saveNutritionJournalPreference({}, form(value ? { show_calories: value } : {}));
+
+    expect(result.message).toContain(message);
+    expect(mocks.rpc).toHaveBeenCalledWith("set_nutrition_journal_calorie_visibility", {
+      p_hide_calories: hide,
     });
   });
 

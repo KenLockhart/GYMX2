@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { nutritionJournalCopy } from "@/lib/nutrition-journal-copy";
 import { collectCompleteNutritionPages } from "@/lib/nutrition-meal-plans";
 import {
   calculateJournalEntryNutrition,
@@ -134,10 +135,23 @@ describe("private nutrition journal helpers", () => {
     expect(formatJournalQuantity(250, "mL")).toBe("250 mL");
   });
 
-  it("uses one calorie-redaction formatter for today and history summaries", () => {
+  it("uses neutral localized no-data labels and marks calculated nutrient amounts as approximate", () => {
     expect(formatJournalNutrientAmount(184, "kcal", true)).toBe("Hidden");
     expect(formatJournalNutrientAmount(184, "kcal", false)).toBe("184 kcal");
-    expect(formatJournalNutrientAmount(null, "kcal", false)).toBe("Unknown");
+    expect(formatJournalNutrientAmount(null, "kcal", false)).toBe("No data");
+    expect(formatJournalNutrientAmount(null, "kcal", false, {
+      noDataLabel: nutritionJournalCopy.es.noData,
+    })).toBe("Sin datos");
+    expect(formatJournalNutrientAmount(184, "kcal", false, {
+      locale: nutritionJournalCopy.en.dateLocale,
+      aboutLabel: nutritionJournalCopy.en.about,
+      approximate: true,
+    })).toBe("About 184 kcal");
+    expect(formatJournalNutrientAmount(184, "kcal", false, {
+      locale: nutritionJournalCopy.es.dateLocale,
+      aboutLabel: nutritionJournalCopy.es.about,
+      approximate: true,
+    })).toBe("Aprox. 184 kcal");
   });
 
   it("treats note-only and emptied days as complete zero-entry history days", () => {

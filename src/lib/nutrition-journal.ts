@@ -166,11 +166,20 @@ export function formatJournalNutrientAmount(
   value: number | null,
   unit: string,
   hidden = false,
+  options: {
+    locale?: string;
+    hiddenLabel?: string;
+    noDataLabel?: string;
+    aboutLabel?: string;
+    approximate?: boolean;
+  } = {},
 ): string {
-  if (hidden) return "Hidden";
-  if (value === null || !Number.isFinite(value) || value < 0) return "Unknown";
-  if (value === 0) return `0 ${unit}`;
-  return formatJournalQuantity(value, unit);
+  if (hidden) return options.hiddenLabel ?? "Hidden";
+  if (value === null || !Number.isFinite(value) || value < 0) return options.noDataLabel ?? "No data";
+  const amount = value === 0 ? `0 ${unit}` : formatJournalQuantity(value, unit, options.locale);
+  return options.approximate && value !== 0
+    ? `${options.aboutLabel ?? "About"} ${amount}`
+    : amount;
 }
 
 export function parsePositiveJournalAmount(value: unknown, maximum = JOURNAL_MAX_AMOUNT): number | null {
