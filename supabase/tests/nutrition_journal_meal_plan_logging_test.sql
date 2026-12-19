@@ -52,7 +52,7 @@ select set_config('test.assigned_entry', entry_id::text, true),
        set_config('test.assigned_created', created::text, true),
        set_config('test.assigned_revision', revision::text, true)
 from public.mark_my_nutrition_plan_meal_eaten(
-  'assigned', 'b9420000-0000-4000-8000-000000000001', null, current_setting('test.today')::date, 1, 'lunch', 1
+  'assigned', 'b9420000-0000-4000-8000-000000000001', null, null, current_setting('test.today')::date, 1, 'lunch', 1
 );
 select is(current_setting('test.assigned_created'), 'true', 'an available assigned meal is logged once');
 select is((select food_snapshot->>'name' from public.nutrition_journal_entries where id = current_setting('test.assigned_entry')::uuid),
@@ -79,7 +79,7 @@ select set_config('test.retry_created', created::text, true),
        set_config('test.retry_entry', entry_id::text, true),
        set_config('test.retry_revision', revision::text, true)
 from public.mark_my_nutrition_plan_meal_eaten(
-  'assigned', 'b9420000-0000-4000-8000-000000000001', null, current_setting('test.today')::date, 1, 'lunch', 1
+  'assigned', 'b9420000-0000-4000-8000-000000000001', null, null, current_setting('test.today')::date, 1, 'lunch', 1
 );
 select is(current_setting('test.retry_created'), 'false', 'a retry reports the existing completion');
 select is(current_setting('test.retry_entry'), current_setting('test.assigned_entry'), 'a retry returns the same journal entry');
@@ -87,17 +87,18 @@ select is(current_setting('test.retry_revision'), current_setting('test.assigned
 select is((select count(*)::integer from public.nutrition_journal_entries where owner_id = auth.uid()),
   1, 'double submission does not duplicate the diary entry');
 select throws_ok($$select * from public.mark_my_nutrition_plan_meal_eaten(
-  'assigned', 'b9420000-0000-4000-8000-000000000001', null, current_setting('test.today')::date - 1, 1, 'lunch', 1)$$,
+  'assigned', 'b9420000-0000-4000-8000-000000000001', null, null, current_setting('test.today')::date - 1, 1, 'lunch', 1)$$,
   '22023', 'Journal changes are only allowed for today in Eastern Time',
   'a retry with yesterday''s form date is rejected instead of logging a second occurrence');
 select throws_ok($$select * from public.mark_my_nutrition_plan_meal_eaten(
-  'assigned', 'b9420000-0000-4000-8000-000000000001', null, current_setting('test.today')::date, 1, 'lunch', 2)$$,
+  'assigned', 'b9420000-0000-4000-8000-000000000001', null, null, current_setting('test.today')::date, 1, 'lunch', 2)$$,
   'P0002', 'Assigned meal not found', 'client coordinates cannot choose an arbitrary meal title');
 
 select set_config('test.personal_entry', entry_id::text, true),
        set_config('test.personal_created', created::text, true)
 from public.mark_my_nutrition_plan_meal_eaten(
-  'personal', 'b9440000-0000-4000-8000-000000000001', 1, current_setting('test.today')::date, 1, 'pre_workout', 1
+  'personal', 'b9440000-0000-4000-8000-000000000001', 'b9450000-0000-4000-8000-000000000001', 1,
+  current_setting('test.today')::date, 1, 'pre_workout', 1
 );
 select is(current_setting('test.personal_created'), 'true', 'an owned personal plan meal can be logged');
 select is((select food_snapshot->>'name' from public.nutrition_journal_entries where id = current_setting('test.personal_entry')::uuid),
@@ -108,18 +109,44 @@ select is((select revision from public.nutrition_meal_plans where id = 'b9440000
   1, 'logging does not mutate the personal plan revision');
 
 reset role;
+update public.nutrition_meal_plans
+set title = 'Renamed private plan', revision = revision + 1, updated_at = clock_timestamp()
+where id = 'b9440000-0000-4000-8000-000000000001'
+  and owner_id = 'b9400000-0000-4000-8000-000000000001';
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"b9400000-0000-4000-8000-000000000001","role":"authenticated"}';
+select is((select revision from public.nutrition_meal_plans where id = 'b9440000-0000-4000-8000-000000000001'),
+  2, 'fixture models a title-only plan revision without changing its meal row');
+select is((select count(*)::integer from public.list_my_nutrition_plan_meal_completions(
+  'personal', 'b9440000-0000-4000-8000-000000000001', 2
+) where day_index = 1 and meal_slot = 'pre_workout' and meal_position = 1), 1,
+  'an unchanged meal remains completed after a title-only plan save');
+select set_config('test.personal_retry_created', created::text, true),
+       set_config('test.personal_retry_entry', entry_id::text, true)
+from public.mark_my_nutrition_plan_meal_eaten(
+  'personal', 'b9440000-0000-4000-8000-000000000001', 'b9450000-0000-4000-8000-000000000001', 2,
+  current_setting('test.today')::date, 1, 'pre_workout', 1
+);
+select is(current_setting('test.personal_retry_created'), 'false',
+  'logging the same stable meal after a revision returns its existing completion');
+select is(current_setting('test.personal_retry_entry'), current_setting('test.personal_entry'),
+  'the revised plan retry returns the original journal entry');
+select is((select count(*)::integer from public.nutrition_journal_entries where owner_id = auth.uid()), 2,
+  'a title-only plan save cannot create a duplicate journal entry');
+
+reset role;
 set local role service_role;
-update public.nutrition_meal_plans set revision = 2 where id = 'b9440000-0000-4000-8000-000000000001';
 update public.nutrition_resource_preferences set self_reported_country = 'other'
   where owner_id = 'b9400000-0000-4000-8000-000000000001';
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b9400000-0000-4000-8000-000000000001","role":"authenticated"}';
 select throws_ok($$select * from public.mark_my_nutrition_plan_meal_eaten(
-  'assigned', 'b9420000-0000-4000-8000-000000000001', null, current_setting('test.today')::date, 1, 'lunch', 1)$$,
+  'assigned', 'b9420000-0000-4000-8000-000000000001', null, null, current_setting('test.today')::date, 1, 'lunch', 1)$$,
   '42501', 'Assigned meal plan is unavailable', 'country availability gates meal logging');
 select throws_ok($$select * from public.mark_my_nutrition_plan_meal_eaten(
-  'personal', 'b9440000-0000-4000-8000-000000000001', 1, current_setting('test.today')::date, 1, 'pre_workout', 1)$$,
+  'personal', 'b9440000-0000-4000-8000-000000000001', 'b9450000-0000-4000-8000-000000000001', 1,
+  current_setting('test.today')::date, 1, 'pre_workout', 1)$$,
   '40001', 'Private meal plan changed', 'stale personal plan revisions cannot be logged');
 
 reset role;
@@ -131,7 +158,7 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b9400000-0000-4000-8000-000000000001","role":"authenticated"}';
 select throws_ok($$select * from public.mark_my_nutrition_plan_meal_eaten(
-  'assigned', 'b9420000-0000-4000-8000-000000000001', null, current_setting('test.today')::date, 1, 'lunch', 1)$$,
+  'assigned', 'b9420000-0000-4000-8000-000000000001', null, null, current_setting('test.today')::date, 1, 'lunch', 1)$$,
   '42501', 'Assigned meal plan is unavailable', 'active member access gates meal logging');
 
 select is((select count(*)::integer from public.nutrition_plan_meal_completions where owner_id = auth.uid()),

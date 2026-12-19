@@ -63,6 +63,7 @@ export default async function NutritionMealPlanPage({
           sourceRevision={data.plan.revision}
           occurrenceDate={occurrenceDate}
           meals={data.meals.map((meal) => ({
+            sourceMealId: meal.id,
             dayIndex: meal.day_index,
             mealSlot: meal.slot as "breakfast" | "lunch" | "dinner" | "snack" | "pre_workout" | "post_workout",
             mealPosition: meal.position,

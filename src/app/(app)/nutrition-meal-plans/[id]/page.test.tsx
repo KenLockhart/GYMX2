@@ -36,6 +36,7 @@ describe("personal meal plan journal controls", () => {
     mocks.loadPlan.mockResolvedValue({
       plan: { id: planId, revision: 7, is_template: false },
       meals: [{
+        id: "b9450000-0000-4000-8000-000000000001",
         day_index: 2,
         slot: "pre_workout",
         position: 3,
@@ -65,6 +66,7 @@ describe("personal meal plan journal controls", () => {
       occurrenceDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       completedKeys: ["2:pre_workout:3"],
       meals: [{
+        sourceMealId: "b9450000-0000-4000-8000-000000000001",
         dayIndex: 2,
         mealSlot: "pre_workout",
         mealPosition: 3,

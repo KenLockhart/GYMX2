@@ -51,6 +51,10 @@ export async function markNutritionPlanMealEaten(
 ): Promise<ActionState> {
   const sourceKind = formData.get("source_kind");
   const sourceId = formData.get("source_id");
+  const sourceMealIdValue = formData.get("source_meal_id");
+  const sourceMealId = typeof sourceMealIdValue === "string" && UUID.test(sourceMealIdValue)
+    ? sourceMealIdValue
+    : null;
   const sourceRevision = formData.get("source_revision");
   const entryDate = validEntryDate(formData.get("entry_date"));
   const dayIndex = positiveInteger(formData.get("day_index"));
@@ -63,6 +67,8 @@ export async function markNutritionPlanMealEaten(
   if (entryDate === null ||
       (sourceKind !== "assigned" && sourceKind !== "personal") ||
       typeof sourceId !== "string" || !UUID.test(sourceId) ||
+      (sourceKind === "personal" && sourceMealId === null) ||
+      (sourceKind === "assigned" && sourceMealIdValue !== null && sourceMealIdValue !== "") ||
       !isNutritionJournalPlanMealSlot(mealSlot) || dayIndex === null || mealPosition === null ||
       (sourceKind === "personal" && revision === null) ||
       (sourceKind === "assigned" && revision !== null)) {
@@ -77,6 +83,7 @@ export async function markNutritionPlanMealEaten(
   const { data, error } = await client.rpc("mark_my_nutrition_plan_meal_eaten", {
     p_source_kind: source,
     p_source_id: sourceId,
+    p_source_meal_id: source === "personal" ? sourceMealId : null,
     p_source_revision: revision,
     p_entry_date: entryDate,
     p_day_index: dayIndex,

@@ -31,6 +31,7 @@ function assignedForm(overrides: Record<string, string> = {}) {
   return form({
     source_kind: "assigned",
     source_id: assignmentId,
+    source_meal_id: "",
     source_revision: "",
     entry_date: "2026-12-16",
     day_index: "1",
@@ -56,6 +57,7 @@ describe("markNutritionPlanMealEaten", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("mark_my_nutrition_plan_meal_eaten", {
       p_source_kind: "assigned",
       p_source_id: assignmentId,
+      p_source_meal_id: null,
       p_source_revision: null,
       p_entry_date: "2026-12-16",
       p_day_index: 1,
@@ -71,6 +73,7 @@ describe("markNutritionPlanMealEaten", () => {
     const result = await markNutritionPlanMealEaten({}, form({
       source_kind: "personal",
       source_id: planId,
+      source_meal_id: "b9450000-0000-4000-8000-000000000001",
       source_revision: "7",
       entry_date: "2026-12-16",
       day_index: "2",
@@ -83,6 +86,7 @@ describe("markNutritionPlanMealEaten", () => {
     expect(mocks.rpc).toHaveBeenCalledWith("mark_my_nutrition_plan_meal_eaten", {
       p_source_kind: "personal",
       p_source_id: planId,
+      p_source_meal_id: "b9450000-0000-4000-8000-000000000001",
       p_source_revision: 7,
       p_entry_date: "2026-12-16",
       p_day_index: 2,
@@ -105,6 +109,22 @@ describe("markNutritionPlanMealEaten", () => {
 
     expect(result).toEqual({ error: "invalid_meal" });
     expect(mocks.requireAccount).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("requires a stable owned-meal identifier for personal completions", async () => {
+    const result = await markNutritionPlanMealEaten({}, form({
+      source_kind: "personal",
+      source_id: planId,
+      source_revision: "7",
+      entry_date: "2026-12-16",
+      day_index: "2",
+      meal_slot: "pre_workout",
+      meal_position: "3",
+    }));
+
+    expect(result).toEqual({ error: "invalid_meal" });
+    expect(mocks.requireAuthenticatedAccount).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 

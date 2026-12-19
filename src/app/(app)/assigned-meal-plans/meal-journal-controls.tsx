@@ -19,6 +19,7 @@ export type MealJournalItem = {
   dayIndex: number;
   mealSlot: NutritionJournalPlanMealSlot;
   mealPosition: number;
+  sourceMealId?: string;
   title: string;
 };
 
@@ -62,6 +63,7 @@ function MealJournalRow({
           <form action={formAction} className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="source_kind" value={sourceKind} />
             <input type="hidden" name="source_id" value={sourceId} />
+            <input type="hidden" name="source_meal_id" value={meal.sourceMealId ?? ""} />
             <input type="hidden" name="source_revision" value={sourceRevision ?? ""} />
             <input type="hidden" name="entry_date" value={occurrenceDate} />
             <input type="hidden" name="day_index" value={meal.dayIndex} />
@@ -73,7 +75,7 @@ function MealJournalRow({
           </form>
         )}
         {message && <p role="status" className="text-sm text-success">{message}</p>}
-        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+        {error && <p role="alert" className="text-sm text-muted">{error}</p>}
         <Link className="inline-flex min-h-10 items-center text-sm font-semibold text-link" href="/nutrition-journal#log-food">
           {text.other}
         </Link>
