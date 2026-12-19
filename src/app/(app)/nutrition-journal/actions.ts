@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getLocale } from "@/i18n/server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -64,6 +65,23 @@ function success(message: string): ActionState {
   return { message };
 }
 
+function journalPage(formData: FormData, name: string): number {
+  const raw = text(formData, name);
+  if (!/^\d+$/.test(raw)) return 0;
+  const page = Number(raw);
+  return Number.isSafeInteger(page) ? page : 0;
+}
+
+function savedCheckInPath(formData: FormData): string {
+  const query = new URLSearchParams({
+    history: String(journalPage(formData, "history")),
+    historyEntries: String(journalPage(formData, "historyEntries")),
+    todayEntries: String(journalPage(formData, "todayEntries")),
+    checkin: "saved",
+  });
+  return `${JOURNAL_PATH}?${query.toString()}#check-in`;
+}
+
 export async function saveNutritionJournalDay(
   _previous: ActionState,
   formData: FormData,
@@ -93,7 +111,8 @@ export async function saveNutritionJournalDay(
     p_personal_notes: notes,
   });
   if (error) return rpcError(error.code, context.locale);
-  return success(copy.daySaved);
+  revalidatePath(JOURNAL_PATH);
+  redirect(savedCheckInPath(formData));
 }
 
 export async function addNutritionJournalFoodOrRecipe(

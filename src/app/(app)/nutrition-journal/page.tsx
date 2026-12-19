@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function NutritionJournalPage({
   searchParams,
 }: {
-  searchParams: Promise<{ history?: string; historyEntries?: string; todayEntries?: string }>;
+  searchParams: Promise<{ history?: string; historyEntries?: string; todayEntries?: string; checkin?: string }>;
 }) {
   const account = await requireAuthenticatedAccount();
   const params = await searchParams;
@@ -32,5 +32,5 @@ export default async function NutritionJournalPage({
     todayEntryPage: journal.todayEntryPage.page,
     historyEntryPage: journal.history.entryPage,
     hideCalorieAmounts: journal.hideCalorieAmounts,
-  })} data={{ ...journal, memberId: account.profile.id }} />;
+  })} data={{ ...journal, memberId: account.profile.id }} checkInSaved={params.checkin === "saved"} />;
 }

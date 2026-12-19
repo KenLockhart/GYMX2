@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
+  redirect: vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); }),
   revalidatePath: vi.fn(),
   requireAuthenticatedAccount: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth", () => ({ requireAuthenticatedAccount: mocks.requireAuthenticatedAccount }));
 vi.mock("@/i18n/server", () => ({ getLocale: async () => "es" }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
@@ -76,6 +78,49 @@ describe("private journal server actions", () => {
     }));
     expect(result.error).toMatch(/solo se puede cambiar para el día de hoy/i);
     expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it("revalidates and redirects after saving the check-in with normalized pagination and no private values in the URL", async () => {
+    const data = form({
+      entry_date: today,
+      revision: "2",
+      hunger: "3",
+      energy: "4",
+      personal_notes: "A quiet evening",
+      history: "2",
+      historyEntries: "1",
+      todayEntries: "3",
+    });
+
+    await expect(saveNutritionJournalDay({}, data)).rejects.toThrow(
+      "REDIRECT:/nutrition-journal?history=2&historyEntries=1&todayEntries=3&checkin=saved#check-in",
+    );
+    expect(mocks.rpc).toHaveBeenCalledWith("save_private_nutrition_journal_day", {
+      p_entry_date: today,
+      p_expected_revision: 2,
+      p_hunger: 3,
+      p_energy: 4,
+      p_personal_notes: "A quiet evening",
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/nutrition-journal");
+    expect(mocks.redirect).toHaveBeenCalledWith(
+      "/nutrition-journal?history=2&historyEntries=1&todayEntries=3&checkin=saved#check-in",
+    );
+  });
+
+  it("returns invalid check-in values without RPC, revalidation, or success redirect", async () => {
+    const result = await saveNutritionJournalDay({}, form({
+      entry_date: today,
+      revision: "2",
+      hunger: "6",
+      energy: "4",
+      personal_notes: "",
+    }));
+
+    expect(result.error).toBeDefined();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
   it("writes a manual consumed-food snapshot request without any catalog write or client snapshot", async () => {

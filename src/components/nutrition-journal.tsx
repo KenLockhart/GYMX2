@@ -665,16 +665,22 @@ function FeelingScale({ name, label, labels, initialValue }: {
   </fieldset>;
 }
 
-function DailyReflection({ today, revision, day }: {
+function DailyReflection({ today, revision, day, pages, saved }: {
   today: string;
   revision: number;
   day: NutritionJournalDay | null;
+  pages: { history: number; historyEntries: number; todayEntries: number };
+  saved: boolean;
 }) {
   const locale = useLocale();
   const copy = nutritionJournalCopy[locale].reflection;
+  const savedMessage = nutritionJournalCopy[locale].actions.daySaved;
   return <ActionForm action={saveNutritionJournalDay} className="grid gap-4 rounded-2xl border border-border p-5 sm:grid-cols-2">
     <h3 className="text-lg font-semibold sm:col-span-2">{copy.heading}</h3>
     <HiddenToday today={today} revision={revision} />
+    <input type="hidden" name="history" value={pages.history} />
+    <input type="hidden" name="historyEntries" value={pages.historyEntries} />
+    <input type="hidden" name="todayEntries" value={pages.todayEntries} />
     <FeelingScale name="hunger" label={copy.hunger} labels={copy.hungerLabels} initialValue={day?.hunger ?? null} />
     <FeelingScale name="energy" label={copy.energy} labels={copy.energyLabels} initialValue={day?.energy ?? null} />
     <label className="block space-y-1.5 sm:col-span-2">
@@ -683,10 +689,11 @@ function DailyReflection({ today, revision, day }: {
       <span className="block text-xs text-muted">{copy.privacy}</span>
     </label>
     <div className="flex flex-wrap items-end gap-3 sm:col-span-2"><SubmitButton pendingText={copy.saving} className="btn-secondary">{copy.submit}</SubmitButton><FormStatus /></div>
+    {saved && <p role="status" className="rounded-xl border border-border bg-surface p-3 text-sm sm:col-span-2">{savedMessage}</p>}
   </ActionForm>;
 }
 
-export function NutritionJournal({ data }: { data: NutritionJournalData }) {
+export function NutritionJournal({ data, checkInSaved = false }: { data: NutritionJournalData; checkInSaved?: boolean }) {
   const locale = useLocale();
   const copy = nutritionJournalCopy[locale];
   const slots = mealSlots(locale);
@@ -752,7 +759,7 @@ export function NutritionJournal({ data }: { data: NutritionJournalData }) {
       <header><h2 className="text-2xl font-semibold">{mode === "simple" ? copy.page.simpleHeading : copy.page.detailedHeading}</h2><p className="mt-1 text-sm text-muted">{copy.page.composerHelp}</p></header>
       <div className="space-y-5">
         <SimpleFoodForm today={data.today} revision={revision} />
-        {recentEntries.length > 0 && <section className="space-y-3" aria-labelledby="recent-own-entries"><h3 id="recent-own-entries" className="text-lg font-semibold">{copy.repeat.heading}</h3><p className="text-sm text-muted">{copy.repeat.help}</p><div className="grid gap-2 sm:grid-cols-2">{recentEntries.map((entry) => <RecentRepeatForm key={entry.id} entry={entry} today={data.today} revision={revision} />)}</div></section>}
+        {recentEntries.length > 0 && <section className="space-y-3" aria-labelledby="recent-own-entries"><h3 id="recent-own-entries" className="text-lg font-semibold">{copy.repeat.heading}</h3><p className="text-sm text-muted">{copy.repeat.help}</p><div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{recentEntries.map((entry) => <RecentRepeatForm key={entry.id} entry={entry} today={data.today} revision={revision} />)}</div></section>}
       </div>
     </section>
 
@@ -816,9 +823,13 @@ export function NutritionJournal({ data }: { data: NutritionJournalData }) {
       </ActionForm>
     </section>
 
-    <section className="space-y-4">
+    <section id="check-in" className="space-y-4">
       <header><h2 className="text-2xl font-semibold">{copy.page.todayEntries}</h2><p className="text-sm text-muted">{copy.page.entriesHelp}</p></header>
-      <DailyReflection today={data.today} revision={revision} day={data.day} />
+      <DailyReflection today={data.today} revision={revision} day={data.day} saved={checkInSaved} pages={{
+        history: data.history.page,
+        historyEntries: data.history.entryPage,
+        todayEntries: data.todayEntryPage.page,
+      }} />
       {data.entries.length ? <div className="space-y-3">{data.entries.map((entry) => <EntryCard key={entry.id} entry={entry} today={data.today} revision={revision} hideCalories={data.hideCalorieAmounts} editable showDetails={mode === "detailed"} />)}</div> : <p className="rounded-xl bg-surface p-5 text-sm text-muted">{copy.page.noEntries} {copy.page.privateEmpty}</p>}
       {data.todayEntryPage.total > data.todayEntryPage.pageSize && <nav aria-label={copy.page.entryPages} className="flex items-center justify-between">
         {data.todayEntryPage.page > 0 ? <Link className="btn-secondary px-4 py-2" href={todayEntriesHref(data.todayEntryPage.page - 1)}>{copy.page.newer}</Link> : <span />}
