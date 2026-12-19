@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAccount } from "@/lib/auth";
+import { requireAccount, requireAuthenticatedAccount } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
 const SHARING_PATH = "/nutrition-journal/sharing";
@@ -12,7 +12,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const REACTIONS = new Set(["", "💚", "👏", "💪", "✨"]);
 
 export async function saveNutritionJournalSharingChoice(formData: FormData) {
-  const account = await requireAccount();
+  const account = await requireAuthenticatedAccount();
   if (account.profile.role !== "member") redirect("/dashboard");
 
   const professionalId = formData.get("professional_id");

@@ -6,13 +6,17 @@ import {
 
 const mocks = vi.hoisted(() => ({
   requireAccount: vi.fn(),
+  requireAuthenticatedAccount: vi.fn(),
   createClient: vi.fn(),
   rpc: vi.fn(),
   revalidatePath: vi.fn(),
   redirect: vi.fn(),
 }));
 
-vi.mock("@/lib/auth", () => ({ requireAccount: mocks.requireAccount }));
+vi.mock("@/lib/auth", () => ({
+  requireAccount: mocks.requireAccount,
+  requireAuthenticatedAccount: mocks.requireAuthenticatedAccount,
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
@@ -27,6 +31,7 @@ describe("nutrition journal sharing actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireAccount.mockResolvedValue({ profile: { id: "member-id", role: "member" } });
+    mocks.requireAuthenticatedAccount.mockResolvedValue({ profile: { id: "member-id", role: "member" } });
     mocks.createClient.mockResolvedValue({ rpc: mocks.rpc });
     mocks.rpc.mockResolvedValue({ error: null });
     mocks.redirect.mockImplementation((path: string) => {
@@ -46,11 +51,14 @@ describe("nutrition journal sharing actions", () => {
       p_professional_id: "c7300000-0000-4000-8000-000000000003",
       p_share: true,
     });
+    expect(mocks.requireAuthenticatedAccount).toHaveBeenCalledOnce();
+    expect(mocks.requireAccount).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/nutrition-journal/sharing");
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/nutrition-journal/shared");
   });
 
   it("saves a per-professional no choice so sharing can be revoked", async () => {
+    mocks.requireAccount.mockRejectedValue(new Error("membership entitlement required"));
     await expect(saveNutritionJournalSharingChoice(form({
       professional_id: "c7300000-0000-4000-8000-000000000003",
       share: "false",
@@ -60,6 +68,8 @@ describe("nutrition journal sharing actions", () => {
       p_professional_id: "c7300000-0000-4000-8000-000000000003",
       p_share: false,
     });
+    expect(mocks.requireAuthenticatedAccount).toHaveBeenCalledOnce();
+    expect(mocks.requireAccount).not.toHaveBeenCalled();
   });
 
   it("rejects malformed consent without calling the database", async () => {
