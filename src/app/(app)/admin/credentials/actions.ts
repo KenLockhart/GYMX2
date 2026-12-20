@@ -8,6 +8,7 @@ import { nutritionEducationApprovalEmail } from "@/lib/email-templates";
 import { getSiteUrl } from "@/lib/supabase/env";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { closeRejectedFreeInviteNutritionistAccount } from "@/lib/free-invite-lifecycle";
 import { idSchema } from "@/lib/validation";
 
 const schema = z.object({
@@ -129,6 +130,13 @@ export async function reviewNutritionEducationCapability(
           ? error.message
           : "That review could not be saved.",
     };
+  if (!parsed.data.approve) {
+    const closure = await closeRejectedFreeInviteNutritionistAccount(target.coach_id);
+    if (!closure.ok) {
+      revalidatePath("/admin/credentials");
+      return { error: "The rejection was saved, but account closure is still retrying." };
+    }
+  }
   revalidatePath("/admin/credentials");
   revalidatePath("/coaches");
   revalidatePath("/nutrition");

@@ -50,6 +50,12 @@ describe("primaryNav", () => {
 });
 
 describe("menus", () => {
+  it("lists Free Invites and operational comps for admins", () => {
+    const adminLinks = ADMIN_NAV.groups.flatMap((group) => group.items).map((entry) => entry.href);
+    expect(adminLinks).toContain("/admin/invites");
+    expect(adminLinks).toContain("/admin/revenue");
+  });
+
   it("never lists a page twice for a role", () => {
     for (const role of roles) {
       const hrefs = [

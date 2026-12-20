@@ -19,6 +19,10 @@ export const getCurrentAccount = cache(async () => {
   } = await supabase.auth.getUser();
 
   if (!user) return null;
+  // A nutritionist-only Free Invite rejection closes the account without deleting its profile,
+  // Connect history, or payout records. Auth metadata is server-owned; the shared account loader
+  // blocks requests made with an already-issued access token as soon as the closure is recorded.
+  if (user.app_metadata?.gymx2_free_invite_account_closed === true) return null;
 
   const { data: profile, error } = await supabase
     .from("profiles")

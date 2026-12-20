@@ -38,7 +38,13 @@ export type PlatformPortalKind = keyof typeof PORTAL_CONFIGURATION_ENV;
 
 // Where Stripe returns after a checkout. A professional applicant always returns to professional
 // registration, never to the Member plan page.
-export function platformCheckoutReturnPaths(tier: PlatformTier) {
+export function platformCheckoutReturnPaths(tier: PlatformTier, memberRegistrationReturn = false) {
+  if (memberRegistrationReturn && tier === "regular") {
+    return {
+      success: "/signup/member-checkout?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
+      cancel: "/signup/member-checkout?checkout=cancelled",
+    };
+  }
   const base = isProfessionalTier(tier) ? "/join" : "/membership";
   return {
     success: `${base}?checkout=complete&session_id={CHECKOUT_SESSION_ID}`,
@@ -56,6 +62,10 @@ export type PlatformMembershipRow = {
   status: PlatformSubscriptionStatus;
   current_period_end: string;
   cancel_at_period_end: boolean;
+  cancel_at?: string | null;
+  free_invite_id?: string | null;
+  comp_ends_at?: string | null;
+  comp_is_lifetime?: boolean | null;
   last_event_created: number | null;
   last_event_id: string | null;
   state_revision: number;
@@ -116,7 +126,8 @@ export class PlatformMembershipError extends Error {
       | "subscription_unavailable"
       | "portal_unavailable"
       | "invalid_subscription"
-      | "account_deleting",
+      | "account_deleting"
+      | "consent_required",
   ) {
     super(code);
   }
@@ -159,6 +170,43 @@ function configuredPortalId(kind: PlatformPortalKind) {
 
 function customerId(customer: Stripe.Subscription["customer"]) {
   return typeof customer === "string" ? customer : customer.id;
+}
+
+async function assertNoPendingFreeInviteBilling(memberId: string) {
+  const { data, error } = await createAdminClient().rpc(
+    "service_has_pending_free_invite_billing",
+    { target_user_id: memberId },
+  );
+  if (error || typeof data !== "boolean" || data) {
+    throw new PlatformMembershipError("subscription_unavailable");
+  }
+}
+
+async function isActiveFreeInviteComp(
+  memberId: string,
+  row: PlatformMembershipRow,
+  subscription: Stripe.Subscription,
+) {
+  const inviteId = row.free_invite_id || subscription.metadata?.free_invite_id;
+  if (!inviteId) return false;
+  const { data, error } = await createAdminClient().rpc("service_get_free_invite_comp_marker", {
+    target_invite_id: inviteId,
+    target_subscription_id: subscription.id,
+  });
+  if (error) throw new PlatformMembershipError("subscription_unavailable");
+  const marker = Array.isArray(data) ? data[0] : data;
+  if (!marker) return false;
+  if (
+    marker.id !== inviteId || marker.redeemed_by !== memberId ||
+    marker.stripe_subscription_id !== subscription.id
+  ) throw new PlatformMembershipError("invalid_subscription");
+  if (marker.status !== "active_comp") return false;
+  const effectiveEndAt = marker.early_end_at ?? marker.comp_ends_at;
+  if (effectiveEndAt === null || effectiveEndAt === undefined) {
+    return marker.is_lifetime === true;
+  }
+  const effectiveEndMs = Date.parse(effectiveEndAt);
+  return Number.isFinite(effectiveEndMs) && effectiveEndMs > Date.now();
 }
 
 function firstSubscriptionPrice(subscription: Stripe.Subscription) {
@@ -639,6 +687,99 @@ export async function confirmPlatformCheckout(
   }
 }
 
+// A pre-verification Member checkout needs a positive paid base-plan invoice. The general
+// confirmation above also accepts no-payment-required sessions created by existing promotions.
+export async function confirmPaidRegularMemberCheckout(sessionId: string, memberId: string) {
+  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return false;
+  const regularPriceId = configuredPriceIds().regular;
+  if (!regularPriceId) return false;
+  try {
+    const stripe = getStripe();
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (
+      session.mode !== "subscription" || session.status !== "complete" ||
+      session.payment_status !== "paid" || session.metadata?.kind !== "platform_membership" ||
+      session.metadata.member_id !== memberId || session.metadata.tier !== "regular" ||
+      session.metadata.free_invite_id || session.client_reference_id !== memberId
+    ) return false;
+    const requestId = idSchema.safeParse(session.metadata.checkout_request_id);
+    const subscriptionId = typeof session.subscription === "string"
+      ? session.subscription
+      : session.subscription?.id;
+    if (!requestId.success || !subscriptionId) return false;
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId, {
+      expand: ["latest_invoice"],
+    });
+    if (
+      subscription.metadata?.kind !== "platform_membership" ||
+      subscription.metadata.member_id !== memberId || subscription.metadata.tier !== "regular" ||
+      subscription.metadata.free_invite_id || subscription.status !== "active"
+    ) return false;
+    const item = subscription.items.data.find((candidate) => candidate.price.id === regularPriceId);
+    if (!item || subscription.items.data.length !== 1 || (item.quantity ?? 1) !== 1) return false;
+    const invoiceRef = subscription.latest_invoice;
+    const invoiceId = typeof invoiceRef === "string" ? invoiceRef : invoiceRef?.id;
+    if (!invoiceId) return false;
+    const invoice = typeof invoiceRef === "string"
+      ? await stripe.invoices.retrieve(invoiceRef, { expand: ["lines.data"] })
+      : invoiceRef;
+    if (!invoice) return false;
+    const subscriptionCustomer = typeof subscription.customer === "string"
+      ? subscription.customer
+      : subscription.customer.id;
+    const invoiceCustomer = typeof invoice.customer === "string"
+      ? invoice.customer
+      : invoice.customer?.id;
+    const invoiceSubscription = invoice.parent?.subscription_details?.subscription;
+    const invoiceSubscriptionId = typeof invoiceSubscription === "string"
+      ? invoiceSubscription
+      : invoiceSubscription?.id;
+    if (
+      invoice.status !== "paid" || invoice.amount_paid <= 0 || invoice.currency !== "usd" ||
+      invoiceSubscriptionId !== subscription.id || invoiceCustomer !== subscriptionCustomer
+    ) return false;
+    const matches = (line: Stripe.InvoiceLineItem) => {
+      const details = line.parent?.type === "subscription_item_details"
+        ? line.parent.subscription_item_details
+        : null;
+      if (
+        line.quantity !== 1 || !details || details.subscription !== subscription.id ||
+        details.subscription_item !== item.id || line.pricing?.type !== "price_details" ||
+        line.pricing.price_details?.price !== regularPriceId ||
+        line.period.start !== item.current_period_start || line.period.end !== item.current_period_end ||
+        !Number.isSafeInteger(line.amount)
+      ) return false;
+      const discounts = line.discount_amounts ?? [];
+      const credits = line.pretax_credit_amounts ?? [];
+      if ([...discounts, ...credits].some((entry) => !Number.isSafeInteger(entry.amount) || entry.amount < 0)) return false;
+      const net = line.amount - Math.max(
+        discounts.reduce((sum, entry) => sum + entry.amount, 0),
+        credits.reduce((sum, entry) => sum + entry.amount, 0),
+      );
+      return Number.isSafeInteger(net) && net > 0;
+    };
+    let positiveBasePaid = invoice.lines?.data.some(matches) ?? false;
+    if (!positiveBasePaid && invoice.lines?.has_more) {
+      let startingAfter = invoice.lines.data.at(-1)?.id;
+      for (let pageNumber = 0; pageNumber < 20 && !positiveBasePaid; pageNumber += 1) {
+        const page = await stripe.invoices.listLineItems(invoice.id, {
+          limit: 100,
+          ...(startingAfter ? { starting_after: startingAfter } : {}),
+        });
+        positiveBasePaid = page.data.some(matches);
+        if (!page.has_more || page.data.length === 0) break;
+        startingAfter = page.data.at(-1)?.id;
+      }
+    }
+    if (!positiveBasePaid || !(await confirmPlatformCheckout(sessionId, memberId))) return false;
+    const billing = await getPlatformBillingState(memberId);
+    return billing.ok && billing.state.activeSubscription?.tier === "regular" &&
+      billing.state.activeSubscription.stripe_subscription_id === subscription.id;
+  } catch {
+    return false;
+  }
+}
+
 // Used after a Stripe-hosted plan change or cancellation returns to the account page. The database
 // revision is read before Stripe is queried and used as a compare-and-swap fence. URL parameters
 // only request this check; they never grant access.
@@ -767,16 +908,24 @@ type CheckoutReservation = {
 export async function createPlatformCheckoutSession(
   member: { id: string; email: string },
   tier: PlatformTier,
+  options?: { memberConsent: boolean; mediaPlusConsent: boolean; memberRegistrationReturn?: boolean },
 ) {
-  return createPlatformCheckoutSessionAttempt(member, tier, 0);
+  return createPlatformCheckoutSessionAttempt(member, tier, options, 0);
 }
 
 async function createPlatformCheckoutSessionAttempt(
   member: { id: string; email: string },
   tier: PlatformTier,
+  options: { memberConsent: boolean; mediaPlusConsent: boolean; memberRegistrationReturn?: boolean } | undefined,
   expiryRetries: number,
 ) {
+  if (options && !options.memberConsent) throw new PlatformMembershipError("consent_required");
+  if (options?.mediaPlusConsent) throw new PlatformMembershipError("invalid_subscription");
+  if (options?.memberRegistrationReturn && tier !== "regular") {
+    throw new PlatformMembershipError("invalid_subscription");
+  }
   const price = await verifiedStripePrice(tier);
+  await assertNoPendingFreeInviteBilling(member.id);
   let billing = await getPlatformBillingState(member.id);
   if (!billing.ok) throw new PlatformMembershipError("checkout_failed");
   if (
@@ -883,7 +1032,7 @@ async function createPlatformCheckoutSessionAttempt(
         null,
       );
       if (released && expiryRetries === 0) {
-        return createPlatformCheckoutSessionAttempt(member, tier, 1);
+        return createPlatformCheckoutSessionAttempt(member, tier, options, 1);
       }
       throw new PlatformMembershipError("checkout_pending");
     }
@@ -913,7 +1062,7 @@ async function createPlatformCheckoutSessionAttempt(
         session.id,
       );
       if (released && expiryRetries === 0) {
-        return createPlatformCheckoutSessionAttempt(member, tier, 1);
+        return createPlatformCheckoutSessionAttempt(member, tier, options, 1);
       }
       throw new PlatformMembershipError("checkout_pending");
     }
@@ -936,7 +1085,7 @@ async function createPlatformCheckoutSessionAttempt(
         );
       }
       if (cleanup === "expired" && expiryRetries === 0) {
-        return createPlatformCheckoutSessionAttempt(member, tier, 1);
+        return createPlatformCheckoutSessionAttempt(member, tier, options, 1);
       }
       if (await platformAccountDeleting(member.id)) {
         throw new PlatformMembershipError("account_deleting");
@@ -1050,8 +1199,8 @@ async function createPlatformCheckoutSessionAttempt(
     ...(billing.state.latestSubscription?.stripe_customer_id
       ? { customer: billing.state.latestSubscription.stripe_customer_id }
       : {}),
-    success_url: `${getSiteUrl()}${platformCheckoutReturnPaths(tier).success}`,
-    cancel_url: `${getSiteUrl()}${platformCheckoutReturnPaths(tier).cancel}`,
+    success_url: `${getSiteUrl()}${platformCheckoutReturnPaths(tier, options?.memberRegistrationReturn).success}`,
+    cancel_url: `${getSiteUrl()}${platformCheckoutReturnPaths(tier, options?.memberRegistrationReturn).cancel}`,
     expires_at: Math.floor(reservationExpiry / 1000),
     metadata,
     subscription_data: { metadata },
@@ -1099,7 +1248,7 @@ async function createPlatformCheckoutSessionAttempt(
       );
     }
     if (cleanup === "expired" && expiryRetries === 0) {
-      return createPlatformCheckoutSessionAttempt(member, tier, 1);
+      return createPlatformCheckoutSessionAttempt(member, tier, options, 1);
     }
     if (await platformAccountDeleting(member.id)) {
       throw new PlatformMembershipError("account_deleting");
@@ -1255,17 +1404,37 @@ export async function createPlatformBillingPortalSession(
   const requestedConfiguration = configuredPortalId(
     options.portal ?? (options.allowRegularPlan ? "member" : "premium"),
   );
+  await assertNoPendingFreeInviteBilling(memberId);
   const current =
     intent.type === "manage"
       ? await getLatestOwnedStripeSubscription(memberId)
       : await getOwnedCurrentStripeSubscription(memberId);
+  const activeFreeInviteComp = await isActiveFreeInviteComp(
+    memberId,
+    current.row,
+    current.subscription,
+  );
+  if (activeFreeInviteComp && intent.type !== "manage") {
+    // Stripe cancellation and plan changes could remove the comp before its exact promised end.
+    throw new PlatformMembershipError("portal_unavailable");
+  }
   // A Coach subscription always uses the Coach portal, which never offers the Member plans.
   const configuration =
     isProfessionalTier(current.tier) ? configuredPortalId("professional") : requestedConfiguration;
   const returnUrl = `${getSiteUrl()}${options.returnPath ?? "/membership"}`;
   let flowData: Stripe.BillingPortal.SessionCreateParams.FlowData | undefined;
 
-  if (intent.type === "cancel") {
+  if (activeFreeInviteComp) {
+    // Stripe's payment_method_update deep link hides navigation to the rest of the portal.
+    // Reference: https://docs.stripe.com/customer-management/portal-deep-links
+    flowData = {
+      type: "payment_method_update",
+      after_completion: {
+        type: "redirect",
+        redirect: { return_url: `${returnUrl}?plan=updated` },
+      },
+    };
+  } else if (intent.type === "cancel") {
     flowData = {
       type: "subscription_cancel",
       after_completion: {
@@ -1316,7 +1485,11 @@ export async function createCoachNutritionUpgradePortalSession(memberId: string)
   // This dedicated configuration must allow only the combined monthly price. Fail closed before
   // Stripe access if the operator has not configured that restricted hosted flow.
   const configuration = configuredPortalId("professionalUpgrade");
+  await assertNoPendingFreeInviteBilling(memberId);
   const current = await getLatestOwnedStripeSubscription(memberId);
+  if (await isActiveFreeInviteComp(memberId, current.row, current.subscription)) {
+    throw new PlatformMembershipError("portal_unavailable");
+  }
 
   if (current.tier === "coach_nutritionist") {
     throw new PlatformMembershipError("already_entitled");
@@ -1369,7 +1542,11 @@ export async function createCoachNutritionUpgradePortalSession(memberId: string)
   }
 }
 export async function resumePlatformMembership(memberId: string) {
+  await assertNoPendingFreeInviteBilling(memberId);
   const current = await getOwnedCurrentStripeSubscription(memberId);
+  if (await isActiveFreeInviteComp(memberId, current.row, current.subscription)) {
+    throw new PlatformMembershipError("portal_unavailable");
+  }
   if (!current.subscription.cancel_at_period_end) {
     return false;
   }

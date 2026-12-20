@@ -106,4 +106,16 @@ describe("getCurrentAccount profile projection", () => {
     expect(mocks.from).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
+
+  it("blocks a nutritionist-only invite account closed by trusted auth metadata", async () => {
+    mocks.user = {
+      id: "owner-id",
+      email: "owner@example.test",
+      app_metadata: { gymx2_free_invite_account_closed: true },
+    } as typeof mocks.user;
+
+    await expect(getCurrentAccount()).resolves.toBeNull();
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
 });

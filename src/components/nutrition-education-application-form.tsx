@@ -5,12 +5,22 @@ import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import { T, useTr } from "@/i18n/t";
 import { NUTRITION_CLASSIFICATIONS, US_STATES } from "@/lib/credentials";
 import { applyForNutritionEducation } from "@/app/(app)/nutrition/actions";
+import type { ActionState } from "@/lib/types";
 
-export function NutritionEducationApplicationForm() {
+type ApplicationAction = (
+  state: ActionState,
+  formData: FormData,
+) => Promise<ActionState>;
+
+export function NutritionEducationApplicationForm({
+  action = applyForNutritionEducation,
+}: {
+  action?: ApplicationAction;
+}) {
   const tr = useTr();
   const [classification, setClassification] = useState<string>(NUTRITION_CLASSIFICATIONS[0].value);
   return (
-    <ActionForm action={applyForNutritionEducation} className="space-y-4">
+    <ActionForm action={action} className="space-y-4">
       <label className="block space-y-1.5">
         <span className="text-sm font-medium">{tr("Nutrition professional classification")}</span>
         <select

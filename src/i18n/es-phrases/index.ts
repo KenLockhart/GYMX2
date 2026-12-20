@@ -8,6 +8,7 @@ import { nutritionUpgrade } from "./nutrition-upgrade";
 import { coachTools } from "./coach-tools";
 import { coachToolsB } from "./coach-tools-b";
 import { emails } from "./emails";
+import { freeInvites } from "./free-invites";
 import { lists } from "./lists";
 import { memberPortal } from "./member-portal";
 import { nutritionCalculator } from "./nutrition-calculator";
@@ -24,6 +25,7 @@ const parts: Record<string, string>[] = [
   coachTools,
   coachToolsB,
   emails,
+  freeInvites,
   lists,
   memberPortal,
   nutritionCalculator,

@@ -9,6 +9,7 @@ import {
   PlatformMembershipError,
   resumePlatformMembership,
 } from "@/lib/platform-membership-server";
+import { cancelFreeInviteCompAtEnd, createFreeInviteExistingSetupCheckout } from "@/lib/free-invite-lifecycle";
 import { isMemberPlatformTier } from "@/lib/platform-memberships";
 import type { ActionState } from "@/lib/types";
 
@@ -93,6 +94,46 @@ export async function openPlatformBillingPortal(
   redirect(portalUrl);
 }
 
+export async function cancelFreeInviteComp(
+  _: ActionState,
+  _formData: FormData,
+): Promise<ActionState> {
+  void _;
+  void _formData;
+  const { profile } = await requireAuthenticatedAccount();
+  const result = await cancelFreeInviteCompAtEnd(profile.id);
+  if (!result.ok && result.error !== "invite_comp_cancellation_pending") {
+    return { error: "We couldn't schedule your membership to end with your comp. Please try again." };
+  }
+  revalidatePath("/membership");
+  revalidatePath("/", "layout");
+  return {
+    message: result.ok
+      ? "Your cancellation request is saved."
+      : "Your cancellation request is saved. Stripe confirmation is pending.",
+  };
+}
+
+export async function startFreeInviteExistingCardSetup(
+  _: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  void _;
+  const { profile } = await requireAuthenticatedAccount();
+  if (formData.get("free_invite_billing_consent") !== "on") {
+    return { error: "Confirm that the plan will bill monthly after the comp before adding a card." };
+  }
+  const result = await createFreeInviteExistingSetupCheckout({
+    userId: profile.id,
+    consent: true,
+    returnTo: "membership",
+  });
+  if (!result.ok) return { error: "We couldn't prepare the card setup. Refresh and try again." };
+  if (result.url) redirect(result.url);
+  revalidatePath("/membership");
+  revalidatePath("/", "layout");
+  return { message: "Your Free Invite membership is being activated." };
+}
 export async function resumePlatformPlan(
   _: ActionState,
   _formData: FormData,

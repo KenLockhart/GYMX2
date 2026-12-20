@@ -107,29 +107,31 @@ describe("signup verification entry", () => {
     expect(html).not.toContain('name="requested_professional_region"');
   });
 
-  it("shows all four monthly prices before account creation in English", () => {
+  it("shows the configured Member and professional monthly prices before account creation in English", () => {
     const text = visibleText(markup("en"));
 
-    expect(text).toContain("Basic $8.00 / month");
-    expect(text).toContain("Premium $24.95 / month");
+    expect(text).toContain("Member $8.00 / month");
+    expect(text).not.toContain("Basic $8.00 / month");
+    expect(text).not.toContain("Premium $24.95 / month");
     expect(text).toContain("$40.00 / month");
     expect(text).toContain("$50.00 / month");
     expect(text).toContain("Total $75.00 / month");
-    expect(text).toContain("Creating an account does not start a paid subscription.");
+    expect(text).toContain("GYMX2 will not send the verification email until the first payment is confirmed.");
     expect(text.indexOf("Total $75.00 / month")).toBeLessThan(
-      text.indexOf("Create account"),
+      text.indexOf("Continue to secure checkout"),
     );
   });
 
-  it("localizes the monthly prices and notice in Spanish", () => {
+  it("localizes the configured Member and professional monthly prices in Spanish", () => {
     const text = visibleText(markup("es"));
 
-    expect(text).toContain("Básico $8.00 / mes");
-    expect(text).toContain("Premium $24.95 / mes");
+    expect(text).toContain("Miembro $8.00 / mes");
+    expect(text).not.toContain("Básico $8.00 / mes");
+    expect(text).not.toContain("Premium $24.95 / mes");
     expect(text).toContain("$40.00 / mes");
     expect(text).toContain("$50.00 / mes");
     expect(text).toContain("Total $75.00 / mes");
-    expect(text).toContain("Crear una cuenta no inicia una suscripción de pago.");
+    expect(text).toContain("GYMX2 no enviará el correo de verificación hasta confirmar el primer pago.");
   });
 
   it("explains the Nutritionist request in Spanish", () => {

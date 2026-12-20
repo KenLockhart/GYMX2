@@ -285,6 +285,7 @@ export const ADMIN_NAV: { overview: NavItem; groups: NavGroup[] } = {
       title: "People",
       items: [
         item("/admin/users", "Members and roles", "users"),
+        item("/admin/invites", "Free Invites", "users"),
         item("/admin/affiliates", "Affiliates", "affiliates"),
         item("/admin/coach-profiles", "Coach profiles", "coachProfile"),
         item("/admin/credentials", "Credentials", "credentials"),
@@ -314,7 +315,10 @@ export const ADMIN_NAV: { overview: NavItem; groups: NavGroup[] } = {
     },
     {
       title: "Commerce",
-      items: [item("/armory/sales", "Armory sales", "sales")],
+      items: [
+        item("/admin/revenue", "Revenue and comps", "sales"),
+        item("/armory/sales", "Armory sales", "sales"),
+      ],
     },
   ],
 };

@@ -41,7 +41,7 @@ describe("safeRedirectPath", () => {
 });
 
 describe("emailLinkTypeSchema", () => {
-  it.each(["email", "recovery"])("accepts %s", (type) => {
+  it.each(["email", "recovery", "email_change"])("accepts %s", (type) => {
     expect(emailLinkTypeSchema.safeParse(type).success).toBe(true);
   });
 

@@ -55,8 +55,16 @@ export async function recordClick(affiliateId: string) {
 export async function attributeSignup(newUserId: string, code: string) {
   const affiliate = await findApprovedAffiliate(code);
   if (!affiliate || affiliate.user_id === newUserId) return;
+  const db = createAdminClient();
+  const { data: excluded, error: exclusionError } = await db.rpc(
+    "service_is_free_invite_customer_excluded",
+    { target_user_id: newUserId },
+  );
+  // The database trigger is the durable enforcement. Skip here as well so a known comp
+  // customer never generates a referral attribution attempt.
+  if (exclusionError || excluded !== false) return;
   const settings = await loadProgramSettings();
-  const { error } = await createAdminClient()
+  const { error } = await db
     .from("referrals")
     .insert({
       referred_user_id: newUserId,
@@ -324,6 +332,17 @@ async function calculateAffiliateCommissionResult(
   }
   if (purchase.refunded_at) {
     return affiliateResult("no_op", "affiliate_superseded_by_refund", "not_applicable");
+  }
+
+  const { data: excluded, error: exclusionError } = await db.rpc(
+    "service_is_free_invite_customer_excluded",
+    { target_user_id: purchase.member_id },
+  );
+  if (exclusionError || typeof excluded !== "boolean") {
+    return commissionReview("affiliate_eligibility_unresolved");
+  }
+  if (excluded) {
+    return affiliateResult("no_op", "affiliate_purchase_ineligible", "not_applicable");
   }
 
   const { data: eligibility, error: eligibilityError } = await db.rpc(

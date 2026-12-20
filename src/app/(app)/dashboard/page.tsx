@@ -40,8 +40,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams?: Promise<DashboardSearchParams>;
-} = {}) {
+  searchParams: Promise<DashboardSearchParams>;
+}) {
   const { profile } = await requireAccount();
   const t = await getT();
   const d = t.dashboard;
@@ -92,9 +92,7 @@ export default async function DashboardPage({
     if (workspaceIdentity?.workspaceKind === "joint") {
       const emptySearchParams: DashboardSearchParams = {};
       const [params, coachAccess] = await Promise.all([
-        (searchParams ?? Promise.resolve(emptySearchParams)).catch(
-          () => emptySearchParams,
-        ),
+        searchParams.catch(() => emptySearchParams),
         hasTrainerCapability(profile.id).catch(() => false),
       ]);
       const view = resolveCombinedDashboardView(params.view);
