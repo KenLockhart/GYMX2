@@ -169,6 +169,33 @@ export const nutritionistWorkspace: Record<string, string> = {
   "You can use this food in your own recipes now. Catalog submission is optional and requires a confirmed single ingredient and current Nutritionist review access.":
     "Ya puedes usar este alimento en tus recetas. Enviarlo al catálogo es opcional y requiere un ingrediente único confirmado y acceso de revisión de nutricionista vigente.",
   "Submit this revision for catalog review": "Enviar esta revisión a revisión del catálogo",
+  "Admin allergen review": "Revisión administrativa de alérgenos",
+  "Select the allergens present in this exact revision. Leave all unchecked only after confirming none are listed.":
+    "Selecciona los alérgenos presentes en esta revisión exacta. Deja todo sin marcar solo después de confirmar que no hay ninguno.",
+  "I reviewed the allergen facts for this exact revision.": "Revisé la información sobre alérgenos de esta revisión exacta.",
+  "Review request": "Solicitud de revisión",
+  "Current allergen status:": "Estado actual de los alérgenos:",
+  "Gram portions:": "Porciones en gramos:",
+  "Admin category decision": "Decisión administrativa de categoría",
+  "Produce type if applicable": "Tipo de producto fresco, si corresponde",
+  "Not produce / choose if needed": "No es un producto fresco / elige si corresponde",
+  "I confirm this exact revision is one ingredient in its natural form.":
+    "Confirmo que esta revisión exacta contiene un solo ingrediente en su forma natural.",
+  "Nutritionist category:": "Categoría de nutricionista:",
+  "The submitted revision requires a single-ingredient confirmation before it enters this review queue.":
+    "Antes de aparecer en esta cola, se debe confirmar que la revisión enviada corresponde a un solo ingrediente.",
+  "Approve exact revision": "Aprobar la revisión exacta",
+  "Reject revision": "Rechazar la revisión",
+  "Admin · Nutrition governance": "Administración · gobernanza nutricional",
+  "Whole-food catalog review": "Revisión del catálogo de alimentos integrales",
+  "Review one immutable catalog revision at a time. Decisions here govern shared catalog facts; this page does not create recipes or edit anyone’s private foods.":
+    "Revisa una sola revisión inmutable del catálogo a la vez. Las decisiones que tomes aquí rigen los datos compartidos; esta página no crea recetas ni modifica los alimentos privados de nadie.",
+  "Category filter": "Filtro de categoría",
+  "Filter queue": "Filtrar la cola",
+  "The catalog review queue is unavailable. No empty queue is being reported.":
+    "La cola de revisión del catálogo no está disponible. Esto no significa que esté vacía.",
+  "No catalog reviews matched this page.": "No hay revisiones del catálogo que coincidan con esta página.",
+  "Reason": "Motivo",
   "Whole-food catalog": "Catálogo de alimentos integrales",
   "Search reviewed USDA foods and your own private or pending entries. Shared USDA foods become recipe-ready after you add a private snapshot to My Foods.":
     "Busca alimentos USDA revisados y tus entradas privadas o pendientes. Los alimentos USDA compartidos se pueden usar en recetas cuando añades una copia privada a Mis alimentos.",

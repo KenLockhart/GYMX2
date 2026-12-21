@@ -132,7 +132,7 @@ export const setRoleSchema = z.object({
   ]),
 });
 
-export const emailLinkTypeSchema = z.enum(["email", "recovery"]);
+export const emailLinkTypeSchema = z.enum(["email", "recovery", "email_change"]);
 
 const taskOrVideoTitle = z
   .string()

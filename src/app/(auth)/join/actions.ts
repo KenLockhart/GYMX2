@@ -1,9 +1,14 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getApplicantPlan, getCoachActivation, getCurrentAccount } from "@/lib/auth";
 import { PROFESSIONAL_JOIN_PATH } from "@/lib/coach-registration";
 import { readCoachRegistrationApplicant } from "@/lib/coach-registration-server";
+import {
+  cancelFreeInviteCompAtEnd,
+  createFreeInviteExistingSetupCheckout,
+} from "@/lib/free-invite-lifecycle";
 import {
   createPlatformBillingPortalSession,
   createPlatformCheckoutSession,
@@ -61,14 +66,20 @@ async function professionalPayer() {
 // checkout per account and refuses a second subscription, so repeated clicks never double-charge.
 export async function startCoachCheckout(
   _: ActionState,
-  _formData: FormData,
+  formData: FormData,
 ): Promise<ActionState> {
-  void _formData;
+  if (formData.get("membership_consent") !== "on") {
+    return { error: "Confirm the monthly membership payment before continuing." };
+  }
   const payer = await professionalPayer();
   if (!payer) return { error: "Start professional registration from the signup page." };
   let checkoutUrl: string;
   try {
-    checkoutUrl = await createPlatformCheckoutSession({ id: payer.id, email: payer.email }, payer.plan);
+    checkoutUrl = await createPlatformCheckoutSession(
+      { id: payer.id, email: payer.email },
+      payer.plan,
+      { memberConsent: true, mediaPlusConsent: false },
+    );
   } catch (error) {
     return { error: checkoutMessage(error) };
   }
@@ -95,4 +106,48 @@ export async function openCoachBilling(
     return { error: checkoutMessage(error) };
   }
   redirect(portalUrl);
+}
+
+export async function cancelCoachFreeInviteComp(
+  _: ActionState,
+  _formData: FormData,
+): Promise<ActionState> {
+  void _formData;
+  const account = await getCurrentAccount();
+  if (!account) redirect(`/login?next=${encodeURIComponent(PROFESSIONAL_JOIN_PATH)}`);
+  const result = await cancelFreeInviteCompAtEnd(account.profile.id);
+  if (!result.ok && result.error !== "invite_comp_cancellation_pending") {
+    return { error: "We couldn't schedule your membership to end with the comp. Please try again." };
+  }
+  revalidatePath(PROFESSIONAL_JOIN_PATH);
+  revalidatePath("/membership");
+  return {
+    message: result.ok
+      ? "Your cancellation request is saved."
+      : "Your cancellation request is saved. Stripe confirmation is pending.",
+  };
+}
+
+export async function startFreeInviteExistingCardSetupForApplicant(
+  _: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  if (formData.get("free_invite_billing_consent") !== "on") {
+    return { error: "Confirm that the plan will bill monthly after the comp before adding a card." };
+  }
+  const account = await getCurrentAccount();
+  if (!account) redirect(`/login?next=${encodeURIComponent(PROFESSIONAL_JOIN_PATH)}`);
+  if (!await getApplicantPlan(account.profile)) {
+    return { error: "This Free Invite setup is only available to your professional applicant account." };
+  }
+  const result = await createFreeInviteExistingSetupCheckout({
+    userId: account.profile.id,
+    consent: true,
+    returnTo: "join",
+  });
+  if (!result.ok) return { error: "We couldn't prepare the card setup. Refresh and try again." };
+  if (result.url) redirect(result.url);
+  revalidatePath(PROFESSIONAL_JOIN_PATH);
+  revalidatePath("/membership");
+  return { message: "Your Free Invite membership is being activated." };
 }

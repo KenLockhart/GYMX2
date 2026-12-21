@@ -73,3 +73,7 @@ This repository is public, so anyone can read what is committed.
 - Keep keys and passwords in `.env.local` or the hosting provider's settings.
 - Never commit member data, paid ebooks or private videos.
 - Never put the Supabase secret or service role key in a `NEXT_PUBLIC_` setting.
+
+## Free Invites
+
+See [docs/free-invites.md](docs/free-invites.md) for operating guidance. Before enabling, configure the Stripe platform price IDs, bootstrap an explicit application Owner, and configure Supabase Auth Send Email Hook at /api/auth/send-email-hook with SEND_EMAIL_HOOK_SECRET and a working RESEND_API_KEY. Set GYMX2_AUTH_EMAIL_HOOK_READY=true only after the signed hook is configured and verified.

@@ -5,6 +5,10 @@ import { recordMembershipInvoice, syncSubscription, syncSubscriptionById } from 
 import { recordRefundFromCharge } from "@/lib/refunds";
 import { getStripe } from "@/lib/stripe";
 import {
+  recordFreeInviteConversionForInvoice,
+  reconcileCanceledFreeInviteSubscription,
+} from "@/lib/free-invite-lifecycle";
+import {
   releasePlatformCheckout,
   syncPlatformSubscriptionById,
 } from "@/lib/platform-membership-server";
@@ -197,6 +201,9 @@ async function dispatchStripeEventResponse(event: Stripe.Event) {
           id: event.id,
           created: event.created,
         });
+        if (event.type === "customer.subscription.deleted" && subscription.metadata.free_invite_id) {
+          await reconcileCanceledFreeInviteSubscription(subscription.id, subscription.metadata.free_invite_id);
+        }
       } else {
         await syncSubscription(subscription);
       }
@@ -214,6 +221,9 @@ async function dispatchStripeEventResponse(event: Stripe.Event) {
           id: event.id,
           created: event.created,
         });
+        if (event.type === "invoice.paid" && subscriptionMetadata.free_invite_id) {
+          await recordFreeInviteConversionForInvoice(invoice, subscriptionId);
+        }
         return NextResponse.json({ received: true });
       }
       if (event.type === "invoice.payment_failed") {

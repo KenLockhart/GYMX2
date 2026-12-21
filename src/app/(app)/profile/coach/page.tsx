@@ -13,6 +13,7 @@ import { getTr } from "@/i18n/server";
 import { NutritionistProfileWorkspace } from "@/components/nutritionist-profile-workspace";
 import { loadNutritionistWorkspaceIdentity } from "@/lib/nutritionist-workspace-server";
 import { nutritionWorkspaceReview, type NutritionWorkspaceCapability } from "@/lib/nutritionist-workspace";
+import { getFreeInviteRoleAdditions } from "@/lib/free-invites";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTr())("Your coach profile") };
@@ -46,8 +47,18 @@ export default async function CoachProfileEditorPage({
     loadPayoutStatus(profile.id, { refresh: true }),
   ]);
   const activation = await getCoachActivation(profile.id);
+  const roleAdditionResult = identity.nutritionistOnly
+    ? await getFreeInviteRoleAdditions()
+    : null;
+  const fitnessAdditionNeedsReview = Boolean(
+    roleAdditionResult?.ok && roleAdditionResult.data.some((addition) =>
+      addition.missingCapability === "fitness_training" && addition.state !== "approved",
+    ),
+  );
+  const showFitnessCredentials = identity.nutritionistOnly &&
+    fitnessAdditionNeedsReview && params.tab === "coach-credentials";
   if (identity.nutritionistOnly && params.tab === "payouts") redirect("/armory/payouts");
-  if (identity.nutritionistOnly && !capabilityResult.error) {
+  if (identity.nutritionistOnly && !capabilityResult.error && !showFitnessCredentials) {
     const review = nutritionWorkspaceReview(
       (capabilityResult.data ?? []) as unknown as NutritionWorkspaceCapability[],
       profile.id,
@@ -71,6 +82,11 @@ export default async function CoachProfileEditorPage({
   }
   return (
     <>
+      {showFitnessCredentials && (
+        <p role="status" className="mb-6 rounded-lg border border-accent bg-surface p-4 text-sm">
+          <T>Your nutrition profile is already set up. Use the qualifications section to add or update Coach credentials for the separate capability review.</T>
+        </p>
+      )}
       {activation && !activation.activated_at && (
         <p role="status" className="mb-6 rounded-lg border border-accent bg-surface p-4 text-sm">
           <T>Coach onboarding: complete your profile, services and professional details, then choose Finish onboarding and go live. Credentials are optional and are reviewed separately; you can add them now or later.</T>{" "}
@@ -101,7 +117,7 @@ export default async function CoachProfileEditorPage({
         initialCredentials={credentials}
         payouts={<PayoutSetupPanel status={payoutStatus} returnTo="profile" />}
         payoutsReady={payoutStatus?.charges_enabled === true}
-        initialStep={params.tab}
+        initialStep={params.tab === "coach-credentials" ? "credentials" : params.tab}
         selfPublish={activation ? { activated: Boolean(activation.activated_at) } : undefined}
       />
     </>

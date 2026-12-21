@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run",
+    "test": "npm run test:unit && npm run test:scripts",
+    "test:unit": "vitest run src --maxWorkers=2",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "test:db": "supabase test db"
   },
   "dependencies": {
@@ -22,6 +24,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "sharp": "0.35.5",
+    "standardwebhooks": "1.0.0",
     "stripe": "^19.3.0",
     "tus-js-client": "4.3.1",
     "web-push": "3.6.7",
@@ -37,6 +40,12 @@
     "eslint-config-next": "16.4.5",
     "tailwindcss": "^4",
     "typescript": "^5",
+    "vite": "^8.3.7",
     "vitest": "^5.1.0"
+  },
+  "overrides": {
+    "@cloudflare/realtimekit@2.0.4": {
+      "uuid": "11.1.1"
+    }
   }
 }

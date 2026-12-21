@@ -20,11 +20,31 @@ import {
   coachMembershipStatus,
   readCoachRegistrationApplicant,
 } from "@/lib/coach-registration-server";
-import { confirmPlatformCheckout } from "@/lib/platform-membership-server";
+import {
+  confirmPlatformCheckout,
+  getPlatformBillingState,
+} from "@/lib/platform-membership-server";
 import { platformPlan } from "@/lib/platform-memberships";
 import { createClient } from "@/lib/supabase/server";
 import { SignupForm } from "../signup/signup-form";
-import { openCoachBilling, startCoachCheckout } from "./actions";
+import {
+  completeFreeInviteExistingSetup,
+  loadFreeInviteCompMarker,
+  getPendingFreeInviteExistingSetupState,
+} from "@/lib/free-invite-lifecycle";
+import {
+  canCancelActiveFreeInviteComp,
+  getFreeInviteEffectiveEndAt,
+  getVerifiedActiveFreeInviteComp,
+  hasFreeInviteProviderCancellation,
+  hasFreeInviteUserCancellation,
+} from "@/lib/free-invite-membership-state";
+import {
+  cancelCoachFreeInviteComp,
+  openCoachBilling,
+  startCoachCheckout,
+  startFreeInviteExistingCardSetupForApplicant,
+} from "./actions";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTr())("Professional registration") };
@@ -74,6 +94,14 @@ export default async function ProfessionalJoinPage({
     ? (activation ? (activation.plan ?? "coach") : await getApplicantPlan(account.profile))
     : (applicant?.plan ?? null);
 
+  const inviteSetupSessionId = one(params.free_invite_setup_session_id);
+  const inviteSetupReturn = account && inviteSetupSessionId
+    ? await completeFreeInviteExistingSetup({ userId: account.profile.id, sessionId: inviteSetupSessionId })
+    : null;
+  const pendingInviteSetup = account
+    ? await getPendingFreeInviteExistingSetupState(account.profile.id)
+    : null;
+
   // A Stripe return only asks for a server-side check of that exact session for this account.
   const sessionId = one(params.session_id);
   if (subjectId && one(params.checkout) === "complete" && sessionId) {
@@ -81,13 +109,62 @@ export default async function ProfessionalJoinPage({
   }
 
   const membership = subjectId && plan ? await coachMembershipStatus(subjectId, plan) : null;
+  const accountBilling = account ? await getPlatformBillingState(account.profile.id) : null;
+  const activeMembership = accountBilling?.ok ? accountBilling.state.activeSubscription : null;
+  const compMarker = activeMembership?.free_invite_id
+    ? await loadFreeInviteCompMarker(activeMembership.free_invite_id, activeMembership.stripe_subscription_id).catch(() => null)
+    : null;
+  const activeFreeInviteComp = getVerifiedActiveFreeInviteComp(
+    activeMembership,
+    compMarker,
+    account?.profile.id ?? "",
+  );
+  const freeInviteCompEnd = getFreeInviteEffectiveEndAt(activeFreeInviteComp);
+  const freeInviteCompCancellationRequested = hasFreeInviteUserCancellation(activeFreeInviteComp);
+  const freeInviteCompCancellationConfirmed = hasFreeInviteProviderCancellation(activeFreeInviteComp);
+  const freeInviteCompEndDate = freeInviteCompEnd
+    ? new Date(freeInviteCompEnd).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" })
+    : null;
+  const freeInviteCompPanel = activeFreeInviteComp ? (
+    <section className="mt-5 space-y-3 rounded-lg border border-border p-4">
+      <h2 className="text-lg font-semibold"><T>Free Invite membership</T></h2>
+      {freeInviteCompEndDate && freeInviteCompCancellationConfirmed ? (
+        <p role="status" className="text-sm text-muted">
+          {tr("Stripe confirmed your membership will end on {date}. You keep access through that date.", { date: freeInviteCompEndDate })}
+        </p>
+      ) : freeInviteCompEndDate && freeInviteCompCancellationRequested ? (
+        <p role="status" className="text-sm text-muted">
+          {tr("Your cancellation request is saved. You keep access through {date}; Stripe confirmation is pending.", { date: freeInviteCompEndDate })}
+        </p>
+      ) : freeInviteCompEndDate ? (
+        <>
+          <p className="text-sm text-muted">
+            {tr("Your comp ends on {date}; regular billing starts after that date. You can cancel now and keep access through the full comp.", { date: freeInviteCompEndDate })}
+          </p>
+          {canCancelActiveFreeInviteComp(activeFreeInviteComp) && (
+            <ActionForm
+              action={cancelCoachFreeInviteComp}
+              confirmMessage={tr("Schedule your membership to end with the comp on {date}? You will keep access through that date and won't be billed afterward.", { date: freeInviteCompEndDate })}
+            >
+              <SubmitButton pendingText={tr("Saving...")} className="btn-secondary">
+                <T>Cancel after free comp</T>
+              </SubmitButton>
+              <FormStatus />
+            </ActionForm>
+          )}
+        </>
+      ) : activeFreeInviteComp.is_lifetime ? (
+        <p className="text-sm text-muted"><T>Your membership has a lifetime Free Invite comp.</T></p>
+      ) : null}
+    </section>
+  ) : null;
   const step = coachJoinStep({
     signedIn: Boolean(account),
     hasRegistrationClaim: Boolean(applicant),
     role: account?.profile.role,
     applicant: Boolean(account && plan),
     activation,
-    paid: Boolean(membership?.paid),
+    paid: Boolean(membership?.paid || activeFreeInviteComp),
   });
 
   if (step === "signup") redirect("/signup?as=coach");
@@ -185,6 +262,7 @@ export default async function ProfessionalJoinPage({
             <T>Add credentials</T>
           </Link>
         </div>
+        {freeInviteCompPanel}
       </>
     );
   }
@@ -218,7 +296,42 @@ export default async function ProfessionalJoinPage({
             : tr("Your public profile is hidden until your membership is paid. Your professional tools still work.")}
         </p>
       )}
-      <section className="space-y-4">
+      {one(params.free_invite_setup) === "cancelled" && (
+        <p role="status" className="mb-4 rounded-lg border border-border p-3 text-sm">
+          <T>Your card wasn&apos;t added. Your Free Invite billing setup is still pending.</T>
+        </p>
+      )}
+      {inviteSetupReturn && (
+        <p role={inviteSetupReturn.ok ? "status" : "alert"} className="mb-4 rounded-lg border border-border p-3 text-sm">
+          {inviteSetupReturn.ok
+            ? <T>Your card was verified and your Free Invite membership is being activated.</T>
+            : <T>We couldn&apos;t verify that card setup. Your membership access has not changed; refresh and try again.</T>}
+        </p>
+      )}
+      {pendingInviteSetup && step === "payment" && (
+        <section className="mb-5 space-y-3 rounded-lg border border-accent p-4">
+          <h2 className="text-xl font-semibold"><T>Activate your Free Invite</T></h2>
+          <p className="text-sm text-muted">
+            <T>Add a card to activate your complimentary plan. The plan will automatically bill</T>{" "}
+            {formatMoney(pendingInviteSetup.monthlyPriceCents)}<T>/month after the comp ends. You can cancel before then and keep access through the full comp.</T>
+          </p>
+          {pendingInviteSetup.hasOpenSetup && (
+            <p className="text-sm text-muted"><T>A card setup is already open. Continue it to finish this Free Invite.</T></p>
+          )}
+          <ActionForm action={startFreeInviteExistingCardSetupForApplicant}>
+            <label className="flex gap-2 text-sm text-muted">
+              <input type="checkbox" name="free_invite_billing_consent" required />
+              <span><T>I agree to monthly billing of</T> {formatMoney(pendingInviteSetup.monthlyPriceCents)} <T>after my Free Invite comp ends until I cancel.</T></span>
+            </label>
+            <SubmitButton pendingText={tr("Opening...")} className="btn-primary w-full">
+              {pendingInviteSetup.ready ? <T>Finish activating Free Invite</T> : <T>Add card and activate Free Invite</T>}
+            </SubmitButton>
+            <FormStatus />
+          </ActionForm>
+        </section>
+      )}
+      {freeInviteCompPanel}
+      {!pendingInviteSetup && <section className="space-y-4">
         <div>
           <h2 className="text-2xl">{planLabel}</h2>
           <p className="text-2xl font-semibold">
@@ -263,7 +376,7 @@ export default async function ProfessionalJoinPage({
             </Link>
           </p>
         )}
-      </section>
+      </section>}
     </>
   );
 }

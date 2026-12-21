@@ -17,6 +17,9 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { loadCompletePages } from "@/lib/complete-pages";
+import { listFreeInviteRoleAdditions } from "@/lib/free-invites";
+import { FreeInviteFitnessAdditionDecision } from "@/components/free-invite-fitness-addition-decision";
+import { reviewFreeInviteFitnessAddition } from "./free-invite-role-actions";
 
 export const metadata: Metadata = { title: "Credential verification" };
 
@@ -43,6 +46,7 @@ type Row = {
 export default async function CredentialQueuePage() {
   await requireAdmin();
   const supabase = await createClient();
+  const roleAdditionResult = await listFreeInviteRoleAdditions();
   const columns =
     "id, coach_id, kind, organization, title, credential_number, issued_on, expires_on, professional_classification, jurisdiction_country, jurisdiction_region, document_path, status, verification_source, verified_at, updated_at, coach:profiles!coach_id(display_name)";
   const [{ data: pendingData, error: pendingError }, { data: recentData, error: recentError }] = await Promise.all([
@@ -93,6 +97,13 @@ export default async function CredentialQueuePage() {
     if (!latestApplications.has(reviewKey)) latestApplications.set(reviewKey, application);
   }
   const applications = applicationRead.error ? [] : [...latestApplications.values()];
+  const roleAdditions = roleAdditionResult.ok ? roleAdditionResult.data : [];
+  const fitnessRoleAdditions = roleAdditions.filter((row) =>
+    row.missingCapability === "fitness_training" && row.state === "pending_review",
+  );
+  const nutritionRoleAdditions = roleAdditions.filter((row) =>
+    row.missingCapability === "nutrition_education" && row.state === "pending_review",
+  );
   const applicationCoachIds = [...new Set(applications.map((app) => app.coach_id))];
   const { data: candidateData } = applicationCoachIds.length
     ? await supabase
@@ -161,6 +172,37 @@ export default async function CredentialQueuePage() {
           are private to admins.
         </p>
       </div>
+
+      <section className="space-y-4 rounded-2xl border border-accent/50 bg-accent/5 p-5">
+        <div>
+          <h2 className="text-3xl">Free plan capability additions ({fitnessRoleAdditions.length + nutritionRoleAdditions.length})</h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted">
+            These are separate from the free plan. Nutrition additions use the established nutrition credential review below. Fitness additions require an explicit Admin capability decision.
+          </p>
+        </div>
+        {!roleAdditionResult.ok ? (
+          <p role="alert" className="rounded-lg border border-danger bg-surface p-4 text-danger">Unable to load additional capability requests. Refresh before reviewing.</p>
+        ) : fitnessRoleAdditions.length === 0 && nutritionRoleAdditions.length === 0 ? (
+          <p className="rounded-lg border border-border bg-surface p-4 text-muted">No additional capability requests waiting.</p>
+        ) : (
+          <div className="space-y-4">
+            {nutritionRoleAdditions.length > 0 && (
+              <p className="rounded-lg border border-border bg-surface p-4 text-sm">
+                {nutritionRoleAdditions.length} nutrition capability {nutritionRoleAdditions.length === 1 ? "application is" : "applications are"} waiting in the existing review queue. <Link href="#nutrition-applications" className="text-link">Go to nutrition education applications</Link>.
+              </p>
+            )}
+            {fitnessRoleAdditions.map((addition) => (
+              <FreeInviteFitnessAdditionDecision
+                key={addition.inviteId}
+                inviteId={addition.inviteId}
+                userId={addition.userId}
+                email={addition.email}
+                action={reviewFreeInviteFitnessAddition}
+              />
+            ))}
+          </div>
+        )}
+      </section>
 
       <section className="space-y-3">
         <h2 className="text-3xl">Waiting ({pending.length})</h2>
@@ -247,7 +289,7 @@ export default async function CredentialQueuePage() {
         )}
       </section>
 
-      <section className="space-y-4">
+      <section id="nutrition-applications" className="space-y-4 scroll-mt-6">
         <div>
           <h2 className="text-3xl">Nutrition education applications ({applications.length})</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted">

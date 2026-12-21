@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireAccount: vi.fn(),
+  hasTrainerCapability: vi.fn(),
   createClient: vi.fn(),
   createAdminClient: vi.fn(),
   getT: vi.fn(),
@@ -13,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   tables: [] as string[],
 }));
 
-vi.mock("@/lib/auth", () => ({ requireAccount: mocks.requireAccount }));
+vi.mock("@/lib/auth", () => ({
+  requireAccount: mocks.requireAccount,
+  hasTrainerCapability: mocks.hasTrainerCapability,
+}));
 vi.mock("@/lib/member-intake-server", () => ({
   getMemberCoachIntakeClearance: mocks.getMemberCoachIntakeClearance,
 }));
@@ -148,6 +152,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.tables.length = 0;
   mocks.requireAccount.mockResolvedValue({ profile: { id: coachId, role: "coach" } });
+  mocks.hasTrainerCapability.mockResolvedValue(true);
   mocks.getMemberCoachIntakeClearance.mockResolvedValue("cleared");
   mocks.getT.mockResolvedValue({
     calendar: {
@@ -186,6 +191,15 @@ beforeEach(() => {
 });
 
 describe("live page mode selection", () => {
+  it("denies a Coach profile without an active trainer capability before reading the session", async () => {
+    mocks.hasTrainerCapability.mockResolvedValue(false);
+
+    await expect(LivePage({ params: Promise.resolve({ id: sessionId }) }))
+      .rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.hasTrainerCapability).toHaveBeenCalledWith(coachId);
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
   it("offers private video for a single pending invite without adding an RSVP gate", async () => {
     installData("broadcast");
 

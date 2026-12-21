@@ -53,10 +53,12 @@ function oneLine(value: string, max = 80) {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-type Block =
+export type EmailBlock =
   | { kind: "p"; text: string }
   | { kind: "lines"; lines: string[] }
   | { kind: "quote"; text: string };
+
+type Block = EmailBlock;
 
 function render({
   heading,
@@ -116,6 +118,31 @@ function build(
   parts: EmailParts,
 ): Email {
   return { subject: parts.subject, ...render(parts), key, vars, parts, locale };
+}
+
+// Builds one-off operational email with the standard GYMX2 shell. Keep these out
+// of the editable catalog when custom wording could alter a code or billing date.
+export function brandedEmail(input: {
+  locale?: Locale;
+  subject: string;
+  heading: string;
+  blocks: EmailBlock[];
+  button: { label: string; url: string };
+  footer: string;
+}): Email {
+  const parts: EmailParts = {
+    subject: input.subject,
+    heading: input.heading,
+    blocks: input.blocks,
+    button: input.button,
+    footer: input.footer,
+  };
+  return {
+    subject: parts.subject,
+    ...render(parts),
+    parts,
+    locale: input.locale,
+  };
 }
 
 // Swaps {placeholders} for this email's values; unknown ones are left as typed.

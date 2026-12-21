@@ -22,8 +22,22 @@ import { getApplicantPlan, requireAuthenticatedAccount } from "@/lib/auth";
 import {
   openPlatformBillingPortal,
   resumePlatformPlan,
+  startFreeInviteExistingCardSetup,
+  cancelFreeInviteComp,
   startPlatformCheckout,
 } from "./actions";
+import {
+  completeFreeInviteExistingSetup,
+  getPendingFreeInviteExistingSetupState,
+  loadFreeInviteCompMarker,
+} from "@/lib/free-invite-lifecycle";
+import {
+  canCancelActiveFreeInviteComp,
+  getFreeInviteEffectiveEndAt,
+  hasFreeInviteProviderCancellation,
+  getVerifiedActiveFreeInviteComp,
+  hasFreeInviteUserCancellation,
+} from "@/lib/free-invite-membership-state";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTr())("Platform membership") };
@@ -45,6 +59,7 @@ export default async function PlatformMembershipPage({
   const checkout = requestedValue(params.checkout);
   const portalReturn = requestedValue(params.plan);
   const sessionId = requestedValue(params.session_id);
+  const inviteSetupSessionId = requestedValue(params.free_invite_setup_session_id);
   const tr = await getTr();
   const locale = await getLocale();
 
@@ -55,6 +70,10 @@ export default async function PlatformMembershipPage({
   } else if (portalReturn === "updated" || portalReturn === "cancelled") {
     await reconcilePlatformMembership(profile.id).catch(() => false);
   }
+  const inviteSetupReturn = inviteSetupSessionId
+    ? await completeFreeInviteExistingSetup({ userId: profile.id, sessionId: inviteSetupSessionId })
+    : null;
+  const pendingInviteSetup = await getPendingFreeInviteExistingSetupState(profile.id);
 
   let billing = await getPlatformBillingState(profile.id);
   if (
@@ -73,8 +92,18 @@ export default async function PlatformMembershipPage({
   const checkoutAttempt = state?.checkoutAttempt ?? null;
   const accountCanChooseRegular = profile.role === "member";
 
-  const endDate = active?.current_period_end
-    ? new Date(active.current_period_end).toLocaleDateString(LOCALE_TAG[locale], {
+  const compMarker = active?.free_invite_id
+    ? await loadFreeInviteCompMarker(active.free_invite_id, active.stripe_subscription_id).catch(() => null)
+    : null;
+  const activeComp = getVerifiedActiveFreeInviteComp(active, compMarker, profile.id);
+  const hasActiveComp = Boolean(activeComp);
+  const compEnd = getFreeInviteEffectiveEndAt(activeComp);
+  const compCancellationRequested = hasFreeInviteUserCancellation(activeComp);
+  const compCancellationConfirmed = hasFreeInviteProviderCancellation(activeComp);
+  const lifetimeComp = Boolean(activeComp?.is_lifetime);
+  const scheduledEnd = hasActiveComp ? compEnd : active?.cancel_at ?? active?.current_period_end ?? null;
+  const endDate = scheduledEnd
+    ? new Date(scheduledEnd).toLocaleDateString(LOCALE_TAG[locale], {
         month: "long",
         day: "numeric",
         year: "numeric",
@@ -113,6 +142,18 @@ export default async function PlatformMembershipPage({
           <T>Checkout wasn&apos;t completed. No membership was created.</T>
         </p>
       )}
+      {requestedValue(params.free_invite_setup) === "cancelled" && (
+        <p role="status" className="rounded-lg border border-border bg-surface p-4">
+          <T>Your card wasn&apos;t added. Your Free Invite billing setup is still pending.</T>
+        </p>
+      )}
+      {inviteSetupReturn && (
+        <p role={inviteSetupReturn.ok ? "status" : "alert"} className="rounded-lg border border-border bg-surface p-4">
+          {inviteSetupReturn.ok
+            ? <T>Your card was verified and your Free Invite membership is being activated.</T>
+            : <T>We couldn&apos;t verify that card setup. Your membership access has not changed; refresh and try again.</T>}
+        </p>
+      )}
       {checkout === "complete" && !active && !testGrant && (
         <p role="status" className="rounded-lg border border-border bg-surface p-4">
           <T>We&apos;re waiting for Stripe to confirm your payment. Refresh this page in a moment.</T>
@@ -129,6 +170,29 @@ export default async function PlatformMembershipPage({
         </p>
       )}
 
+      {pendingInviteSetup && (
+        <section className="space-y-3 rounded-xl border border-accent bg-surface p-5">
+          <h2 className="text-2xl"><T>Activate your Free Invite</T></h2>
+          <p className="text-sm text-muted">
+            <T>Add a card to activate your complimentary plan. The plan will automatically bill</T>{" "}
+            {formatMoney(pendingInviteSetup.monthlyPriceCents)}<T>/month after the comp ends. You can cancel before then and keep access through the full comp.</T>
+          </p>
+          {pendingInviteSetup.hasOpenSetup && (
+            <p className="text-sm text-muted"><T>A card setup is already open. Continue it to finish this Free Invite.</T></p>
+          )}
+          <ActionForm action={startFreeInviteExistingCardSetup}>
+            <label className="flex gap-2 text-sm text-muted">
+              <input type="checkbox" name="free_invite_billing_consent" required />
+              <span><T>I agree to monthly billing of</T>{" "}{formatMoney(pendingInviteSetup.monthlyPriceCents)}{" "}<T>after my Free Invite comp ends until I cancel.</T></span>
+            </label>
+            <SubmitButton pendingText={tr("Opening secure billing setup...")} className="btn-primary mt-3">
+              {pendingInviteSetup.ready ? <T>Finish activating Free Invite</T> : <T>Add card and activate Free Invite</T>}
+            </SubmitButton>
+            <FormStatus />
+          </ActionForm>
+        </section>
+      )}
+
       {active ? (
         <section className="space-y-4 rounded-xl border border-border bg-surface p-5">
           <div>
@@ -143,9 +207,17 @@ export default async function PlatformMembershipPage({
               <T>/month</T>
             </p>
             <p className="mt-2 text-sm text-muted">
-              {active.cancel_at_period_end && endDate
+              {compCancellationConfirmed && compEnd && endDate
+                ? tr("Stripe confirmed your membership will end on {date}. You keep access through that date.", { date: endDate })
+                : compCancellationRequested && compEnd && endDate
+                ? tr("Your cancellation request is saved. You keep access through {date}; Stripe confirmation is pending.", { date: endDate })
+                : hasActiveComp && compEnd && endDate
+                  ? tr("Your comp ends on {date}; regular billing starts after that date.", { date: endDate })
+                : hasActiveComp && lifetimeComp
+                  ? tr("Your membership has a lifetime Free Invite comp.")
+                : !hasActiveComp && active.cancel_at_period_end && endDate
                 ? tr("Your plan ends on {date}. You keep access until then.", { date: endDate })
-                : endDate
+                : !hasActiveComp && endDate
                   ? tr("Your plan renews on {date}.", { date: endDate })
                   : tr("Your membership is active.")}
             </p>
@@ -160,7 +232,17 @@ export default async function PlatformMembershipPage({
               <FormStatus />
             </ActionForm>
 
-            {isProfessionalTier(active.tier) ? null : active.cancel_at_period_end ? (
+            {hasActiveComp ? canCancelActiveFreeInviteComp(activeComp) && compEnd && endDate ? (
+              <ActionForm
+                action={cancelFreeInviteComp}
+                confirmMessage={tr("End the subscription when your comp ends on {date}? You will keep access through that date and will not be billed after it.", { date: endDate })}
+              >
+                <SubmitButton pendingText={tr("Saving...")} className="btn-secondary">
+                  <T>Cancel membership</T>
+                </SubmitButton>
+                <FormStatus />
+              </ActionForm>
+            ) : null : isProfessionalTier(active.tier) ? null : active.cancel_at_period_end ? (
               <ActionForm
                 action={resumePlatformPlan}
                 confirmMessage={tr("Resume your platform membership and monthly billing?")}
@@ -183,7 +265,7 @@ export default async function PlatformMembershipPage({
               </ActionForm>
             )}
 
-            {!isProfessionalTier(active.tier) && (active.tier === "regular" || accountCanChooseRegular) && (
+            {!hasActiveComp && !isProfessionalTier(active.tier) && (active.tier === "regular" || accountCanChooseRegular) && (
               <ActionForm
                 action={openPlatformBillingPortal}
                 confirmMessage={tr("Stripe will show the new amount and any proration before you confirm the plan change.")}

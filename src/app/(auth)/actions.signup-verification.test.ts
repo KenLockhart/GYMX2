@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
   attributeSignup: vi.fn(),
   cookies: vi.fn(),
   createClient: vi.fn(),
+  createAdminClient: vi.fn(),
+  statusRpc: vi.fn(),
   getSiteUrl: vi.fn(() => "https://gymx2.test"),
   redirect: vi.fn((path: string) => {
     throw new Error(`redirect:${path}`);
@@ -17,6 +19,7 @@ vi.mock("@/lib/affiliate-server", () => ({ attributeSignup: mocks.attributeSignu
 vi.mock("@/i18n/actions", () => ({ rememberLocale: mocks.rememberLocale }));
 vi.mock("@/lib/supabase/env", () => ({ getSiteUrl: mocks.getSiteUrl }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 
 import { resendSignupCode, signUp, verifySignupEmail } from "./actions";
 
@@ -57,6 +60,8 @@ describe("signup email verification actions", () => {
       get: vi.fn(() => undefined),
       delete: vi.fn(),
     });
+    mocks.createAdminClient.mockReturnValue({ rpc: mocks.statusRpc });
+    mocks.statusRpc.mockResolvedValue({ data: "not_registration", error: null });
   });
 
   it("returns a neutral verification step without exposing the password when signup has no session", async () => {
@@ -100,6 +105,8 @@ describe("signup email verification actions", () => {
       display_name: "Jen",
       email: "jen@example.com",
       password: "not-returned-123",
+      account_type: "coach",
+      coach_requested: "on",
     });
     provider({});
     const newAccount = await signUp({}, makeForm());
@@ -159,11 +166,10 @@ describe("signup email verification actions", () => {
   });
 
   it.each([
-    ["member", "", false],
     ["coach", "", true],
     ["nutritionist", "NY", true],
     ["coach_nutritionist", "CA", true],
-  ] as const)("stores %s as validated pending signup intent", async (account_type, region, coach_requested) => {
+  ] as const)("stores %s as validated pending professional signup intent", async (account_type, region, coach_requested) => {
     const client = provider({});
     await signUp({}, form({
       display_name: "Jen",
@@ -175,7 +181,7 @@ describe("signup email verification actions", () => {
     }));
 
     // Every professional account type continues in professional registration (/join).
-    const defaultNext = account_type === "member" ? "/dashboard" : "/join";
+    const defaultNext = "/join";
     expect(client.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({
       options: expect.objectContaining({
         data: expect.objectContaining({
@@ -226,13 +232,15 @@ describe("signup email verification actions", () => {
   });
 
   it("keeps referral attribution on signup and does not repeat it during code verification", async () => {
-    const store = { get: vi.fn(() => ({ value: "coach-referral" })), delete: vi.fn() };
+    const store = { get: vi.fn((name: string) => name === "gymx2_ref" ? { value: "coach-referral" } : undefined), delete: vi.fn() };
     mocks.cookies.mockResolvedValue(store);
     provider({});
     await signUp({}, form({
       display_name: "Jen",
       email: "jen@example.com",
       password: "not-returned-123",
+      account_type: "coach",
+      coach_requested: "on",
     }));
     expect(mocks.attributeSignup).toHaveBeenCalledWith(ACCOUNT_ID, "coach-referral");
     expect(store.delete).toHaveBeenCalledOnce();
@@ -258,9 +266,11 @@ describe("signup email verification actions", () => {
       display_name: "Jen",
       email: "jen@example.com",
       password: "not-returned-123",
+      account_type: "coach",
+      coach_requested: "on",
       next: "/coaches/coach-a",
-    }))).rejects.toThrow("redirect:/coaches/coach-a");
-    expect(mocks.redirect).toHaveBeenCalledWith("/coaches/coach-a");
+    }))).rejects.toThrow("redirect:/join");
+    expect(mocks.redirect).toHaveBeenCalledWith("/join");
 
     vi.clearAllMocks();
     mocks.cookies.mockResolvedValue({ get: vi.fn(() => undefined), delete: vi.fn() });
@@ -275,6 +285,8 @@ describe("signup email verification actions", () => {
       display_name: "Jen",
       email: "jen@example.com",
       password: "not-returned-123",
+      account_type: "coach",
+      coach_requested: "on",
     }));
     expect(pending.verification?.email).toBe("jen@example.com");
     expect(mocks.redirect).not.toHaveBeenCalled();

@@ -18,6 +18,8 @@ import { suggestSlug } from "@/lib/public-pages";
 import { updateGoals, updateSpecialties } from "../welcome/actions";
 import { DeleteAccountForm } from "./delete-account-form";
 import { ProfileForm } from "./profile-form";
+import { getFreeInviteRoleAdditions } from "@/lib/free-invites";
+import { FreeInviteRoleAdditionTasks } from "@/components/free-invite-role-addition-tasks";
 
 export async function generateMetadata(): Promise<Metadata> {
   const [{ profile }, t] = await Promise.all([requireAuthenticatedAccount(), getT()]);
@@ -34,6 +36,7 @@ export default async function ProfilePage() {
   // Nutritionists' public profile, credentials and application live on My profile.
   const { nutritionistOnly } = await loadNutritionistWorkspaceIdentity(profile.role, profile.id);
   const isCoach = profile.role === "coach";
+  const roleAdditions = isCoach ? await getFreeInviteRoleAdditions() : null;
   const jumpLinks = [
     { href: "#account", label: p.jump.account },
     ...(profile.role === "member" ? [{ href: "#goals", label: p.jump.goals }] : []),
@@ -111,6 +114,13 @@ export default async function ProfilePage() {
         />
         <ProfileForm profile={profile} email={email} />
       </div>
+
+      {isCoach && roleAdditions && (
+        <FreeInviteRoleAdditionTasks
+          additions={roleAdditions.ok ? roleAdditions.data : []}
+          loadError={roleAdditions.ok ? undefined : roleAdditions.error}
+        />
+      )}
 
       {profile.role === "member" && (
         <section

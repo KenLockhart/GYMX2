@@ -241,6 +241,13 @@ export const emails: Record<string, string> = {
   "your plan": "tu plan",
   "Someone on GYMX2": "Alguien en GYMX2",
   "Your coach": "Tu coach",
+  "Your nutrition education application was approved": "Se aprobó tu solicitud de educación nutricional",
+  "Your education application was approved": "Se aprobó tu solicitud de educación",
+  "Hi {name}, GYMX2 approved your application for general nutrition education.":
+    "Hola, {name}: GYMX2 aprobó tu solicitud para ofrecer educación nutricional general.",
+  "Open your Nutritionist workspace": "Abrir tu espacio de trabajo de nutricionista",
+  "You're getting this because you submitted a nutrition education application on GYMX2.":
+    "Recibes este mensaje porque enviaste una solicitud de educación nutricional en GYMX2.",
   "New message": "Nuevo mensaje",
   "{name} is live": "{name} está en vivo",
   "{title}: tap to watch and chat.": "{title}: toca para ver y chatear.",

@@ -2,13 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireAccount: vi.fn(),
+  hasTrainerCapability: vi.fn(),
   createClient: vi.fn(),
   getMemberCoachIntakeClearance: vi.fn(),
   redirect: vi.fn((url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); }),
   notFound: vi.fn(() => { throw new Error("NEXT_NOT_FOUND"); }),
 }));
 
-vi.mock("@/lib/auth", () => ({ requireAccount: mocks.requireAccount }));
+vi.mock("@/lib/auth", () => ({
+  requireAccount: mocks.requireAccount,
+  hasTrainerCapability: mocks.hasTrainerCapability,
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/member-intake-server", () => ({
   getMemberCoachIntakeClearance: mocks.getMemberCoachIntakeClearance,
@@ -23,6 +27,7 @@ const memberId = "22222222-2222-4222-8222-222222222222";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.hasTrainerCapability.mockResolvedValue(true);
 });
 
 function installSession(
@@ -81,6 +86,17 @@ describe("session join gate", () => {
       .rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.getMemberCoachIntakeClearance).not.toHaveBeenCalled();
     expect(mocks.redirect).not.toHaveBeenCalledWith(`/calendar/${sessionId}`);
+  });
+
+  it("denies a Coach profile without an active trainer capability before reading the session", async () => {
+    installSession();
+    mocks.requireAccount.mockResolvedValue({ profile: { id: coachId, role: "coach" } });
+    mocks.hasTrainerCapability.mockResolvedValue(false);
+
+    await expect(SessionJoinPage({ params: Promise.resolve({ id: sessionId }) }))
+      .rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.hasTrainerCapability).toHaveBeenCalledWith(coachId);
+    expect(mocks.createClient).not.toHaveBeenCalled();
   });
 
   it.each(["http://meet.example/session", "javascript:alert(1)", "https://user:pass@meet.example/session"])(

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   tableResults: {} as Record<string, TableResult[]>,
   eligibility: "eligible" as unknown,
   eligibilityError: null as unknown,
+  excludedCustomer: false,
   commissionResult: { data: 2, error: null } as TableResult,
 }));
 
@@ -31,6 +32,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 import {
+  attributeSignup,
   recordAffiliateCommissions,
   recoverCommissionVoidForPurchase,
   voidCommissionsForPurchase,
@@ -135,6 +137,7 @@ beforeEach(() => {
   mocks.tableResults = {};
   mocks.eligibility = "eligible";
   mocks.eligibilityError = null;
+  mocks.excludedCustomer = false;
   mocks.commissionResult = { data: 2, error: null };
   mocks.tableQuery.mockImplementation((table: string) => {
     return queryFor(mocks.tableResults[table]?.shift() ?? { data: null, error: null });
@@ -145,6 +148,9 @@ beforeEach(() => {
     }
     if (name === "record_affiliate_commissions") {
       return Promise.resolve(mocks.commissionResult);
+    }
+    if (name === "service_is_free_invite_customer_excluded") {
+      return Promise.resolve({ data: mocks.excludedCustomer, error: null });
     }
     throw new Error(`Unexpected RPC: ${name}`);
   });
@@ -166,7 +172,7 @@ describe("recordAffiliateCommissions domain outcomes", () => {
       insertedCount: 2,
     });
 
-    const [, args] = mocks.rpc.mock.calls[1] as [string, {
+    const [, args] = mocks.rpc.mock.calls.find(([name]) => name === "record_affiliate_commissions") as [string, {
       target_affiliate_id: string;
       target_rows: Array<Record<string, unknown>>;
     }];
@@ -207,12 +213,43 @@ describe("recordAffiliateCommissions domain outcomes", () => {
       safeCode: "affiliate_purchase_ineligible",
       decisionCode: "ineligible",
     });
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith("affiliate_purchase_eligibility", { target_purchase_id: PURCHASE_ID });
     expect(mocks.finance).toHaveBeenCalledWith(expect.objectContaining({
       stage: "commission.create",
       outcome: "ineligible",
       safe_code: "affiliate_purchase_ineligible",
     }));
+  });
+
+  it("does not attribute or earn a customer referral for a permanently excluded Free Invite customer", async () => {
+    queueTable("purchases", { data: purchase, error: null });
+    mocks.excludedCustomer = true;
+
+    await expect(recordAffiliateCommissions(PURCHASE_ID)).resolves.toMatchObject({
+      outcome: "no_op",
+      safeCode: "affiliate_purchase_ineligible",
+      decisionCode: "not_applicable",
+    });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "service_is_free_invite_customer_excluded",
+      { target_user_id: MEMBER_ID },
+    );
+    expect(mocks.rpc).not.toHaveBeenCalledWith("record_affiliate_commissions", expect.anything());
+    expect(mocks.tableQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips referral attribution for an excluded invite customer while allowing the affiliate code lookup", async () => {
+    queueTable("affiliates", { data: { user_id: AFFILIATE_ID, code: "invite-code" }, error: null });
+    mocks.excludedCustomer = true;
+
+    await expect(attributeSignup(MEMBER_ID, "invite-code")).resolves.toBeUndefined();
+
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      "service_is_free_invite_customer_excluded",
+      { target_user_id: MEMBER_ID },
+    );
+    expect(mocks.tableQuery).toHaveBeenCalledTimes(1);
   });
 
   it("keeps an unknown eligibility result in needs-review instead of ineligible", async () => {
@@ -224,7 +261,7 @@ describe("recordAffiliateCommissions domain outcomes", () => {
       safeCode: "affiliate_rule_provenance_gap",
       decisionCode: "missing_historical_inputs",
     });
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith("affiliate_purchase_eligibility", { target_purchase_id: PURCHASE_ID });
     expect(mocks.finance).toHaveBeenCalledWith(expect.objectContaining({
       outcome: "needs_review",
       safe_code: "affiliate_rule_provenance_gap",
@@ -292,7 +329,7 @@ describe("recordAffiliateCommissions domain outcomes", () => {
       safe_code: "affiliate_no_referral",
       safe_evidence: { decision_code: "not_applicable", replayable: false },
     }));
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith("affiliate_purchase_eligibility", { target_purchase_id: PURCHASE_ID });
   });
 
   it("marks a changed affiliate status as provenance review, not historical ineligibility", async () => {
@@ -411,7 +448,7 @@ describe("recordAffiliateCommissions domain outcomes", () => {
       decisionCode: "not_applicable",
       replayable: false,
     });
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith("affiliate_purchase_eligibility", { target_purchase_id: PURCHASE_ID });
   });
 
   it("keeps an RPC failure unresolved instead of converting it into ineligible", async () => {

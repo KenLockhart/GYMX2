@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 import {
   cancelAllPlatformMemberships,
+  confirmPaidRegularMemberCheckout,
   confirmPlatformCheckout,
   createCoachNutritionUpgradePortalSession,
   createPlatformBillingPortalSession,
   createPlatformCheckoutSession,
+  platformCheckoutReturnPaths,
   getPlatformEntitlement,
   reconcilePlatformMembership,
   syncPlatformSubscriptionById,
@@ -79,7 +81,10 @@ vi.mock("@/lib/supabase/admin", () => ({
     rpc: (name: string, args: unknown) => {
       mocks.operations.push({ kind: "rpc", name, args });
       return Promise.resolve(
-        mocks.rpcResults[name]?.shift() ?? { data: null, error: null },
+        mocks.rpcResults[name]?.shift() ?? {
+          data: name === "service_has_pending_free_invite_billing" ? false : null,
+          error: null,
+        },
       );
     },
   }),
@@ -879,7 +884,10 @@ describe("confirmation and portal reconciliation", () => {
     expect(testRecord(testRecord(testRecord(payload).flow_data).subscription_update_confirm))
       .not.toHaveProperty("discounts");
     expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
-    expect(mocks.operations.some((operation) => operation.kind === "rpc")).toBe(false);
+    expect(mocks.operations
+      .filter((operation) => operation.kind === "rpc")
+      .map((operation) => operation.name))
+      .toEqual(["service_has_pending_free_invite_billing"]);
     expect(mocks.operations.some((operation) => operation.table === "coach_activations")).toBe(false);
   });
 
@@ -1143,6 +1151,75 @@ describe("confirmation and portal reconciliation", () => {
 });
 
 describe("platform checkout lifecycle", () => {
+  it("uses the signup-only return route for pre-verification Member checkout", async () => {
+    expect(platformCheckoutReturnPaths("regular", true)).toEqual({
+      success: "/signup/member-checkout?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
+      cancel: "/signup/member-checkout?checkout=cancelled",
+    });
+    expect(platformCheckoutReturnPaths("coach", true).success).toContain("/join?");
+  });
+
+  it("puts Member registration Checkout on its unauthenticated return page", async () => {
+    const expiresAt = reservationExpiry();
+    queueEmptyBillingState();
+    appendTable("platform_checkout_attempts", ok(checkoutAttempt(expiresAt)));
+    queueRpc("reserve_platform_checkout", ok({
+      outcome: "reserved",
+      request_id: REQUEST_ID,
+      stripe_session_id: null,
+      expires_at: expiresAt,
+    }));
+    queueRpc("attach_platform_checkout_session", ok(true));
+    mocks.stripe.checkout.sessions.create.mockResolvedValueOnce(
+      createdCheckoutSession(expiresAt),
+    );
+
+    await expect(createPlatformCheckoutSession(
+      { id: MEMBER_ID, email: "synthetic@example.test" },
+      "regular",
+      { memberConsent: true, mediaPlusConsent: false, memberRegistrationReturn: true },
+    )).resolves.toBe("https://checkout.example/synthetic");
+
+    expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success_url: "https://gymx2.example/signup/member-checkout?checkout=complete&session_id={CHECKOUT_SESSION_ID}",
+        cancel_url: "https://gymx2.example/signup/member-checkout?checkout=cancelled",
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("blocks ordinary checkout while an accepted Free Invite billing operation is pending", async () => {
+    queueRpc("service_has_pending_free_invite_billing", ok(true));
+
+    await expect(createPlatformCheckoutSession(
+      { id: MEMBER_ID, email: "synthetic@example.test" },
+      "regular",
+    )).rejects.toMatchObject({ code: "subscription_unavailable" });
+
+    expect(mocks.operations.some((operation) => operation.kind === "rpc" && operation.name === "reserve_platform_checkout"))
+      .toBe(false);
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects no-payment-required Member sessions in the pre-verification proof helper", async () => {
+    mocks.stripe.checkout.sessions.retrieve.mockResolvedValueOnce({
+      mode: "subscription",
+      status: "complete",
+      payment_status: "no_payment_required",
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier: "regular",
+        checkout_request_id: REQUEST_ID,
+      },
+      client_reference_id: MEMBER_ID,
+    });
+
+    await expect(confirmPaidRegularMemberCheckout("cs_member_checkout", MEMBER_ID)).resolves.toBe(false);
+    expect(mocks.stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+  });
+
   it("returns a valid existing pending checkout instead of creating a duplicate", async () => {
     const expiresAt = reservationExpiry();
     queueEmptyBillingState();
@@ -1740,6 +1817,197 @@ describe("platform checkout lifecycle", () => {
     ).rejects.toMatchObject({ code: "invalid_price" });
     expect(mocks.operations.some((operation) => operation.kind === "rpc")).toBe(false);
     expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("Free Invite billing portal limits", () => {
+  function activeCompMarker(overrides: Record<string, unknown> = {}) {
+    return {
+      id: REQUEST_ID,
+      redeemed_by: MEMBER_ID,
+      stripe_subscription_id: "sub_synthetic_platform",
+      status: "active_comp",
+      is_lifetime: false,
+      comp_ends_at: "2099-12-31T00:00:00.000Z",
+      early_end_at: null,
+      ...overrides,
+    };
+  }
+
+  function queuePortalState(
+    isComp: boolean,
+    markerOverrides: Record<string, unknown> = {},
+    usesCurrentSubscription = false,
+  ) {
+    const inviteFields = isComp ? { free_invite_id: REQUEST_ID } : {};
+    const reads = usesCurrentSubscription ? 2 : 1;
+    queueTable("platform_memberships", ...(usesCurrentSubscription
+      ? [ok([]), ok([billingRow("regular", "active", inviteFields)])]
+      : [ok([billingRow("regular", "active", inviteFields)])]));
+    queueTable("platform_test_entitlements", ...Array.from({ length: reads }, () => ok([])));
+    queueTable("platform_checkout_attempts", ...Array.from({ length: reads }, () => ok(null)));
+    queueTable("platform_membership_deletion_locks", ...Array.from({ length: reads }, () => ok(null)));
+    const current = subscription("regular", "active", isComp ? {
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier: "regular",
+        checkout_request_id: REQUEST_ID,
+        free_invite_id: REQUEST_ID,
+      },
+    } : {});
+    if (isComp) {
+      queueRpc("service_get_free_invite_comp_marker", ok(activeCompMarker({
+        stripe_subscription_id: current.id,
+        ...markerOverrides,
+      })));
+    }
+    queueStripeSubscriptions(current);
+  }
+
+  it("restricts active-comp Manage to the payment-method-only deep link", async () => {
+    queueTable("platform_memberships", ok([billingRow("regular", "active", { free_invite_id: REQUEST_ID })]));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueTable("platform_membership_deletion_locks", ok(null));
+    const current = subscription("regular", "active", {
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier: "regular",
+        checkout_request_id: REQUEST_ID,
+        free_invite_id: REQUEST_ID,
+      },
+    });
+    queueStripeSubscriptions(current);
+    queueRpc("service_get_free_invite_comp_marker", ok(activeCompMarker({
+      stripe_subscription_id: current.id,
+    })));
+
+    await expect(createPlatformBillingPortalSession(
+      MEMBER_ID,
+      { type: "manage" },
+      { allowRegularPlan: true },
+    )).resolves.toBe("https://billing.example/synthetic");
+    expect(mocks.stripe.billingPortal.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
+      flow_data: expect.objectContaining({ type: "payment_method_update" }),
+    }));
+  });
+
+  it("blocks the legacy plan-change flow for active comps before creating a portal session", async () => {
+    queuePortalState(true, {}, true);
+
+    await expect(createPlatformBillingPortalSession(
+      MEMBER_ID,
+      { type: "change", tier: "premium" },
+      { allowRegularPlan: true },
+    )).rejects.toMatchObject({ code: "portal_unavailable" });
+
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+    expect(mocks.stripe.prices.retrieve).not.toHaveBeenCalled();
+  });
+
+  it("returns an expired active-comp row to the normal billing portal", async () => {
+    queuePortalState(true, { comp_ends_at: "2020-01-01T00:00:00.000Z" });
+
+    await expect(createPlatformBillingPortalSession(
+      MEMBER_ID,
+      { type: "manage" },
+      { allowRegularPlan: true },
+    )).resolves.toBe("https://billing.example/synthetic");
+
+    const [payload] = mocks.stripe.billingPortal.sessions.create.mock.calls[0] ?? [];
+    expect(payload).not.toHaveProperty("flow_data");
+  });
+
+  it.each(["converted", "ended"] as const)(
+    "does not keep the payment-only portal restriction after invite status is %s",
+    async (status) => {
+      queuePortalState(true, { status });
+
+      await expect(createPlatformBillingPortalSession(
+        MEMBER_ID,
+        { type: "manage" },
+        { allowRegularPlan: true },
+      )).resolves.toBe("https://billing.example/synthetic");
+
+      const [payload] = mocks.stripe.billingPortal.sessions.create.mock.calls[0] ?? [];
+      expect(payload).not.toHaveProperty("flow_data");
+    },
+  );
+
+  it("keeps a perpetual Lifetime comp restricted when there is no end date", async () => {
+    queuePortalState(true, {
+      is_lifetime: true,
+      comp_ends_at: null,
+      early_end_at: null,
+    });
+
+    await expect(createPlatformBillingPortalSession(
+      MEMBER_ID,
+      { type: "manage" },
+      { allowRegularPlan: true },
+    )).resolves.toBe("https://billing.example/synthetic");
+
+    expect(mocks.stripe.billingPortal.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
+      flow_data: expect.objectContaining({ type: "payment_method_update" }),
+    }));
+  });
+
+  it("blocks Stripe cancellation for active comps so the app can preserve the promised end", async () => {
+    queuePortalState(true, {}, true);
+
+    await expect(createPlatformBillingPortalSession(
+      MEMBER_ID,
+      { type: "cancel" },
+      { allowRegularPlan: true },
+    )).rejects.toMatchObject({ code: "portal_unavailable" });
+
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks the dedicated Combined upgrade portal for active comps", async () => {
+    vi.stubEnv("STRIPE_PLATFORM_COACH_PRICE_ID", COACH_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_COACH_NUTRITIONIST_PRICE_ID", COACH_NUTRITIONIST_PRICE_ID);
+    vi.stubEnv("STRIPE_PLATFORM_PROFESSIONAL_UPGRADE_PORTAL_CONFIGURATION_ID", "bpc_upgradeSynthetic");
+    queueTable("platform_memberships", ok([billingRow("coach", "active", { free_invite_id: REQUEST_ID })]));
+    queueTable("platform_test_entitlements", ok([]));
+    queueTable("platform_checkout_attempts", ok(null));
+    queueTable("platform_membership_deletion_locks", ok(null));
+    const current = subscription("coach", "active", {
+      metadata: {
+        kind: "platform_membership",
+        member_id: MEMBER_ID,
+        tier: "coach",
+        checkout_request_id: REQUEST_ID,
+        free_invite_id: REQUEST_ID,
+      },
+    });
+    queueStripeSubscriptions(current);
+    queueRpc("service_get_free_invite_comp_marker", ok(activeCompMarker({
+      stripe_subscription_id: current.id,
+    })));
+
+    await expect(createCoachNutritionUpgradePortalSession(MEMBER_ID)).rejects.toMatchObject({
+      code: "portal_unavailable",
+    });
+    expect(mocks.stripe.prices.retrieve).not.toHaveBeenCalled();
+    expect(mocks.stripe.billingPortal.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it("preserves the legacy non-comp plan-change flow", async () => {
+    queuePortalState(false, {}, true);
+    mocks.stripe.prices.retrieve.mockResolvedValueOnce(price("premium"));
+
+    await expect(createPlatformBillingPortalSession(
+      MEMBER_ID,
+      { type: "change", tier: "premium" },
+      { allowRegularPlan: true },
+    )).resolves.toBe("https://billing.example/synthetic");
+
+    expect(mocks.stripe.billingPortal.sessions.create).toHaveBeenCalledWith(expect.objectContaining({
+      flow_data: expect.objectContaining({ type: "subscription_update_confirm" }),
+    }));
   });
 });
 

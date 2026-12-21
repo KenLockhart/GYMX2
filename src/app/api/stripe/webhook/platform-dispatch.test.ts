@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   recordRefundFromCharge: vi.fn(),
   releasePlatformCheckout: vi.fn(),
   syncPlatformSubscriptionById: vi.fn(),
+  recordFreeInviteConversionForInvoice: vi.fn(),
+  reconcileCanceledFreeInviteSubscription: vi.fn(),
   handlePrintfulApparelRiskEvent: vi.fn(),
   handlePrintfulApparelStripeEvent: vi.fn(),
   handleProgramStripeEvent: vi.fn(),
@@ -43,6 +45,10 @@ vi.mock("@/lib/refunds", () => ({
 vi.mock("@/lib/platform-membership-server", () => ({
   releasePlatformCheckout: mocks.releasePlatformCheckout,
   syncPlatformSubscriptionById: mocks.syncPlatformSubscriptionById,
+}));
+vi.mock("@/lib/free-invite-lifecycle", () => ({
+  recordFreeInviteConversionForInvoice: mocks.recordFreeInviteConversionForInvoice,
+  reconcileCanceledFreeInviteSubscription: mocks.reconcileCanceledFreeInviteSubscription,
 }));
 vi.mock("@/lib/printful/apparel-stripe-events", () => ({
   handlePrintfulApparelRiskEvent: mocks.handlePrintfulApparelRiskEvent,
@@ -157,6 +163,7 @@ beforeEach(() => {
   mocks.handlePrintfulApparelStripeEvent.mockResolvedValue("not_apparel");
   mocks.handleProgramStripeEvent.mockResolvedValue("not_program");
   mocks.syncPlatformSubscriptionById.mockResolvedValue(undefined);
+  mocks.recordFreeInviteConversionForInvoice.mockResolvedValue(false);
   mocks.getFinanceCaptureConfiguration.mockResolvedValue({
     active: false, processing_enabled: false, provider: null, account_id: null, livemode: null, forward_after: null, deployment_revision: null,
   });
@@ -454,6 +461,27 @@ describe("platform membership dispatch", () => {
     expect(mocks.syncSubscriptionById).not.toHaveBeenCalled();
     expect(mocks.recordMembershipInvoice).not.toHaveBeenCalled();
     expect(mocks.recordPurchase).not.toHaveBeenCalled();
+    expect(mocks.reconcileCanceledFreeInviteSubscription).not.toHaveBeenCalled();
+  });
+
+  it("reconciles a deleted Free Invite subscription after fresh platform sync", async () => {
+    const subscription = {
+      id: "sub_platform_free_invite_synthetic",
+      metadata: { kind: "platform_membership", free_invite_id: "invite_synthetic" },
+    };
+    prepareEvent("customer.subscription.deleted", subscription);
+
+    const response = await postSignedWebhook();
+
+    expect(response.status).toBe(200);
+    expect(mocks.syncPlatformSubscriptionById).toHaveBeenCalledWith(
+      subscription.id,
+      { id: "evt_synthetic_dispatch", created: 1_800_000_000 },
+    );
+    expect(mocks.reconcileCanceledFreeInviteSubscription).toHaveBeenCalledWith(
+      subscription.id,
+      "invite_synthetic",
+    );
   });
 
   it.each([
@@ -649,6 +677,41 @@ describe("platform membership dispatch", () => {
     expect(mocks.syncPlatformSubscriptionById).toHaveBeenCalledTimes(1);
   });
 
+  it("records Free Invite conversion after successful sync of a paid platform invoice", async () => {
+    const invoice = {
+      id: "in_free_invite_positive_synthetic",
+      amount_paid: 4_000,
+      currency: "usd",
+      parent: {
+        type: "subscription_details",
+        subscription_details: {
+          subscription: "sub_free_invite_synthetic",
+          metadata: {
+            kind: "platform_membership",
+            member_id: "member_synthetic",
+            free_invite_id: "invite_synthetic",
+          },
+        },
+      },
+    };
+    const event = prepareEvent("invoice.paid", invoice);
+
+    const response = await postSignedWebhook();
+
+    expect(response.status).toBe(200);
+    expect(mocks.syncPlatformSubscriptionById).toHaveBeenCalledWith(
+      "sub_free_invite_synthetic",
+      { id: event.id, created: event.created },
+    );
+    expect(mocks.recordFreeInviteConversionForInvoice).toHaveBeenCalledWith(
+      invoice,
+      "sub_free_invite_synthetic",
+    );
+    expect(mocks.syncPlatformSubscriptionById.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.recordFreeInviteConversionForInvoice.mock.invocationCallOrder[0],
+    );
+  });
+
   it("fresh-syncs the current subscription after a platform invoice payment failure", async () => {
     const invoice = {
       id: "in_platform_failed_synthetic",
@@ -673,6 +736,60 @@ describe("platform membership dispatch", () => {
     expect(mocks.recordMembershipInvoice).not.toHaveBeenCalled();
     expect(mocks.syncSubscription).not.toHaveBeenCalled();
     expect(mocks.syncSubscriptionById).not.toHaveBeenCalled();
+  });
+
+  it("does not record Free Invite conversion after a failed platform invoice", async () => {
+    const invoice = {
+      id: "in_free_invite_failed_synthetic",
+      parent: {
+        type: "subscription_details",
+        subscription_details: {
+          subscription: "sub_free_invite_synthetic",
+          metadata: {
+            kind: "platform_membership",
+            member_id: "member_synthetic",
+            free_invite_id: "invite_synthetic",
+          },
+        },
+      },
+    };
+    prepareEvent("invoice.payment_failed", invoice);
+
+    const response = await postSignedWebhook();
+
+    expect(response.status).toBe(200);
+    expect(mocks.syncPlatformSubscriptionById).toHaveBeenCalledOnce();
+    expect(mocks.recordFreeInviteConversionForInvoice).not.toHaveBeenCalled();
+  });
+
+  it("records conversion only when a later retry invoice is paid", async () => {
+    const subscriptionDetails = {
+      subscription: "sub_free_invite_synthetic",
+      metadata: {
+        kind: "platform_membership",
+        member_id: "member_synthetic",
+        free_invite_id: "invite_synthetic",
+      },
+    };
+    prepareEvent("invoice.payment_failed", {
+      id: "in_first_attempt_synthetic",
+      parent: { type: "subscription_details", subscription_details: subscriptionDetails },
+    });
+    const failedResponse = await postSignedWebhook();
+    expect(failedResponse.status).toBe(200);
+    expect(mocks.recordFreeInviteConversionForInvoice).not.toHaveBeenCalled();
+
+    prepareEvent("invoice.paid", {
+      id: "in_paid_retry_synthetic",
+      parent: { type: "subscription_details", subscription_details: subscriptionDetails },
+    });
+    const paidResponse = await postSignedWebhook();
+
+    expect(paidResponse.status).toBe(200);
+    expect(mocks.recordFreeInviteConversionForInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "in_paid_retry_synthetic" }),
+      "sub_free_invite_synthetic",
+    );
   });
 
   it("returns a retryable response when platform synchronization fails without coach dispatch", async () => {

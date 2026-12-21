@@ -51,6 +51,9 @@ export function forgetEmailCopy() {
 // emails they turned off are skipped.
 export type SendEmailOptions = {
   idempotencyKey?: string;
+  // Invite codes and other secrets are included in some email bodies. Provider
+  // failures must not echo a request body into application logs.
+  sensitive?: boolean;
 };
 
 export async function sendEmail(
@@ -92,14 +95,20 @@ export async function sendEmail(
       }),
     });
     if (!response.ok) {
-      console.error(
-        `Email "${email.subject}" failed with ${response.status}: ${await response.text()}`,
-      );
+      if (options.sensitive) {
+        console.error(`Email "${email.subject}" failed with ${response.status}.`);
+      } else {
+        console.error(
+          `Email "${email.subject}" failed with ${response.status}: ${await response.text()}`,
+        );
+      }
       return false;
     }
     return true;
   } catch (error) {
-    console.error(error);
+    console.error(
+      options.sensitive ? "Email delivery failed for a sensitive message." : error,
+    );
     return false;
   }
 }

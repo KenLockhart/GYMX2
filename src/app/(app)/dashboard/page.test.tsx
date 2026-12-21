@@ -83,11 +83,11 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 async function renderPage(
   role: "member" | "coach" | "moderator" | "admin",
-  searchParams?: Promise<SearchParams>,
+  searchParams: Promise<SearchParams> = Promise.resolve({}),
 ) {
   mockRequireAccount.mockResolvedValue({ profile: profile(role) });
   return renderToStaticMarkup(
-    await DashboardPage(searchParams ? { searchParams } : undefined),
+    await DashboardPage({ searchParams }),
   );
 }
 
@@ -217,7 +217,7 @@ describe("dashboard role routing", () => {
     expect(html).toContain('href="/dashboard"');
   });
 
-  it("defaults a joint account with no searchParams prop to Overview", async () => {
+  it("defaults a joint account with empty search params to Overview", async () => {
     mockLoadNutritionistIdentity.mockResolvedValue({
       nutritionProfile: true,
       nutritionistOnly: false,
@@ -227,7 +227,7 @@ describe("dashboard role routing", () => {
     });
     mockRequireAccount.mockResolvedValue({ profile: profile("coach") });
 
-    const html = renderToStaticMarkup(await DashboardPage());
+    const html = renderToStaticMarkup(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
     expect(html).toContain("Professional overview");
     expect(html).toContain('aria-current="page"');

@@ -19,6 +19,25 @@ import {
   createCoachRegistrationToken,
 } from "@/lib/coach-registration-token";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  getFreeInviteRedemption,
+  freeInviteConfiguredPriceId,
+  FREE_INVITE_ROLES,
+  reserveFreeInviteSignup,
+  type FreeInviteRole,
+  validateFreeInviteCode as validateFreeInviteCodeServer,
+} from "@/lib/free-invites";
+import {
+  createFreeInviteSetupCheckout,
+  getFreeInviteSetupContext,
+  provisionFreeInviteSignup,
+} from "@/lib/free-invite-lifecycle";
+import {
+  beginMemberRegistration,
+  clearMemberRegistrationCookie,
+  completeMemberRegistration,
+} from "@/lib/member-registration-server";
 import type { ActionState } from "@/lib/types";
 import {
   emailSchema,
@@ -42,9 +61,213 @@ function singleOptionalText(formData: FormData, name: string) {
 
 export type SignupActionState = ActionState & {
   verification?: { email: string; next: string; resendAfter: number };
+  checkout?: { url: string };
+  checkoutRetry?: boolean;
 };
 
+const FREE_INVITE_REDEMPTION_COOKIE = "gymx2_free_invite_redemption";
+const FREE_INVITE_REDEMPTION_TTL_SECONDS = 24 * 60 * 60;
+const FREE_INVITE_REDEMPTION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isFreeInviteRole(value: string): value is FreeInviteRole {
+  return (FREE_INVITE_ROLES as readonly string[]).includes(value);
+}
+
+function setFreeInviteRedemptionCookie(store: Awaited<ReturnType<typeof cookies>>, redemptionId: string) {
+  if (!FREE_INVITE_REDEMPTION_ID_PATTERN.test(redemptionId)) throw new Error("Invalid invite reservation.");
+  store.set(FREE_INVITE_REDEMPTION_COOKIE, redemptionId, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/signup",
+    maxAge: FREE_INVITE_REDEMPTION_TTL_SECONDS,
+  });
+}
+
+function clearFreeInviteRedemptionCookie(store: Awaited<ReturnType<typeof cookies>>) {
+  store.set(FREE_INVITE_REDEMPTION_COOKIE, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/signup",
+    maxAge: 0,
+  });
+}
+
+async function startFreeInviteSignup(input: {
+  email: string;
+  password: string;
+  displayName: string;
+  accountType: string;
+  professionalRegion: string | null;
+  locale: "en" | "es";
+  next: string;
+  inviteCode: string;
+  setupSessionId: string;
+  billingConsent: boolean;
+  store: Awaited<ReturnType<typeof cookies>>;
+}): Promise<SignupActionState> {
+  if (!input.billingConsent) return { error: "Confirm the invite billing terms before continuing." };
+  if (!isFreeInviteRole(input.accountType)) return { error: "Choose the role named on the invite." };
+
+  let redemptionId = input.store.get(FREE_INVITE_REDEMPTION_COOKIE)?.value ?? "";
+  let redemption = redemptionId ? await getFreeInviteRedemption(redemptionId) : null;
+  if (redemptionId && !redemption) {
+    clearFreeInviteRedemptionCookie(input.store);
+    redemptionId = "";
+  }
+
+  if (!redemption && input.inviteCode) {
+    const validation = await validateFreeInviteCodeServer(input.inviteCode);
+    if (!validation.ok) return { error: validation.error };
+    if (
+      validation.data.role !== input.accountType ||
+      validation.data.email.trim().toLowerCase() !== input.email.trim().toLowerCase()
+    ) return { error: "Use the invited email address and role to continue." };
+    const reserved = await reserveFreeInviteSignup({
+      code: input.inviteCode,
+      email: input.email,
+      role: validation.data.role,
+      billingConsent: input.billingConsent,
+    });
+    if (!reserved.ok) return { error: reserved.error };
+    redemptionId = reserved.data.redemptionId;
+    try {
+      setFreeInviteRedemptionCookie(input.store, redemptionId);
+    } catch {
+      return { error: "We couldn't securely save this invite in the browser. Reopen the invite link and try again." };
+    }
+    redemption = await getFreeInviteRedemption(redemptionId);
+  }
+
+  if (!redemption || !redemptionId) {
+    return { error: "This invite is not available. Open the original invitation and try again." };
+  }
+  if (
+    redemption.email.trim().toLowerCase() !== input.email.trim().toLowerCase() ||
+    redemption.role !== input.accountType
+  ) return { error: "Use the invited email address and role to continue." };
+
+  if (redemption.duration !== "lifetime") {
+    if (!redemption.setupSessionId) {
+      try {
+        const { url } = await createFreeInviteSetupCheckout({
+          inviteId: redemption.inviteId,
+          redemptionId,
+          email: redemption.email,
+          priceId: freeInviteConfiguredPriceId(redemption.role),
+          siteUrl: getSiteUrl(),
+        });
+        return { checkout: { url } };
+      } catch {
+        return { error: "We couldn't start secure card setup. Keep this page open and try again." };
+      }
+    }
+    const setupContext = await getFreeInviteSetupContext({
+      redemptionId,
+      sessionId: input.setupSessionId || undefined,
+    }).catch(() => null);
+    if (!setupContext) return { error: "We couldn't verify card setup. Resume checkout from this page." };
+    if (!setupContext.paymentReady) {
+      if (setupContext.checkoutUrl) return { checkout: { url: setupContext.checkoutUrl } };
+      return { error: "Card setup is incomplete. Resume checkout from this page." };
+    }
+  }
+
+  let userId = redemption.authUserId;
+  if (!userId) {
+    const admin = createAdminClient();
+    const { data, error } = await admin.auth.admin.createUser({
+      email: redemption.email,
+      password: input.password,
+      email_confirm: false,
+      user_metadata: {
+        display_name: input.displayName,
+        account_type: redemption.role,
+        requested_professional_region: input.professionalRegion ?? "",
+        coach_requested: String(redemption.role !== "member"),
+        locale: input.locale,
+      },
+      app_metadata: { free_invite_redemption_id: redemptionId },
+    });
+    if (error || !data.user?.id) {
+      return { error: "We couldn't create the account for this invite. Try logging in or contact support." };
+    }
+    userId = data.user.id;
+  }
+
+  const boundRedemption = await getFreeInviteRedemption(redemptionId);
+  if (!boundRedemption || boundRedemption.authUserId !== userId ||
+      !["account_created", "active_comp"].includes(boundRedemption.state)) {
+    return { error: "The invited account is being prepared. Keep this page open and try again shortly." };
+  }
+  const provisioned = await provisionFreeInviteSignup({
+    inviteId: boundRedemption.inviteId,
+    redemptionId,
+    userId,
+  });
+  if (!provisioned.ok) {
+    return { error: "The invite is ready, but billing is still being prepared. Try again shortly." };
+  }
+
+  const supabase = await createClient();
+  const { error: resendError } = await supabase.auth.resend({
+    type: "signup",
+    email: redemption.email,
+    options: { emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(input.next)}` },
+  });
+  if (resendError) {
+    return { error: "The invite is ready. We couldn't send the verification code yet; try again shortly." };
+  }
+  input.store.delete(REFERRAL_COOKIE);
+  clearFreeInviteRedemptionCookie(input.store);
+  return {
+    verification: {
+      email: redemption.email,
+      next: input.next,
+      resendAfter: Date.now() + 60_000,
+    },
+  };
+}
+
 type SignupResendActionState = ActionState & { cooldownUntil?: number };
+
+export async function validateFreeInviteCode(code: string) {
+  return validateFreeInviteCodeServer(code);
+}
+
+export async function loadFreeInviteSetupState(sessionId?: string): Promise<
+  | { ok: true; email: string; role: FreeInviteRole; duration: 1 | 3 | 6 | 12 | "lifetime"; requiresCard: true; status: "ready" | "open"; checkoutUrl: string | null }
+  | { ok: false; error: string }
+> {
+  const store = await cookies();
+  const redemptionId = store.get(FREE_INVITE_REDEMPTION_COOKIE)?.value;
+  const redemption = redemptionId ? await getFreeInviteRedemption(redemptionId) : null;
+  if (!redemption || redemption.duration === "lifetime") {
+    return { ok: false, error: "We couldn't restore this invite setup. Open the original invitation again." };
+  }
+  const context = await getFreeInviteSetupContext({
+    redemptionId: redemption.redemptionId,
+    sessionId: sessionId || undefined,
+  }).catch(() => null);
+  if (!context) return { ok: false, error: "We couldn't verify this card setup. Resume from the invite email." };
+  if (context.duration !== redemption.duration) {
+    return { ok: false, error: "This invite setup no longer matches its reservation." };
+  }
+  const paymentReady = context.paymentReady === true || redemption.state === "payment_ready" || redemption.state === "account_created" || redemption.state === "active_comp";
+  if (!paymentReady && !context.checkoutUrl) {
+    return { ok: false, error: "Card setup is incomplete. Reopen the checkout from this page." };
+  }
+  return {
+    ok: true,
+    email: context.email,
+    role: context.role,
+    duration: redemption.duration,
+    requiresCard: true,
+    status: paymentReady ? "ready" : "open",
+    checkoutUrl: paymentReady ? null : context.checkoutUrl,
+  };
+}
 
 export async function signIn(
   _: ActionState,
@@ -114,6 +337,39 @@ export async function signUp(
   const chosen = text(formData, "locale");
   const locale = isLocale(chosen) ? chosen : "en";
   await rememberLocale(locale);
+  const store = await cookies();
+  const inviteCode = text(formData, "invite_code").trim();
+  const hasInviteReservation = Boolean(store.get(FREE_INVITE_REDEMPTION_COOKIE)?.value);
+  if (inviteCode || hasInviteReservation) {
+    return startFreeInviteSignup({
+      email,
+      password,
+      displayName: display_name,
+      accountType: account_type,
+      professionalRegion: requested_professional_region,
+      locale,
+      next,
+      inviteCode,
+      setupSessionId: text(formData, "invite_setup_session_id"),
+      billingConsent: text(formData, "invite_billing_consent") === "on",
+      store,
+    });
+  }
+  if (account_type === "member") {
+    const registration = await beginMemberRegistration({
+      email,
+      password,
+      displayName: display_name,
+      locale,
+      next,
+      billingConsent: text(formData, "membership_consent") === "on",
+    });
+    if (!registration.ok) {
+      return { error: registration.error, checkoutRetry: registration.canResume === true };
+    }
+    return { checkout: { url: registration.data.checkoutUrl } };
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -137,7 +393,6 @@ export async function signUp(
 
   // Came through an affiliate link? Credit them. (An email that already has an account comes back
   // with no identities, and isn't a new sign-up.)
-  const store = await cookies();
   const referralCode = store.get(REFERRAL_COOKIE)?.value;
   if (referralCode && data.user && (data.user.identities?.length ?? 0) > 0) {
     try {
@@ -171,6 +426,41 @@ export async function signUp(
     }
   }
   return { verification: { email, next, resendAfter: Date.now() + 60_000 } };
+}
+
+export async function finishMemberRegistration(sessionId: string): Promise<SignupActionState> {
+  const completed = await completeMemberRegistration({ sessionId });
+  if (!completed.ok) return { error: completed.error };
+  const next = safeRedirectPath(completed.data.next, "/dashboard");
+  await rememberLocale(completed.data.locale);
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: completed.data.email,
+    options: { emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(next)}` },
+  });
+  if (error) {
+    return { error: "Payment is confirmed. We couldn't send the verification code yet; retry this page shortly." };
+  }
+
+  const store = await cookies();
+  const referralCode = store.get(REFERRAL_COOKIE)?.value;
+  if (referralCode) {
+    try {
+      await attributeSignup(completed.data.userId, referralCode);
+      store.delete(REFERRAL_COOKIE);
+    } catch (referralError) {
+      console.error(referralError);
+    }
+  }
+  await clearMemberRegistrationCookie();
+  return {
+    verification: {
+      email: completed.data.email,
+      next,
+      resendAfter: Date.now() + 60_000,
+    },
+  };
 }
 
 const signupVerificationError =
@@ -207,6 +497,14 @@ export async function resendSignupCode(
   const emailResult = emailSchema.safeParse({ email: text(formData, "email") });
   if (!emailResult.success)
     return { message: resendSignupMessage, cooldownUntil: Date.now() + 60_000 };
+
+  const { data: registrationStatus, error: statusError } = await createAdminClient().rpc(
+    "service_member_signup_verification_status",
+    { target_email: emailResult.data.email.trim().toLowerCase() },
+  );
+  if (statusError || !["not_registration", "paid"].includes(String(registrationStatus))) {
+    return { message: resendSignupMessage, cooldownUntil: Date.now() + 60_000 };
+  }
 
   const next = safeRedirectPath(text(formData, "next"));
   try {
