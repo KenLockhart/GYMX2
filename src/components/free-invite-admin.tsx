@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import {
   applyFreeInviteAction,
   createFreeInviteAction,
@@ -69,6 +69,17 @@ function displayStatus(status: FreeInviteStatus) {
   return STATUSES.find((option) => option.value === status)?.label ?? status;
 }
 
+function canEndActiveComp(
+  invite: Pick<FreeInviteListRow, "status" | "duration" | "compStartedAt">,
+  isOwner: boolean,
+  now: number,
+) {
+  if (invite.status !== "active_comp") return false;
+  if (invite.duration === "lifetime") return isOwner;
+  if (!invite.compStartedAt) return false;
+  const startedAt = Date.parse(invite.compStartedAt);
+  return Number.isFinite(startedAt) && startedAt <= now;
+}
 function canCreateFromLookup(lookup: FreeInviteAccountLookup | null) {
   return lookup?.kind === "not_found" ||
     (lookup?.kind === "closed_or_rejected" && !lookup.accountId);
@@ -132,6 +143,11 @@ export function FreeInviteAdmin({
   loadError?: string;
 }) {
   const router = useRouter();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [pending, startTransition] = useTransition();
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -432,10 +448,10 @@ export function FreeInviteAdmin({
                   <td className="p-3">{date(invite.earlyEndAt ?? invite.compEndsAt)}</td>
                   <td className="p-3">
                     <div className="flex flex-wrap gap-2">
-                      {(invite.status === "pending" || invite.status === "expired") && (
+                      {(invite.duration !== "lifetime" || isOwner) && (invite.status === "pending" || invite.status === "expired") && (
                         <button type="button" className="btn-secondary px-3 py-1.5" disabled={pending} onClick={() => mutateRow(resendFreeInviteAction, invite, "A new invitation code was sent.")}>Resend</button>
                       )}
-                      {invite.status === "pending" && (
+                      {(invite.duration !== "lifetime" || isOwner) && invite.status === "pending" && (
                         <>
                           <button type="button" className="btn-secondary px-3 py-1.5" disabled={pending} onClick={() => {
                             if (window.confirm(`Revoke the invitation for ${invite.email}? The current code will stop working.`))
@@ -443,13 +459,13 @@ export function FreeInviteAdmin({
                           }}>Revoke</button>
                         </>
                       )}
-                      {invite.status === "active_comp" && (
+                      {canEndActiveComp(invite, isOwner, now) && (
                         <button type="button" className="btn-secondary px-3 py-1.5" disabled={pending} onClick={() => {
                           if (window.confirm(`End the comp for ${invite.email}? A seven-day billing notice will be queued.`))
                             mutateRow(endFreeInviteEarlyAction, invite, "Seven-day ending notice queued. The scheduled date appears after email delivery.");
                         }}>End comp early</button>
                       )}
-                      {invite.status !== "pending" && invite.status !== "expired" && invite.status !== "active_comp" && <span className="text-muted">—</span>}
+                      {((invite.duration === "lifetime" && !isOwner) || (invite.status === "active_comp" && !canEndActiveComp(invite, isOwner, now)) || (invite.status !== "pending" && invite.status !== "expired" && invite.status !== "active_comp")) && <span className="text-muted">—</span>}
                     </div>
                   </td>
                 </tr>

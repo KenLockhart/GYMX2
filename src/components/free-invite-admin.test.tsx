@@ -65,6 +65,14 @@ function markup(isOwner: boolean, invites: FreeInviteListRow[] = [pending, activ
   );
 }
 
+function rowMarkup(html: string, email: string) {
+  const index = html.indexOf(email);
+  const start = html.lastIndexOf("<tr", index);
+  const end = html.indexOf("</tr>", index);
+  if (index < 0 || start < 0 || end < 0) throw new Error(`Missing rendered row for ${email}`);
+  return html.slice(start, end);
+}
+
 describe("Free Invite admin UI", () => {
   it("shows the account lookup, invite fields, and requested filters", () => {
     const html = markup(true);
@@ -114,6 +122,59 @@ describe("Free Invite admin UI", () => {
     expect(expiredRow).not.toContain("Revoke");
   });
 
+  it("hides Lifetime mutations from non-owner admins while retaining finite actions", () => {
+    const pendingLifetime = { ...pending, id: "pending-lifetime", email: "pending-lifetime@example.com", duration: "lifetime" as const };
+    const expiredLifetime = { ...expired, id: "expired-lifetime", email: "expired-lifetime@example.com", duration: "lifetime" as const };
+    const activeFinite = { ...active, id: "active-finite", email: "active-finite@example.com", duration: 3 as const, compEndsAt: "2027-03-20T12:00:00.000Z" };
+    const html = markup(false, [pendingLifetime, expiredLifetime, active, pending, expired, activeFinite]);
+
+    expect(rowMarkup(html, pendingLifetime.email)).not.toContain(">Resend</button>");
+    expect(rowMarkup(html, pendingLifetime.email)).not.toContain(">Revoke</button>");
+    expect(rowMarkup(html, expiredLifetime.email)).not.toContain(">Resend</button>");
+    expect(rowMarkup(html, expiredLifetime.email)).not.toContain(">Revoke</button>");
+    expect(rowMarkup(html, active.email)).not.toContain(">End comp early</button>");
+
+    expect(rowMarkup(html, pending.email)).toContain(">Resend</button>");
+    expect(rowMarkup(html, pending.email)).toContain(">Revoke</button>");
+    expect(rowMarkup(html, expired.email)).toContain(">Resend</button>");
+    expect(rowMarkup(html, expired.email)).not.toContain(">Revoke</button>");
+    expect(rowMarkup(html, activeFinite.email)).toContain(">End comp early</button>");
+  });
+
+  it("keeps available Lifetime actions for the owner", () => {
+    const pendingLifetime = { ...pending, id: "pending-lifetime", email: "pending-lifetime@example.com", duration: "lifetime" as const };
+    const expiredLifetime = { ...expired, id: "expired-lifetime", email: "expired-lifetime@example.com", duration: "lifetime" as const };
+    const lifetimeWithoutStart = { ...active, compStartedAt: null };
+    const html = markup(true, [pendingLifetime, expiredLifetime, lifetimeWithoutStart]);
+
+    expect(rowMarkup(html, pendingLifetime.email)).toContain(">Resend</button>");
+    expect(rowMarkup(html, pendingLifetime.email)).toContain(">Revoke</button>");
+    expect(rowMarkup(html, expiredLifetime.email)).toContain(">Resend</button>");
+    expect(rowMarkup(html, expiredLifetime.email)).not.toContain(">Revoke</button>");
+    expect(rowMarkup(html, lifetimeWithoutStart.email)).toContain(">End comp early</button>");
+  });
+  it("offers finite early-end only after a valid comp start", () => {
+    const now = new Date("2026-12-21T12:00:00.000Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      const activeFinite = { ...active, duration: 3 as const, compEndsAt: "2027-03-21T12:00:00.000Z" };
+      const pastStart = { ...activeFinite, id: "past-start", email: "past-start@example.com", compStartedAt: "2026-12-20T12:00:00.000Z" };
+      const startAtNow = { ...activeFinite, id: "start-at-now", email: "start-at-now@example.com", compStartedAt: now.toISOString() };
+      const futureStart = { ...activeFinite, id: "future-start", email: "future-start@example.com", compStartedAt: "2027-01-10T12:00:00.000Z" };
+      const invalidStart = { ...activeFinite, id: "invalid-start", email: "invalid-start@example.com", compStartedAt: "not-a-date" };
+      const missingStart = { ...activeFinite, id: "missing-start", email: "missing-start@example.com", compStartedAt: null };
+      const html = markup(false, [pastStart, startAtNow, futureStart, invalidStart, missingStart]);
+
+      expect(rowMarkup(html, pastStart.email)).toContain(">End comp early</button>");
+      expect(rowMarkup(html, startAtNow.email)).toContain(">End comp early</button>");
+      expect(rowMarkup(html, futureStart.email)).not.toContain(">End comp early</button>");
+      expect(rowMarkup(html, invalidStart.email)).not.toContain(">End comp early</button>");
+      expect(rowMarkup(html, missingStart.email)).not.toContain(">End comp early</button>");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("does not apply a delayed lookup result after the email or role changes", async () => {
     let resolveLookup!: (value: { ok: true; data: { kind: "not_found" } }) => void;
     const delayed = new Promise<{ ok: true; data: { kind: "not_found" } }>((resolve) => { resolveLookup = resolve; });

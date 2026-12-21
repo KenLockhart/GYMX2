@@ -1,5 +1,5 @@
 begin;
-select plan(133);
+select plan(138);
 
 -- Fixtures are synthetic. The owner row models the manual bootstrap performed by a trusted
 -- database operator; production migrations intentionally do not select or seed an owner.
@@ -468,6 +468,47 @@ select ok((select o.state = 'sent' and o.sent_at is not null
   'a sent reminder stays sent with its delivered body while the invite forecast updates');
 
 set local request.jwt.claims = '{"sub":"f1000000-0000-0000-0000-000000000001","role":"authenticated"}';
+-- A finite invite cannot be ended while its schedule still has a paid current phase. Keep the
+-- grant and membership aligned at a 20-day paid phase followed by a three-month comp.
+update public.free_invites set
+  comp_started_at = now() + interval '20 days',
+  comp_ends_at = now() + interval '110 days',
+  first_charge_at = now() + interval '110 days'
+where id = 'd1000000-0000-0000-0000-000000000013';
+update public.platform_memberships set
+  comp_started_at = now() + interval '20 days',
+  comp_ends_at = now() + interval '110 days',
+  current_period_end = now() + interval '20 days'
+where free_invite_id = 'd1000000-0000-0000-0000-000000000013';
+update finance.free_invite_comp_evidence set comp_ends_at = now() + interval '110 days'
+where invite_id = 'd1000000-0000-0000-0000-000000000013';
+select throws_ok(
+  $$select public.admin_schedule_free_invite_early_end('d1000000-0000-0000-0000-000000000013')$$,
+  'P0001','The finite comp period has not started yet',
+  'the Owner cannot end a finite comp during the paid current phase before its future comp phase'
+);
+select throws_ok(
+  $$select public.admin_schedule_free_invite_early_end('d1000000-0000-0000-0000-000000000013')$$,
+  'P0001','The finite comp period has not started yet',
+  'retrying before the future comp phase starts is still rejected'
+);
+select ok((select i.early_end_requested_at is null and i.early_end_notice_end_at is null
+      and not exists (select 1 from public.free_invite_outbox o where o.invite_id = i.id and o.kind = 'early_ending')
+      and not exists (select 1 from public.free_invite_audit_events a where a.invite_id = i.id and a.action = 'end_early')
+    from public.free_invites i
+    where i.id = 'd1000000-0000-0000-0000-000000000013'),
+  'pre-start rejections leave notice state, outbox, and audit unchanged');
+update public.free_invites set
+  comp_started_at = now() - interval '1 day',
+  comp_ends_at = now() + interval '1 month',
+  first_charge_at = now() + interval '35 days'
+where id = 'd1000000-0000-0000-0000-000000000013';
+update public.platform_memberships set
+  comp_started_at = now() - interval '1 day',
+  comp_ends_at = now() + interval '1 month'
+where free_invite_id = 'd1000000-0000-0000-0000-000000000013';
+update finance.free_invite_comp_evidence set comp_ends_at = now() + interval '1 month'
+where invite_id = 'd1000000-0000-0000-0000-000000000013';
 update public.free_invites set comp_ends_at = now() + interval '6 days'
 where id = 'd1000000-0000-0000-0000-000000000013';
 select throws_ok(
@@ -477,7 +518,14 @@ select throws_ok(
 update public.free_invites set comp_ends_at = now() + interval '1 month'
 where id = 'd1000000-0000-0000-0000-000000000013';
 select lives_ok($$select public.admin_schedule_free_invite_early_end('d1000000-0000-0000-0000-000000000013')$$,
-  'the Owner can schedule the notice for a finite comp');
+  'the Owner can schedule the notice for a started finite comp');
+select lives_ok($$select public.admin_schedule_free_invite_early_end('d1000000-0000-0000-0000-000000000013')$$,
+  'a repeat request for a started comp reuses the same early-end request');
+select is((select count(*)::integer = 1 from public.free_invite_outbox
+    where invite_id = 'd1000000-0000-0000-0000-000000000013' and kind = 'early_ending')
+    and (select count(*)::integer = 1 from public.free_invite_audit_events
+      where invite_id = 'd1000000-0000-0000-0000-000000000013' and action = 'end_early'),
+  true, 'a started-comp retry does not duplicate the notice or audit event');
 update public.free_invites set
   early_end_requested_at = now() - interval '12 days',
   early_end_notice_end_at = now() - interval '5 days'
