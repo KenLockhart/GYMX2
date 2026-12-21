@@ -124,7 +124,7 @@ type FreeInviteBilling = {
 };
 
 type FreeInviteExistingSetup = {
-  redemption_id: string;
+  redemption_id: string | null;
   invite_id: string;
   auth_user_id: string;
   email: string;
@@ -460,10 +460,16 @@ async function loadPendingFreeInviteExistingSetup(userId: string) {
   if (error) throw new Error("The pending Free Invite could not be loaded.");
   const setup = one(data) as FreeInviteExistingSetup | null;
   if (
-    !setup || setup.auth_user_id !== userId || !setup.redemption_id || !setup.invite_id ||
+    !setup || setup.auth_user_id !== userId || !setup.invite_id ||
     !setup.email || setup.is_lifetime || ![1, 3, 6, 12].includes(setup.duration_months ?? 0) ||
     !setup.role || !Number.isSafeInteger(setup.setup_attempt_generation) || setup.setup_attempt_generation < 1
   ) return null;
+  // An accepted existing-account invite is durable before a redemption exists. The first
+  // authenticated setup attempt creates that redemption through the locked prepare RPC below.
+  // Any state that depends on a session or saved payment method still requires the binding.
+  if (!setup.redemption_id && (
+    setup.state !== "reserved" || setup.setup_session_id || setup.payment_method_id
+  )) return null;
   return setup;
 }
 
@@ -496,10 +502,12 @@ export async function createFreeInviteExistingSetupCheckout(input: {
     if (!setup) return { ok: false, error: "invite_setup_unavailable" };
     const expectedInviteId = setup.invite_id;
     if (setup.state === "payment_ready" || setup.payment_method_id) {
+      if (!setup.redemption_id) return { ok: false, error: "invite_setup_unavailable" };
       const result = await applyFreeInviteCompToExisting({ inviteId: setup.invite_id, userId: input.userId });
       return result.ok ? result : { ok: false, error: result.error };
     }
     if (setup.setup_session_id) {
+      if (!setup.redemption_id) return { ok: false, error: "invite_setup_unavailable" };
       const current = await getStripe().checkout.sessions.retrieve(setup.setup_session_id);
       const sessionCustomerId = stripeId(current.customer);
       const isExpired = current.status === "expired" &&
@@ -521,6 +529,12 @@ export async function createFreeInviteExistingSetupCheckout(input: {
         current.livemode === !isStripeTestMode() && sessionCustomerId === setup.stripe_customer_id) {
         return { ok: true, url: current.url };
       }
+      if (current.status === "complete") {
+        // The user may reach Membership again without Stripe's return query. Re-run the same
+        // bound session/SetupIntent verifier and provisioning path instead of leaving them
+        // stuck on a completed Checkout forever.
+        return completeFreeInviteExistingSetup({ userId: input.userId, sessionId: setup.setup_session_id });
+      }
       if (!isExpired) return { ok: false, error: "invite_setup_pending" };
       const { data: rotated, error: rotateError } = await createAdminClient().rpc(
         "service_prepare_free_invite_existing_setup",
@@ -532,7 +546,7 @@ export async function createFreeInviteExistingSetupCheckout(input: {
       );
       if (rotateError) return { ok: false, error: "invite_setup_unavailable" };
       setup = one(rotated) as FreeInviteExistingSetup | null;
-      if (!setup || setup.auth_user_id !== input.userId || setup.invite_id !== expectedInviteId) {
+      if (!setup || !setup.redemption_id || setup.auth_user_id !== input.userId || setup.invite_id !== expectedInviteId) {
         return { ok: false, error: "invite_setup_unavailable" };
       }
     } else {
@@ -542,7 +556,7 @@ export async function createFreeInviteExistingSetupCheckout(input: {
       );
       if (prepareError) return { ok: false, error: "invite_setup_unavailable" };
       setup = one(prepared) as FreeInviteExistingSetup | null;
-      if (!setup || setup.auth_user_id !== input.userId || setup.invite_id !== expectedInviteId) {
+      if (!setup || !setup.redemption_id || setup.auth_user_id !== input.userId || setup.invite_id !== expectedInviteId) {
         return { ok: false, error: "invite_setup_unavailable" };
       }
     }
@@ -586,7 +600,9 @@ export async function createFreeInviteExistingSetupCheckout(input: {
       return { ok: false, error: "invite_setup_unavailable" };
     }
     const site = safeSiteUrl(getSiteUrl());
-    const returnPath = input.returnTo === "join" ? "/join" : "/membership";
+    // Key the return route to the durable grant role so retries from either billing page
+    // replay identical Stripe parameters for this redemption/generation.
+    const returnPath = setup.role === "member" ? "/membership" : "/join";
     const success = new URL(returnPath, site);
     success.searchParams.set("free_invite_setup_session_id", "{CHECKOUT_SESSION_ID}");
     const successUrl = success.toString().replace(
@@ -606,7 +622,6 @@ export async function createFreeInviteExistingSetupCheckout(input: {
       payment_method_types: ["card"],
       customer: customerId,
       client_reference_id: setup.redemption_id,
-      expires_at: Math.floor(Date.now() / 1000) + 23 * 60 * 60,
       metadata,
       setup_intent_data: { metadata },
       success_url: successUrl,
@@ -653,7 +668,7 @@ export async function completeFreeInviteExistingSetup(input: {
 }) : Promise<FreeInviteLifecycleResult> {
   try {
     const setup = await loadPendingFreeInviteExistingSetup(input.userId);
-    if (!setup || setup.setup_session_id !== input.sessionId || !setup.stripe_customer_id) {
+    if (!setup || !setup.redemption_id || setup.setup_session_id !== input.sessionId || !setup.stripe_customer_id) {
       return { ok: false, error: "invite_setup_invalid" };
     }
     if (setup.payment_method_id && setup.state === "payment_ready") {
@@ -2116,7 +2131,26 @@ async function closeNutritionistAuthAccount(userId: string) {
   if (updateError) throw new Error("Nutritionist account could not be closed.");
 }
 
-async function cancelClosedNutritionistSubscription(subscriptionId: string | null, userId: string) {
+async function verifyClosedNutritionistSubscription(
+  subscriptionId: string | null,
+  userId: string,
+  inviteId: string,
+) {
+  if (!subscriptionId) return;
+  const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
+  if (
+    subscription.metadata?.kind !== "platform_membership" ||
+    subscription.metadata.member_id !== userId ||
+    subscription.metadata.free_invite_role !== "nutritionist" ||
+    subscription.metadata.free_invite_id !== inviteId
+  ) throw new Error("Nutritionist subscription ownership could not be verified.");
+}
+
+async function cancelClosedNutritionistSubscription(
+  subscriptionId: string | null,
+  userId: string,
+  inviteId: string,
+) {
   if (!subscriptionId) return;
   const stripe = getStripe();
   const subscription = await stripe.subscriptions.retrieve(subscriptionId);
@@ -2124,49 +2158,62 @@ async function cancelClosedNutritionistSubscription(subscriptionId: string | nul
     subscription.metadata?.kind !== "platform_membership" ||
     subscription.metadata.member_id !== userId ||
     subscription.metadata.free_invite_role !== "nutritionist" ||
-    !subscription.metadata.free_invite_id
+    subscription.metadata.free_invite_id !== inviteId
   ) throw new Error("Nutritionist subscription ownership could not be verified.");
   if (["canceled", "incomplete_expired"].includes(subscription.status)) return;
+  if (!await revalidateNutritionistClosure(userId, inviteId, subscriptionId)) {
+    throw new Error("Nutritionist account closure changed before Stripe cancellation.");
+  }
   const scheduleId = stripeId(subscription.schedule);
   if (scheduleId) {
     await stripe.subscriptionSchedules.cancel(scheduleId, { prorate: false }, {
-      idempotencyKey: `gymx2-free-invite-close-${userId}-${scheduleId}`,
+      idempotencyKey: `gymx2-free-invite-close-${userId}-${inviteId}-${scheduleId}`,
     });
   } else {
     await stripe.subscriptions.cancel(subscriptionId, { prorate: false }, {
-      idempotencyKey: `gymx2-free-invite-close-${userId}-${subscriptionId}`,
+      idempotencyKey: `gymx2-free-invite-close-${userId}-${inviteId}-${subscriptionId}`,
     });
   }
   const after = await stripe.subscriptions.retrieve(subscriptionId);
-  if (!["canceled", "incomplete_expired"].includes(after.status)) {
+  if (
+    after.metadata?.kind !== "platform_membership" ||
+    after.metadata.member_id !== userId ||
+    after.metadata.free_invite_role !== "nutritionist" ||
+    after.metadata.free_invite_id !== inviteId ||
+    !["canceled", "incomplete_expired"].includes(after.status)
+  ) {
     throw new Error("Nutritionist subscription cancellation is pending.");
   }
 }
 
-async function completeNutritionistClosure(userId: string, subscriptionId: string | null) {
+async function completeNutritionistClosure(userId: string, inviteId: string, subscriptionId: string | null) {
   const { data, error } = await createAdminClient().rpc("service_complete_free_invite_nutritionist_closure", {
     target_user_id: userId,
+    target_invite_id: inviteId,
     target_subscription_id: subscriptionId,
   });
   if (error || data !== true) throw new Error("Nutritionist account closure is pending.");
 }
 
-async function revalidateNutritionistClosure(userId: string, subscriptionId: string | null) {
-  const { data, error } = await createAdminClient().rpc("service_close_free_invite_nutritionist_account", {
+async function revalidateNutritionistClosure(userId: string, inviteId: string, subscriptionId: string | null) {
+  const { data, error } = await createAdminClient().rpc("service_revalidate_free_invite_nutritionist_closure", {
     target_user_id: userId,
+    target_invite_id: inviteId,
+    target_subscription_id: subscriptionId,
   });
   if (error) throw new Error("Nutritionist account closure could not be revalidated.");
   const result = one(data) as {
     outcome?: string;
+    invite_id?: string;
     user_id?: string;
     role?: string;
     stripe_subscription_id?: string | null;
   } | null;
-  if (result?.outcome === "not_applicable") return false;
+  if (["protected_pending_review", "stale_pending_review"].includes(result?.outcome ?? "")) return false;
   if (
     !result || !["closed", "pending_cancel"].includes(result.outcome ?? "") ||
-    result.user_id !== userId || result.role !== "nutritionist" ||
-    (subscriptionId && result.stripe_subscription_id !== subscriptionId)
+    result.invite_id !== inviteId || result.user_id !== userId || result.role !== "nutritionist" ||
+    result.stripe_subscription_id !== subscriptionId
   ) throw new Error("Nutritionist account closure is not eligible.");
   return true;
 }
@@ -2179,18 +2226,23 @@ export async function closeRejectedFreeInviteNutritionistAccount(userId: string)
     if (error) return { ok: false, error: "invite_account_closure_unavailable" };
     const result = one(data) as {
       outcome?: string;
+      invite_id?: string;
       user_id?: string;
       role?: string;
       stripe_subscription_id?: string | null;
     } | null;
     if (!result || result.outcome === "not_applicable") return { ok: true };
-    if (result.user_id !== userId || result.role !== "nutritionist" ||
+    if (!result.invite_id || result.user_id !== userId || result.role !== "nutritionist" ||
       !["closed", "pending_cancel"].includes(result.outcome ?? "")) {
       return { ok: false, error: "invite_account_closure_unavailable" };
     }
+    if (!await revalidateNutritionistClosure(userId, result.invite_id, result.stripe_subscription_id ?? null)) {
+      return { ok: false, error: "invite_account_closure_pending" };
+    }
+    await verifyClosedNutritionistSubscription(result.stripe_subscription_id ?? null, userId, result.invite_id);
     await closeNutritionistAuthAccount(userId);
-    await cancelClosedNutritionistSubscription(result.stripe_subscription_id ?? null, userId);
-    await completeNutritionistClosure(userId, result.stripe_subscription_id ?? null);
+    await cancelClosedNutritionistSubscription(result.stripe_subscription_id ?? null, userId, result.invite_id);
+    await completeNutritionistClosure(userId, result.invite_id, result.stripe_subscription_id ?? null);
     return { ok: true };
   } catch {
     return { ok: false, error: "invite_account_closure_pending" };
@@ -3422,6 +3474,7 @@ async function processPendingNutritionistClosures(limit: number) {
   });
   if (error) throw new Error("Pending nutritionist closures could not be loaded.");
   const rows = Array.isArray(data) ? data as Array<{
+    invite_id: string;
     user_id: string;
     stripe_subscription_id: string | null;
     role: string;
@@ -3429,15 +3482,16 @@ async function processPendingNutritionistClosures(limit: number) {
   let completed = 0;
   let retry = 0;
   for (const row of rows) {
-    if (!row.user_id || row.role !== "nutritionist") {
+    if (!row.invite_id || !row.user_id || row.role !== "nutritionist") {
       retry += 1;
       continue;
     }
     try {
-      if (!await revalidateNutritionistClosure(row.user_id, row.stripe_subscription_id)) continue;
+      if (!await revalidateNutritionistClosure(row.user_id, row.invite_id, row.stripe_subscription_id)) continue;
+      await verifyClosedNutritionistSubscription(row.stripe_subscription_id, row.user_id, row.invite_id);
       await closeNutritionistAuthAccount(row.user_id);
-      await cancelClosedNutritionistSubscription(row.stripe_subscription_id, row.user_id);
-      await completeNutritionistClosure(row.user_id, row.stripe_subscription_id);
+      await cancelClosedNutritionistSubscription(row.stripe_subscription_id, row.user_id, row.invite_id);
+      await completeNutritionistClosure(row.user_id, row.invite_id, row.stripe_subscription_id);
       completed += 1;
     } catch {
       retry += 1;

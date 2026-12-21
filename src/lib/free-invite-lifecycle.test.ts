@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   subscriptionsCancel: vi.fn(),
   subscriptionsCreate: vi.fn(),
   subscriptionsList: vi.fn(),
+  authGetUserById: vi.fn(),
+  authUpdateUserById: vi.fn(),
   subscriptionItemsUpdate: vi.fn(),
   customersCreate: vi.fn(),
   customersRetrieve: vi.fn(),
@@ -38,6 +40,10 @@ const mocks = vi.hoisted(() => ({
   outboxRows: [] as Array<Record<string, unknown>>,
   billingInvite: null as Record<string, unknown> | null,
   pendingExistingSetup: null as Record<string, unknown> | null,
+  preparedExistingSetup: null as Record<string, unknown> | null,
+  pendingNutritionistClosures: [] as Array<Record<string, unknown>>,
+  nutritionClosure: null as Record<string, unknown> | null,
+  nutritionClosureRevalidation: null as Record<string, unknown> | null,
   preparedDelivery: null as Record<string, string> | null,
   lifetimeEarlyEndOperationStartedAt: null as string | null,
   lifetimeEarlyEndOperationScheduleId: null as string | null,
@@ -83,7 +89,11 @@ vi.mock("@/lib/stripe", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: mocks.rpc, from: mocks.from }),
+  createAdminClient: () => ({
+    rpc: mocks.rpc,
+    from: mocks.from,
+    auth: { admin: { getUserById: mocks.authGetUserById, updateUserById: mocks.authUpdateUserById } },
+  }),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/env", () => ({ getSiteUrl: () => "https://configured-gymx2.example.test" }));
@@ -101,6 +111,7 @@ import {
   reconcileCanceledFreeInviteSubscription,
   recordFreeInviteConversion,
   preflightFreeInviteExistingSubscription,
+  closeRejectedFreeInviteNutritionistAccount,
   createFreeInviteExistingSetupCheckout,
   completeFreeInviteExistingSetup,
   monitorLifetimeFreeInviteEnd,
@@ -268,10 +279,19 @@ beforeEach(() => {
     if (name === "service_get_pending_free_invite_existing") {
       return { data: mocks.pendingExistingSetup, error: null };
     }
-    if (name === "service_prepare_free_invite_existing_setup") return { data: mocks.pendingExistingSetup, error: null };
+    if (name === "service_prepare_free_invite_existing_setup") {
+      return { data: mocks.preparedExistingSetup ?? mocks.pendingExistingSetup, error: null };
+    }
     if (name === "service_confirm_free_invite_existing_setup_consent") return { data: true, error: null };
     if (name === "service_attach_free_invite_existing_setup_session") return { data: true, error: null };
     if (name === "service_mark_free_invite_existing_payment_ready") return { data: true, error: null };
+    if (name === "service_close_free_invite_nutritionist_account") {
+      return { data: mocks.nutritionClosure, error: null };
+    }
+    if (name === "service_revalidate_free_invite_nutritionist_closure") {
+      return { data: mocks.nutritionClosureRevalidation, error: null };
+    }
+    if (name === "service_complete_free_invite_nutritionist_closure") return { data: true, error: null };
     if (name === "service_record_free_invite_conversion") {
       return { data: true, error: null };
     }
@@ -323,9 +343,11 @@ beforeEach(() => {
       return { data: true, error: null };
     }
     if (
-      name === "service_list_pending_free_invite_account_closures" ||
       name === "service_list_pending_free_invite_early_ends" ||
       name === "service_list_pending_free_invite_redemptions") return { data: [], error: null };
+    if (name === "service_list_pending_free_invite_account_closures") {
+      return { data: mocks.pendingNutritionistClosures, error: null };
+    }
     if (name === "service_list_pending_free_invite_user_cancellations") {
       return { data: mocks.userCancellationRows, error: null };
     }
@@ -333,6 +355,8 @@ beforeEach(() => {
     throw new Error(`Unexpected RPC: ${name}`);
   });
   mocks.invoicesListLineItems.mockResolvedValue({ data: [], has_more: false });
+  mocks.authGetUserById.mockResolvedValue({ data: { user: { id: USER_ID, app_metadata: {} } }, error: null });
+  mocks.authUpdateUserById.mockResolvedValue({ data: { user: { id: USER_ID } }, error: null });
   mocks.setupCheckoutCreate.mockResolvedValue({
     id: "cs_setup_synthetic",
     url: "https://checkout.stripe.example/session",
@@ -376,6 +400,10 @@ beforeEach(() => {
     early_end_at: null,
   };
   mocks.pendingExistingSetup = null;
+  mocks.preparedExistingSetup = null;
+  mocks.pendingNutritionistClosures = [];
+  mocks.nutritionClosure = null;
+  mocks.nutritionClosureRevalidation = null;
   mocks.preparedDelivery = null;
   mocks.lifetimeEarlyEndOperationStartedAt = null;
   mocks.lifetimeEarlyEndOperationScheduleId = null;
@@ -1557,6 +1585,133 @@ describe("existing Free Invite card setup and preflight", () => {
     });
   });
 
+  it("creates the first bound redemption for an accepted invite with no redemption row", async () => {
+    mocks.pendingExistingSetup = { ...pendingSetup, redemption_id: null };
+    mocks.preparedExistingSetup = pendingSetup;
+
+    await expect(createFreeInviteExistingSetupCheckout({
+      userId: USER_ID,
+      consent: true,
+      returnTo: "membership",
+    })).resolves.toEqual({ ok: true, url: "https://checkout.stripe.example/session" });
+
+    expect(mocks.rpc).toHaveBeenCalledWith("service_prepare_free_invite_existing_setup", {
+      target_invite_id: INVITE_ID,
+      target_user_id: USER_ID,
+      target_expired_session_id: null,
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith("service_confirm_free_invite_existing_setup_consent", {
+      target_invite_id: INVITE_ID,
+      target_user_id: USER_ID,
+      target_redemption_id: pendingSetup.redemption_id,
+    });
+    expect(mocks.setupCheckoutCreate.mock.calls[0]?.[0]).toMatchObject({
+      client_reference_id: pendingSetup.redemption_id,
+    });
+  });
+
+  it("replays the same Setup Checkout request after a post-create failure as time advances", async () => {
+    mocks.pendingExistingSetup = pendingSetup;
+    mocks.setupCheckoutCreate.mockResolvedValue({
+      id: "cs_replay_existing_setup_synthetic",
+      url: "https://checkout.stripe.example/replay-setup",
+      expires_at: 1_800_000_000,
+      setup_intent: "seti_replay_existing_setup_synthetic",
+    });
+    mocks.setupCheckoutUpdate.mockRejectedValueOnce(new Error("metadata update failed after Stripe create"));
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-20T12:00:00.000Z"));
+
+    try {
+      await expect(createFreeInviteExistingSetupCheckout({
+        userId: USER_ID,
+        consent: true,
+        returnTo: "membership",
+      })).resolves.toEqual({ ok: false, error: "invite_setup_unavailable" });
+
+      dateNow.mockReturnValue(Date.parse("2026-12-20T12:15:00.000Z"));
+      await expect(createFreeInviteExistingSetupCheckout({
+        userId: USER_ID,
+        consent: true,
+        returnTo: "membership",
+      })).resolves.toEqual({ ok: true, url: "https://checkout.stripe.example/replay-setup" });
+
+      expect(mocks.setupCheckoutCreate).toHaveBeenCalledTimes(2);
+      const firstRequest = mocks.setupCheckoutCreate.mock.calls[0]?.[0];
+      const retryRequest = mocks.setupCheckoutCreate.mock.calls[1]?.[0];
+      expect(firstRequest).toEqual(retryRequest);
+      expect(firstRequest).not.toHaveProperty("expires_at");
+      expect(mocks.setupCheckoutCreate.mock.calls[0]?.[1]).toEqual(
+        mocks.setupCheckoutCreate.mock.calls[1]?.[1],
+      );
+    } finally {
+      dateNow.mockRestore();
+    }
+  });
+
+  it("recovers a completed setup session when its browser return query was lost", async () => {
+    const sessionId = "cs_completed_existing_setup_synthetic";
+    const setupIntentId = "seti_completed_existing_setup_synthetic";
+    mocks.pendingExistingSetup = {
+      ...pendingSetup,
+      setup_session_id: sessionId,
+      setup_session_expires_at: "2026-12-21T12:00:00.000Z",
+      stripe_customer_id: CUSTOMER_ID,
+    };
+    mocks.billingInvite = null;
+    mocks.setupCheckoutRetrieve.mockResolvedValue({
+      id: sessionId,
+      mode: "setup",
+      status: "complete",
+      livemode: false,
+      customer: CUSTOMER_ID,
+      customer_details: { email: "member@example.test" },
+      client_reference_id: pendingSetup.redemption_id,
+      metadata: {
+        kind: "free_invite_existing_setup",
+        free_invite_id: INVITE_ID,
+        free_invite_redemption_id: pendingSetup.redemption_id,
+        member_id: USER_ID,
+        setup_session_id: sessionId,
+      },
+      setup_intent: setupIntentId,
+    });
+    mocks.setupIntentRetrieve.mockResolvedValue({
+      id: setupIntentId,
+      status: "succeeded",
+      usage: "off_session",
+      payment_method: "pm_completed_existing_setup_synthetic",
+      livemode: false,
+      metadata: {
+        kind: "free_invite_existing_setup",
+        free_invite_id: INVITE_ID,
+        free_invite_redemption_id: pendingSetup.redemption_id,
+        member_id: USER_ID,
+        setup_session_id: sessionId,
+      },
+    });
+    mocks.paymentMethodRetrieve.mockResolvedValue({
+      id: "pm_completed_existing_setup_synthetic",
+      type: "card",
+      customer: CUSTOMER_ID,
+    });
+
+    const result = await createFreeInviteExistingSetupCheckout({
+      userId: USER_ID,
+      consent: true,
+      returnTo: "membership",
+    });
+
+    expect(result).not.toEqual({ ok: false, error: "invite_setup_pending" });
+    expect(mocks.setupCheckoutCreate).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledWith("service_mark_free_invite_existing_payment_ready", {
+      target_invite_id: INVITE_ID,
+      target_user_id: USER_ID,
+      target_redemption_id: pendingSetup.redemption_id,
+      target_payment_method_id: "pm_completed_existing_setup_synthetic",
+      target_customer_id: CUSTOMER_ID,
+    });
+  });
+
   it("rejects a setup return that is not the saved session for the current account", async () => {
     mocks.pendingExistingSetup = { ...pendingSetup, setup_session_id: "cs_expected_synthetic", stripe_customer_id: CUSTOMER_ID };
 
@@ -1939,6 +2094,131 @@ describe("existing Free Invite card setup and preflight", () => {
     } as never, USER_ID, endedAt)).resolves.toBe(true);
     expect(mocks.subscriptionSchedulesCreate).not.toHaveBeenCalled();
     expect(mocks.subscriptionsCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("nutritionist closure identity", () => {
+  const closure = {
+    outcome: "pending_cancel",
+    invite_id: INVITE_ID,
+    user_id: USER_ID,
+    role: "nutritionist",
+    stripe_subscription_id: SUBSCRIPTION_ID,
+  };
+
+  it("does not ban or cancel when the current closure is stale or rebound", async () => {
+    mocks.nutritionClosure = closure;
+    mocks.nutritionClosureRevalidation = {
+      ...closure,
+      outcome: "stale_pending_review",
+      invite_id: "e3000000-0000-4000-8000-000000000004",
+    };
+
+    await expect(closeRejectedFreeInviteNutritionistAccount(USER_ID)).resolves.toEqual({
+      ok: false,
+      error: "invite_account_closure_pending",
+    });
+
+    expect(mocks.rpc).toHaveBeenCalledWith("service_revalidate_free_invite_nutritionist_closure", {
+      target_user_id: USER_ID,
+      target_invite_id: INVITE_ID,
+      target_subscription_id: SUBSCRIPTION_ID,
+    });
+    expect(mocks.authUpdateUserById).not.toHaveBeenCalled();
+    expect(mocks.subscriptionsRetrieve).not.toHaveBeenCalled();
+    expect(mocks.subscriptionsCancel).not.toHaveBeenCalled();
+  });
+
+  it("checks the exact invite on Stripe before banning or canceling the account", async () => {
+    mocks.nutritionClosure = closure;
+    mocks.nutritionClosureRevalidation = closure;
+    mocks.subscriptionsRetrieve.mockResolvedValue({
+      id: SUBSCRIPTION_ID,
+      status: "active",
+      metadata: {
+        kind: "platform_membership",
+        member_id: USER_ID,
+        free_invite_role: "nutritionist",
+        free_invite_id: "e3000000-0000-4000-8000-000000000004",
+      },
+      schedule: null,
+    });
+
+    await expect(closeRejectedFreeInviteNutritionistAccount(USER_ID)).resolves.toEqual({
+      ok: false,
+      error: "invite_account_closure_pending",
+    });
+
+    expect(mocks.authUpdateUserById).not.toHaveBeenCalled();
+    expect(mocks.subscriptionsCancel).not.toHaveBeenCalled();
+  });
+
+  it("revalidates after Auth update before canceling if the account becomes protected", async () => {
+    mocks.nutritionClosure = closure;
+    mocks.nutritionClosureRevalidation = closure;
+    mocks.subscriptionsRetrieve.mockResolvedValue({
+      id: SUBSCRIPTION_ID,
+      status: "active",
+      metadata: {
+        kind: "platform_membership",
+        member_id: USER_ID,
+        free_invite_role: "nutritionist",
+        free_invite_id: INVITE_ID,
+      },
+      schedule: null,
+    });
+    mocks.authUpdateUserById.mockImplementationOnce(async () => {
+      mocks.nutritionClosureRevalidation = {
+        ...closure,
+        outcome: "protected_pending_review",
+      };
+      return { data: { user: { id: USER_ID } }, error: null };
+    });
+
+    await expect(closeRejectedFreeInviteNutritionistAccount(USER_ID)).resolves.toEqual({
+      ok: false,
+      error: "invite_account_closure_pending",
+    });
+
+    expect(mocks.authUpdateUserById).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc.mock.calls.filter(([name]) => name === "service_revalidate_free_invite_nutritionist_closure"))
+      .toHaveLength(2);
+    expect(mocks.subscriptionsCancel).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalledWith("service_complete_free_invite_nutritionist_closure", expect.anything());
+  });
+
+  it("completes only the same validated closure invite", async () => {
+    const noSubscription = { ...closure, outcome: "closed", stripe_subscription_id: null };
+    mocks.nutritionClosure = noSubscription;
+    mocks.nutritionClosureRevalidation = noSubscription;
+
+    await expect(closeRejectedFreeInviteNutritionistAccount(USER_ID)).resolves.toEqual({ ok: true });
+
+    expect(mocks.rpc).toHaveBeenCalledWith("service_complete_free_invite_nutritionist_closure", {
+      target_user_id: USER_ID,
+      target_invite_id: INVITE_ID,
+      target_subscription_id: null,
+    });
+  });
+
+  it("revalidates the invite ID on queued closure rows before any side effect", async () => {
+    mocks.pendingNutritionistClosures = [closure];
+    mocks.nutritionClosureRevalidation = {
+      ...closure,
+      outcome: "stale_pending_review",
+      invite_id: "e3000000-0000-4000-8000-000000000004",
+    };
+
+    await runFreeInviteLifecycleTick();
+
+    expect(mocks.rpc).toHaveBeenCalledWith("service_revalidate_free_invite_nutritionist_closure", {
+      target_user_id: USER_ID,
+      target_invite_id: INVITE_ID,
+      target_subscription_id: SUBSCRIPTION_ID,
+    });
+    expect(mocks.authUpdateUserById).not.toHaveBeenCalled();
+    expect(mocks.subscriptionsRetrieve).not.toHaveBeenCalled();
+    expect(mocks.subscriptionsCancel).not.toHaveBeenCalled();
   });
 });
 

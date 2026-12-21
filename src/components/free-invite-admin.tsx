@@ -324,7 +324,7 @@ export function FreeInviteAdmin({
                 </label>
               )}
               {lookup.kind === "can_add_role" && (
-                <p className="text-sm text-muted">The current account remains one account. The new nutrition credential is reviewed by Admin before nutrition tools unlock.</p>
+                <p className="text-sm text-muted">The current account remains one account. Admin reviews the added professional capability before its tools unlock.</p>
               )}
               {canApplyExisting && (
                 <button type="button" className="btn-primary" disabled={pending || (lookup?.kind === "closed_or_rejected" && !closedAccountConfirmed)} onClick={applyToExisting}>

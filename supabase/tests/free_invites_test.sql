@@ -1,5 +1,5 @@
 begin;
-select plan(130);
+select plan(133);
 
 -- Fixtures are synthetic. The owner row models the manual bootstrap performed by a trusted
 -- database operator; production migrations intentionally do not select or seed an owner.
@@ -958,10 +958,27 @@ set local request.jwt.claims = '{"role":"service_role"}';
 -- Existing-account no-card setup is consent-bound, resumable, and service-only. Schedule
 -- creation uses one durable idempotency key and persists the exact Stripe schedule identity.
 set local request.jwt.claims = '{"role":"service_role"}';
-select is((public.service_prepare_free_invite_existing_setup(
+select is((select count(*)::integer from public.free_invite_redemptions r
+  join public.free_invites i on i.id = r.invite_id
+  where i.email_normalized = 'existing-coach@example.test'), 0,
+  'an accepted existing-account grant is not preloaded with a redemption');
+select is((public.service_get_pending_free_invite_existing(
+  'f1000000-0000-0000-0000-000000000009'
+) ->> 'redemption_id'), null::text,
+  'the signed-in account can load a valid pending grant before its first redemption');
+select ok((public.service_prepare_free_invite_existing_setup(
   (select id from public.free_invites where email_normalized = 'existing-coach@example.test'),
   'f1000000-0000-0000-0000-000000000009'
-) ->> 'state'), 'reserved', 'existing-account Setup Checkout reserves a bound redemption');
+) ->> 'state') = 'reserved' and
+  (public.service_prepare_free_invite_existing_setup(
+    (select id from public.free_invites where email_normalized = 'existing-coach@example.test'),
+    'f1000000-0000-0000-0000-000000000009'
+  ) ->> 'auth_user_id') = 'f1000000-0000-0000-0000-000000000009',
+  'existing-account Setup Checkout reserves a redemption bound to the invited user');
+select is((select count(*)::integer from public.free_invite_redemptions r
+  join public.free_invites i on i.id = r.invite_id
+  where i.email_normalized = 'existing-coach@example.test' and r.auth_user_id = 'f1000000-0000-0000-0000-000000000009'), 1,
+  'the first setup preparation inserts exactly one durable redemption');
 select is(public.service_confirm_free_invite_existing_setup_consent(
   (select id from public.free_invites where email_normalized = 'existing-coach@example.test'),
   'f1000000-0000-0000-0000-000000000009',
