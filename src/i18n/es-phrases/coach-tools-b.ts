@@ -1,5 +1,7 @@
 // More coach-tool phrases: affiliate terms, insights notes, editor steps and options.
 export const coachToolsB: Record<string, string> = {
+  "Commission history could not be fully verified. Totals are unavailable until every row can be checked.":
+    "No se pudo verificar por completo el historial de comisiones. Los totales no estarán disponibles hasta que se puedan revisar todas las filas.",
   "{percent}% of GYMX2's share of the sale on eligible Armory purchases by people you refer, for {months} months after they join":
     "{percent}% de la parte de GYMX2 en las compras elegibles en la Armory de las personas que refieras, durante {months} meses después de que se unan",
   "{percent}% of the full item price on eligible Armory purchases by people you refer, for {months} months after they join":

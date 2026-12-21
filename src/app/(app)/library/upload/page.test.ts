@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement } from "react";
+import { Children, type ReactElement } from "react";
 import UploadPage from "./page";
 import { requireCoachOrAdmin } from "@/lib/auth";
 import { isStreamConfigured } from "@/lib/stream";
@@ -38,7 +38,7 @@ describe("video upload return route", () => {
     const page = await UploadPage({
       searchParams: Promise.resolve({ returnTo: "/library/daily-content" }),
     });
-    const children = page.props.children as ReactElement<UploadPageChildProps>[];
+    const children = Children.toArray(page.props.children) as ReactElement<UploadPageChildProps>[];
     const form = children.find((child) => child.type === UploadForm)!;
     expect(children[0].props.href).toBe("/library/daily-content");
     expect(form.props.returnTo).toBe("/library/daily-content");
@@ -50,7 +50,7 @@ describe("video upload return route", () => {
     const page = await UploadPage({
       searchParams: Promise.resolve({ returnTo: "https://outside.example/" }),
     });
-    const children = page.props.children as ReactElement<UploadPageChildProps>[];
+    const children = Children.toArray(page.props.children) as ReactElement<UploadPageChildProps>[];
     expect(children[0].props.href).toBe("/library");
     const form = children.find((child) => child.type === UploadForm)!;
     expect(form.props.returnTo).toBe("/library");
@@ -62,7 +62,7 @@ describe("video upload return route", () => {
     const page = await UploadPage({
       searchParams: Promise.resolve({ returnTo: "/admin/daily-content" }),
     });
-    const children = page.props.children as ReactElement<UploadPageChildProps>[];
+    const children = Children.toArray(page.props.children) as ReactElement<UploadPageChildProps>[];
     const form = children.find((child) => child.type === UploadForm)!;
     expect(children[0].props.href).toBe("/admin/daily-content");
     expect(form.props.dailyContentUpload).toBe(true);

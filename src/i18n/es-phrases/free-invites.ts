@@ -31,6 +31,7 @@ export const freeInvites: Record<string, string> = {
     "Tu solicitud de capacidad de Coach se envió para revisión del administrador.",
   "Request submitted": "Solicitud enviada",
   "Request coach capability review": "Solicitar revisión de capacidad de Coach",
+  "Nutrition education application": "Solicitud de educación nutricional",
   "Additional professional access": "Acceso profesional adicional",
   "Your free plan addition does not approve professional capabilities. Complete the requested application and wait for the usual credential and admin review.":
     "La ampliación gratuita del plan no aprueba capacidades profesionales. Completa la solicitud indicada y espera la revisión habitual de credenciales y del administrador.",

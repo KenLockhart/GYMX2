@@ -79,17 +79,23 @@ describe("display-only rendering", () => {
     expect(html).toContain("Coming soon · Not for sale");
     expect(html).toContain("$38.44");
   });
-  it.each(["anonymous", "signed-in public fallback"])("does not offer guest checkout for a public display-only category to %s", async (viewer) => {
-    mocks.item = { ...mocks.item, kind: "product", category: "partners", required_membership_tier: "everyone" };
+  it.each(["anonymous", "signed-in public fallback"])("does not offer guest checkout for an accessible display-only preview to %s", async (viewer) => {
+    mocks.item = { ...mocks.item, kind: "preview", category: "gear", required_membership_tier: "everyone" };
     if (viewer === "anonymous") mocks.account = false;
     else mocks.privateVisible = false;
 
     const html = renderToStaticMarkup(await ArmoryItemPage({ params: Promise.resolve({ id: String(mocks.item.id) }), searchParams: Promise.resolve({}) }));
 
-    expect(html).toContain("This item is not available for guest checkout.");
+    expect(html).toContain("Coming soon · Not for sale");
     expect(html).not.toContain('data-checkout="true"');
     expect(html).not.toContain("Buy now");
-    if (viewer === "anonymous") expect(html).toContain("/login");
+  });
+  it.each(["anonymous", "signed-in regular member"])("keeps premium-restricted partner items unavailable to %s", async (viewer) => {
+    mocks.item = { ...mocks.item, kind: "product", category: "partners", required_membership_tier: "everyone" };
+    if (viewer === "anonymous") mocks.account = false;
+    else mocks.privateVisible = false;
+
+    await expect(ArmoryItemPage({ params: Promise.resolve({ id: String(mocks.item.id) }), searchParams: Promise.resolve({}) })).rejects.toThrow("not found");
   });
   it("keeps preview selected when editing rather than switching to sell gear", () => {
     const html = renderToStaticMarkup(<ArmoryForm payouts="platform" submitLabel="Save changes" initial={{ id: String(mocks.item.id), kind: "preview", category: "gear", required_membership_tier: "everyone", title: "GYMX2 Cap", description: "", price: "38.44", shipping: "0", sizes: "S, M", buy_url: "", file_path: "", file_name: "", image_path: "", image_url: null, visible_to_all: true, made_to_order: false, delivery_min_weeks: null, delivery_max_weeks: null, printful_sku: null, printful_sync_variant_id: null, printful_variant_mappings: [] }} />);

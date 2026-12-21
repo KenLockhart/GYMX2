@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  requireCoach: vi.fn(),
+  requireTrainer: vi.fn(),
   createClient: vi.fn(),
   createAdminClient: vi.fn(),
   after: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("@/lib/achievements-data", () => ({ syncProgressQuietly: vi.fn() }));
 vi.mock("@/lib/auth", () => ({
   requireAccount: vi.fn(),
-  requireCoach: mocks.requireCoach,
+  requireTrainer: mocks.requireTrainer,
 }));
 vi.mock("@/lib/notify", () => ({ notifyLiveNow: mocks.notifyLiveNow }));
 vi.mock("@/lib/stream", () => ({
@@ -163,7 +163,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-15T12:00:00.000Z"));
-  mocks.requireCoach.mockResolvedValue({ profile: { id: coachId } });
+  mocks.requireTrainer.mockResolvedValue({ profile: { id: coachId } });
   mocks.createClient.mockResolvedValue(sessionClient());
   mocks.isLiveStreamConfigured.mockReturnValue(true);
   mocks.after.mockImplementation((callback: () => unknown) => callback());
@@ -174,6 +174,13 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("live session server actions", () => {
+  it("requires an authorized trainer before reading a session", async () => {
+    mocks.requireTrainer.mockRejectedValue(new Error("Trainer access required"));
+
+    await expect(prepareBroadcast(sessionId)).rejects.toThrow("Trainer access required");
+    expect(mocks.createClient).not.toHaveBeenCalled();
+  });
+
   it("rejects group broadcast actions for a private one-on-one session", async () => {
     mocks.createClient.mockResolvedValue(
       sessionClient({ ...openSession, live_mode: "one_on_one" }),

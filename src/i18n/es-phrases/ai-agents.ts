@@ -181,6 +181,7 @@ export const aiAgents: Record<string, string> = {
   // Phase 7: verified install steps and the agent docs.
   "GYMX2 shows the key once. Replace gx2_live_YOUR_KEY with it, and don't share it.":
     "GYMX2 muestra la clave una sola vez. Reemplaza gx2_live_YOUR_KEY por ella y no la compartas.",
+  "Save your key in your terminal": "Guarda tu clave en tu terminal",
   "Save your key in your terminal (macOS or Linux)":
     "Guarda tu clave en tu terminal (macOS o Linux)",
   "In {where}, add a remote MCP server (Streamable HTTP) named GYMX2 with this URL, and send your key in the Authorization header.":
