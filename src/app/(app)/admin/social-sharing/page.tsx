@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ActionForm, Field, FormStatus, SubmitButton } from "@/components/form-parts";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { appendDraftContent, createDraft, saveAudience, saveChannel, saveGlobalSwitch, saveScopedSwitch } from "./actions";
+import { appendDraftContent, createDraft, saveAudience, saveChannel, saveGlobalSwitch, saveScopedSwitch, reviewVersion, saveAssignment, saveCampaignState } from "./actions";
 import { AUDIENCES, CHANNELS, isUuid } from "./configuration";
 
 export const metadata: Metadata = { title: "Social media sharing" };
@@ -27,14 +27,16 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
   const page = typeof query.before === "string" && Number.isFinite(Date.parse(query.before)) &&
     typeof query.cursor === "string" && isUuid(query.cursor)
     ? { p_before_created_at: query.before, p_before_id: query.cursor } : {};
-  const [campaignsResult, flagsResult, detailResult, overridesResult] = await Promise.all([
+  const [campaignsResult, flagsResult, detailResult, overridesResult, assignmentsResult, affiliatesResult] = await Promise.all([
     db.rpc("admin_sharing_list_campaigns", { p_limit: 50, ...page }),
     db.rpc("admin_sharing_list_features"),
     selected ? db.rpc("admin_sharing_get_campaign_config", { p_campaign_id: selected }) : Promise.resolve(null),
     db.rpc("admin_sharing_list_feature_overrides", { p_limit: 100 }),
+    db.rpc("admin_sharing_list_assignments"),
+    db.rpc("admin_sharing_list_eligible_affiliates"),
   ]);
   // Never replace a failed or unavailable read with a misleading empty state.
-  if (campaignsResult.error || flagsResult.error || detailResult?.error || overridesResult.error) {
+  if (campaignsResult.error || flagsResult.error || detailResult?.error || overridesResult.error || assignmentsResult.error || affiliatesResult.error) {
     return <section className={panel}><h1 className="text-2xl font-bold">Social media sharing</h1><p role="alert" className="text-danger">The sharing configuration is unavailable. No changes have been made.</p><Link className="text-accent underline" href={path}>Try again</Link></section>;
   }
   const campaigns = (campaignsResult.data ?? []) as Campaign[];
@@ -42,10 +44,15 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
   const overrides = (overridesResult.data ?? []) as Override[];
   const config = detailResult?.data as Config | null;
   const latest = config?.versions.at(-1);
+  const assignments = (assignmentsResult.data ?? []) as { assignment_id: string; scope_type: string; scope_key: string; decision: string; beneficiary_id: string | null }[];
+  const affiliates = (affiliatesResult.data ?? []) as { affiliate_id: string; code: string; display_name: string }[];
+  const reviewResult = config && latest ? await db.rpc("admin_sharing_get_version_review", {
+    p_campaign_id: config.campaign.id, p_version_no: latest.version_no,
+  }) : null;
   const latestContentResult = config && latest ? await db.rpc("admin_sharing_get_campaign_content", {
     p_campaign_id: config.campaign.id, p_version_no: latest.version_no,
   }) : null;
-  if (latestContentResult?.error) {
+  if (latestContentResult?.error || reviewResult?.error) {
     return <section className={panel}><h1 className="text-2xl font-bold">Social media sharing</h1><p role="alert" className="text-danger">The campaign content could not be read. Reload before editing.</p><Link className="text-accent underline" href={path}>Back to campaigns</Link></section>;
   }
   const latestContent = latestContentResult?.data?.content as { destination_path?: string; og_title?: string; og_description?: string } | null;
@@ -58,7 +65,7 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
       </header>
       <div className="rounded-xl border border-border bg-surface-raised p-4">
         <p className="font-medium">Pre-release configuration</p>
-        <p className="text-sm text-muted">Campaigns remain private and cannot be published from this screen. Disclosure review, sharing links and affiliate attribution must pass release verification first.</p>
+        <p className="text-sm text-muted">The master switch remains release-locked. Review and schedule content here without exposing it to users until release verification is complete.</p>
       </div>
       <section className={panel}>
         <h2 className="text-lg font-semibold">Campaigns</h2>
@@ -83,7 +90,7 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
       {config && <>
         <section className={panel}>
           <h2 className="text-lg font-semibold">{config.campaign.campaign_key} — draft content</h2>
-          <p className="text-sm text-muted">{latest ? "Version " + latest.version_no + " · " + titleCase(latest.disclosure_state) : "No content version yet."} Saving appends an immutable version.</p>
+          <p className="text-sm text-muted">{latest ? "Version " + latest.version_no + " · " + titleCase(reviewResult?.data ?? "unavailable_pending_review") : "No content version yet."} Saving appends an immutable version.</p>
           <ActionForm key={latest?.version_no ?? 0} action={appendDraftContent} className="space-y-3">
             <input type="hidden" name="campaign_id" value={config.campaign.id} />
             <input type="hidden" name="expected_version" value={latest?.version_no ?? 0} />
@@ -97,6 +104,30 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
             <FormStatus />
           </ActionForm>
         </section>
+        {latest && <section className={panel}>
+          <h2 className="text-lg font-semibold">Content review · version {latest.version_no}</h2>
+          <p className="text-sm text-muted">Review the exact caption, destination and preview before approval. A commission-bearing share requires a distinct approval and visible disclosure. Approval does not activate the campaign.</p>
+          <ActionForm key={latest.version_no + ":" + reviewResult?.data} action={reviewVersion} className="space-y-3">
+            <input type="hidden" name="campaign_id" value={config.campaign.id} />
+            <input type="hidden" name="version" value={latest.version_no} />
+            <label className="block space-y-1"><span className="text-sm font-medium">Review decision</span><select className="field-input" name="decision" defaultValue="revoked"><option value="revoked">Withhold or revoke approval</option><option value="standard">Approve standard, non-commission sharing</option><option value="commission">Approve standard and commission-bearing sharing</option></select></label>
+            <Field label="Review reason" name="reason" required maxLength={500} />
+            <SubmitButton className="btn-primary" pendingText="Recording…">Record review</SubmitButton><FormStatus />
+          </ActionForm>
+        </section>}
+        {latest && <section className={panel}>
+          <h2 className="text-lg font-semibold">Campaign publication</h2>
+          <p className="text-sm text-muted">Choose a version and schedule. The reviewed-version gate and master switch still apply.</p>
+          <ActionForm action={saveCampaignState} className="grid gap-3 sm:grid-cols-2">
+            <input type="hidden" name="campaign_id" value={config.campaign.id} />
+            <label className="block space-y-1"><span className="text-sm font-medium">Version</span><select name="version" className="field-input" defaultValue={latest.version_no}>{config.versions.map(v=><option key={v.version_no} value={v.version_no}>{v.version_no}: {v.title}</option>)}</select></label>
+            <label className="block space-y-1"><span className="text-sm font-medium">Status</span><select name="status" className="field-input" defaultValue="paused"><option value="draft">Draft</option><option value="active">Active</option><option value="scheduled">Scheduled</option><option value="paused">Paused</option><option value="archived">Archived</option></select></label>
+            <Field label="Starts at (ISO with timezone)" name="starts_at" placeholder="2026-12-30T18:00:00-05:00" />
+            <Field label="Ends at (optional ISO with timezone)" name="ends_at" placeholder="2027-01-31T23:59:00-05:00" />
+            <Field label="Reason" name="reason" maxLength={500} required />
+            <SubmitButton className="btn-primary" pendingText="Saving…">Save publication state</SubmitButton><FormStatus />
+          </ActionForm>
+        </section>}
         <section className={panel}>
           <h2 className="text-lg font-semibold">Audience permissions</h2>
           <p className="text-sm text-muted">Only explicitly included classes can access a campaign. Exclusions take priority.</p>
@@ -125,6 +156,24 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
           })}</div>
         </section>
       </>}
+      <section className={panel}>
+        <h2 className="text-lg font-semibold">Affiliate attribution assignments</h2>
+        <p className="text-sm text-muted">Approved affiliates always use their own attribution. For other users, individual assignments take priority over campaign, role and global assignments. Explicit no affiliate stops inheritance. The sharing engine remains locked.</p>
+        <ActionForm action={saveAssignment} className="grid gap-3 sm:grid-cols-2">
+          <label className="block space-y-1"><span className="text-sm font-medium">Assignment scope</span><select className="field-input" name="scope"><option value="global">Global default</option><option value="role">Role</option><option value="campaign">Campaign</option><option value="individual">Individual user</option></select></label>
+          <Field label="Scope key (blank for global)" name="target" placeholder="member, coach, nutritionist, dual or UUID" list="sharing-scope-keys" />
+          <label className="block space-y-1"><span className="text-sm font-medium">Assignment decision</span><select className="field-input" name="decision" defaultValue="none"><option value="none">No affiliate</option><option value="inherit">Inherit broader setting</option><option value="affiliate">Assign an eligible affiliate</option></select></label>
+          <Field label="Affiliate UUID (blank unless assigned)" name="beneficiary" list="sharing-affiliates" />
+          <datalist id="sharing-affiliates">{affiliates.map(a => <option key={a.affiliate_id} value={a.affiliate_id}>{a.display_name} · {a.code}</option>)}</datalist>
+          <Field label="Assignment reason" name="reason" required maxLength={500} />
+          {affiliates.length === 100 && <p className="text-xs text-muted">The first 100 approved affiliates are suggested. Enter an exact affiliate UUID for others.</p>}
+          <SubmitButton className="btn-primary" pendingText="Saving…">Save assignment</SubmitButton><FormStatus />
+        </ActionForm>
+        <h3 className="font-medium">Current assignments</h3>
+        {assignments.length === 0 ? <p className="text-sm text-muted">No affiliate assignments. Non-affiliates have no beneficiary by default.</p> :
+          <ul className="divide-y divide-border">{assignments.map(a => <li key={a.assignment_id} className="py-2 text-sm"><span className="font-medium capitalize">{a.scope_type} · {a.decision}</span><p className="break-all text-xs text-muted">{a.scope_key || "Default"}{a.beneficiary_id ? " · " + (affiliates.find(x => x.affiliate_id === a.beneficiary_id)?.display_name ?? a.beneficiary_id) : ""}</p></li>)}</ul>}
+        {assignments.length === 100 && <p className="text-xs text-muted">Showing the 100 most recently changed scopes.</p>}
+      </section>
       <section className={panel}>
         <h2 className="text-lg font-semibold">Global feature switches</h2>
         {Array.from(new Set(flags.map((f) => f.flag_group))).map((group) => <details key={group} className="rounded-xl border border-border p-3" open={group === "core"}>

@@ -31,3 +31,80 @@ Graphify status returned 2 (STALE OR INCOMPLETE): no shared graph or Graphify CL
 8. After merge, verify Vercel production target, domain alias, exact build revision, error logs, smoke tests, and rollback readiness. Do not apply any unrelated migrations, change existing paid users or invitations, alter Stripe, send user notifications, or post to social media during release tests.
 
 No hosted database, live finance, Stripe, production deployment, affiliate assignments or social media activity have been modified from this workspace.
+
+## Continuation after Supabase connection (2026-12-29)
+
+The two **unapplied** sharing migrations now include a separate immutable version-review ledger,
+Admin review and publication/scheduling, assignment versions (global / primary professional role /
+campaign / individual), and issuance receipts with a random opaque token. The eligible affiliate's
+own code wins. Explicit no-affiliate and stale assignments do not fall through; dual professionals
+use the dual assignment rather than arbitrarily choosing a single profession. A blocked own-affiliate
+feature cannot silently award another beneficiary. The originator and beneficiary are independent
+immutable snapshots; no financial rows are created by issuance.
+
+The signed account gate and audience authorization are used on reads and issuance. A member page
+at `/social-sharing` offers channel/method choice, approved caption variants, visible commission
+disclosures, manual-copy fallback, device share, favorite channels and own prepared-share history.
+The sidebar placement is individually feature-gated. The default master switch remains off and its
+enable action remains release locked. No campaign or assignment is seeded. Admin may review and
+schedule private campaigns; campaign visibility still requires approval and the master gate.
+
+Public `/s/<token>` metadata and page reads are side-effect-free, service-only RPC lookups exposing
+only reviewed public content. Explicit same-origin POST navigation resolves the snapshot beneficiary
+and redirects to the existing `/r/<code>?to=...` flow; no new commission or cookie logic is introduced.
+Allowed public destinations are deliberately limited to /, /signup, and /armory until other public
+routes are reviewed. Commission-bearing shares require the separate commission review and visible
+disclosure in the composed message; link-only methods are blocked for these shares. The owner
+approved the two proposed disclosures **for testing**, not as legal advice or automatic production
+approval. Facebook cannot prefill an arbitrary personal caption; the configured Meta Share Dialog
+requires an app ID and approved redirect URI. Otherwise users explicitly copy/paste and open the
+chosen channel. Instagram, TikTok, LinkedIn, Threads, Pinterest and Snapchat use manual fallbacks in
+this slice; other prefill intents and native share require real-device checks. A prepared share is not
+a verified social post. The original cookie/referral semantics remain unchanged, including an
+unrelated previously valid referral cookie on a no-beneficiary link. Attribution provenance from
+the share token through the eventual signup/purchase/commission is not implemented yet.
+
+### Actual verification
+
+- Direct official Supabase connector: production project verified healthy and no sharing tables.
+- Created one authorized temporary nonpersistent, data-free branch. Confirmed zero auth users and
+  profiles. It initially reported 60 out of 120 production migrations, with missing Printful
+  objects despite the migration ledger; branch rebase failed. Replayed the exact historical
+  Printful and November 25–December 5 files **only on the empty branch**. The next historical
+  replay confirmation expired. The preview lacked current `gymx2_signed_access`, coach activation
+  and free-invite schema, so it was not equivalent to production.
+- Both sharing migrations applied successfully on the isolated partial schema; 40 features,
+  14 channels, master disabled, no seeded review/assignment/link, forced RLS and no direct
+  anon/authenticated/service table ACL checked. Issuance executable by authenticated only,
+  public preview RPC executable by service role only. Explicit rolled-back synthetic checks
+  verified disabled and unreviewed previews, valid reviewed projection, unknown tokens, revocation
+  and immutable link receipts. This is **not** proof of eligibility, issuance or referral end to end.
+- Security advisors flagged expected no-policy RLS informational findings and authenticated
+  SECURITY DEFINER RPC warnings. These RPCs are intentionally narrow and check identity and
+  authority; full hostile-RPC testing with current access gates is still mandatory.
+- 2,802 application unit tests and 43 script tests passed on the continuation. Focused link/attribution
+  and prior Admin tests passed; TypeScript and targeted lint passed. The new
+  `sharing_issuance_test.sql` uses synthetic identities and rolls back all state, covering member
+  privilege boundaries, review, self vs assigned, visible disclosures, explicit none, stable
+  snapshots and no financial records. Run it alongside the original 3 pgTAP suites on a **complete**
+  clone after replaying the remaining historical migrations, including the current access gate.
+- No production changes, no Stripe actions, no live sharing or customer communications.
+
+### Remaining release blockers
+
+1. Resolve empty-clone migration drift and verify current-main account/role/credential and
+   hostile-RPC pgTAP, including the new issuance and favorites/history. Run a true browser and
+   mobile end-to-end test including actual recipient continuation, signup/referral and qualifying
+   purchase/refund provenance checks under the existing finance system (no live money).
+2. Verify configured GYMX2 origin and Meta App ID/allowed callback before claiming Facebook
+   one-click link previews. Test disclosure visibility by platform and long caption fallback;
+   do not silently truncate disclosures.
+3. Implement origin-to-beneficiary-to-signup/purchase attribution trace, user and Admin reporting,
+   conversion/source breakdown, media library/approved downloads and native media, remaining
+   placement switches, notifications/prompts/consent, caption editing/personalization controls,
+   multiple campaign policy, campaign selection priority, and all optional analytics. Do not
+   present registered but unwired switches as implemented feature behavior. Confirm retention and
+   existing affiliate cancellation/payout policy. Review direct RPC grants.
+4. Refresh main and re-run regression tests; never merge the historical parallel sharing drafts
+   or any unrelated production/finance migration. This PR remains draft, master switch locked;
+   no production activation until all approved release tests pass.

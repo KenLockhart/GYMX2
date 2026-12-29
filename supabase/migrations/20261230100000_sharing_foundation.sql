@@ -1142,6 +1142,76 @@ grant execute on function public.admin_sharing_list_audit(integer, timestamptz, 
   to authenticated;
 
 -- Private eligibility primitives. All external identity comes from auth.uid().
+-- Separately reviewed content version. Only a decision recorded by an authenticated
+-- Admin can authorize a version; the legacy draft disclosure column is informational.
+create table private.sharing_version_reviews (
+  review_no bigint generated always as identity primary key,
+  version_id uuid not null references public.sharing_campaign_versions(id) on delete restrict,
+  decision text not null check (decision in ('standard', 'commission', 'revoked')),
+  reviewed_by uuid not null,
+  reason text not null check (char_length(btrim(reason)) between 1 and 500),
+  reviewed_at timestamptz not null default clock_timestamp()
+);
+create index sharing_version_reviews_latest on private.sharing_version_reviews (version_id, review_no desc);
+alter table private.sharing_version_reviews enable row level security;
+alter table private.sharing_version_reviews force row level security;
+revoke all on private.sharing_version_reviews from public, anon, authenticated, service_role;
+create trigger sharing_version_reviews_immutable_row before update or delete
+  on private.sharing_version_reviews for each row execute function private.sharing_reject_immutable_change();
+create trigger sharing_version_reviews_immutable_truncate before truncate
+  on private.sharing_version_reviews for each statement execute function private.sharing_reject_immutable_change();
+
+create function private.sharing_review_decision(p_version_id uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select r.decision from private.sharing_version_reviews r
+  where r.version_id = p_version_id order by r.review_no desc limit 1
+$$;
+revoke all on function private.sharing_review_decision(uuid) from public, anon, authenticated, service_role;
+
+create function public.admin_sharing_review_version(
+  p_campaign_id uuid, p_version_no integer, p_decision text, p_reason text
+)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  version_id uuid;
+  previous text;
+begin
+  if caller is null or not (select private.is_admin()) or not private.gymx2_signed_access() then
+    raise exception 'Admin access required' using errcode = '42501';
+  end if;
+  if p_decision is null or p_decision not in ('standard', 'commission', 'revoked')
+     or p_reason is null or char_length(btrim(p_reason)) not between 1 and 500 then
+    raise exception 'A valid review decision and reason are required' using errcode = '22023';
+  end if;
+  -- Serialize decisions for one version without modifying immutable contents.
+  perform 1 from public.sharing_campaigns c where c.id = p_campaign_id for update;
+  select v.id into version_id from public.sharing_campaign_versions v
+    where v.campaign_id = p_campaign_id and v.version_no = p_version_no;
+  if version_id is null then raise exception 'Version not found' using errcode = 'P0002'; end if;
+  previous := private.sharing_review_decision(version_id);
+  insert into private.sharing_version_reviews(version_id, decision, reviewed_by, reason)
+    values (version_id, p_decision, caller, btrim(p_reason));
+  perform private.sharing_write_admin_audit('version.review', 'campaign_version', version_id::text,
+    jsonb_build_object('decision', previous), jsonb_build_object('decision', p_decision), btrim(p_reason), null);
+end;
+$$;
+revoke all on function public.admin_sharing_review_version(uuid, integer, text, text) from public, anon, service_role;
+grant execute on function public.admin_sharing_review_version(uuid, integer, text, text) to authenticated;
+
+create function public.admin_sharing_get_version_review(p_campaign_id uuid, p_version_no integer)
+returns text language plpgsql stable security definer set search_path = '' as $$
+begin
+  if (select auth.uid()) is null or not (select private.is_admin()) or not private.gymx2_signed_access() then
+    raise exception 'Admin access required' using errcode = '42501';
+  end if;
+  return (select private.sharing_review_decision(v.id) from public.sharing_campaign_versions v
+    where v.campaign_id=p_campaign_id and v.version_no=p_version_no);
+end;
+$$;
+revoke all on function public.admin_sharing_get_version_review(uuid,integer) from public, anon, service_role;
+grant execute on function public.admin_sharing_get_version_review(uuid,integer) to authenticated;
+
 create function private.sharing_audience_classes(p_user_id uuid)
 returns text[]
 language plpgsql
@@ -1157,7 +1227,8 @@ declare
   nutrition_ok boolean := false;
   activation_gate_open boolean := false;
 begin
-  if p_user_id is null then return classes; end if;
+  if p_user_id is null or not coalesce(private.gymx2_access_state(p_user_id) in ('paid','invite','house'), false)
+    then return classes; end if;
   select p.role::text, p.coach_requested into account_role, coach_requested
   from public.profiles p where p.id = p_user_id;
   if not found or account_role in ('admin', 'moderator') then return classes; end if;
@@ -1298,7 +1369,7 @@ begin
   if not found or not exists (
     select 1 from public.sharing_campaign_versions v
     where v.campaign_id = campaign_row.id and v.version_no = campaign_row.published_version_no
-      and v.disclosure_state = 'approved'
+      and private.sharing_review_decision(v.id) in ('standard', 'commission')
   ) then
     return false;
   end if;
@@ -1375,7 +1446,7 @@ begin
     and c.status in ('active', 'scheduled') and c.published_version_no is not null
     and (c.starts_at is null or c.starts_at <= statement_timestamp())
     and (c.ends_at is null or c.ends_at > statement_timestamp())
-    and v.disclosure_state = 'approved'
+    and private.sharing_review_decision(v.id) in ('standard', 'commission')
     and (p_before_created_at is null or (c.created_at, c.id) < (p_before_created_at, p_before_campaign_id))
   order by c.created_at desc, c.id desc
   limit p_limit;

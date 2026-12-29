@@ -125,3 +125,50 @@ export async function saveScopedSwitch(_: ActionState, data: FormData): Promise<
     p_flag_key: key, p_scope_type: scope, p_scope_key: target, p_enabled: state === "true",
   });
 }
+
+export async function reviewVersion(_: ActionState, data: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const id = text(data, "campaign_id");
+  const version = text(data, "version");
+  const decision = text(data, "decision");
+  const reason = text(data, "reason");
+  if (!isUuid(id) || !/^[1-9]\d{0,8}$/.test(version) ||
+      !["standard", "commission", "revoked"].includes(decision) || !reason || reason.length > 500) {
+    return { error: "Select the content version, review decision and reason." };
+  }
+  return mutate("admin_sharing_review_version", {
+    p_campaign_id: id, p_version_no: Number(version), p_decision: decision, p_reason: reason,
+  });
+}
+
+export async function saveAssignment(_: ActionState, data: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const scope = text(data, "scope");
+  const target = text(data, "target").toLowerCase();
+  const decision = text(data, "decision");
+  const beneficiary = text(data, "beneficiary").toLowerCase();
+  const reason = text(data, "reason");
+  if (!(scope === "global" ? target === "" : scope === "role" ?
+    ["member", "coach", "nutritionist", "dual"].includes(target) :
+    ["campaign", "individual"].includes(scope) && isUuid(target)) ||
+    !["inherit", "none", "affiliate"].includes(decision) ||
+    (decision === "affiliate" ? !isUuid(beneficiary) : beneficiary !== "") ||
+    !reason || reason.length > 500) {
+    return { error: "Check the assignment scope, decision, beneficiary and reason." };
+  }
+  return mutate("admin_sharing_set_assignment", {
+    p_scope_type: scope, p_scope_key: target, p_decision: decision,
+    p_beneficiary_id: beneficiary || null, p_reason: reason,
+  });
+}
+
+export async function saveCampaignState(_: ActionState, data: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const id = text(data, "campaign_id"), status = text(data, "status"), version = text(data, "version");
+  const starts = text(data, "starts_at"), ends = text(data, "ends_at"), reason = text(data, "reason");
+  if (!isUuid(id) || !["draft","active","scheduled","paused","archived"].includes(status) || !/^[1-9]\d{0,8}$/.test(version) ||
+    !reason || reason.length>500 || [starts,ends].some(v=>v && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(v)||!Number.isFinite(Date.parse(v)))) ||
+    (status==="scheduled"&&!starts) || (starts&&ends&&Date.parse(starts)>=Date.parse(ends))) return {error:"Check the status, version and ISO timestamps with timezone."};
+  return mutate("admin_sharing_set_campaign_state",{p_campaign_id:id,p_published_version_no:Number(version),
+    p_status:status,p_starts_at:starts||null,p_ends_at:ends||null,p_reason:reason});
+}

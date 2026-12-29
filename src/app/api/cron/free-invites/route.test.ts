@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
-const mocks = vi.hoisted(() => ({ run: vi.fn(), rpc: vi.fn() }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), close: vi.fn(), rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: mocks.rpc }) }));
 
+vi.mock("@/lib/platform-membership-server", () => ({ closeDeferredCoachCheckout: mocks.close }));
 vi.mock("@/lib/free-invite-lifecycle", () => ({ runFreeInviteLifecycleTick: mocks.run }));
 
 function cronRequest(authorization?: string) {
@@ -32,6 +33,7 @@ describe("Free Invite lifecycle cron route", () => {
 
     expect(response.status).toBe(401);
     expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.close).not.toHaveBeenCalled();
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
@@ -44,6 +46,7 @@ describe("Free Invite lifecycle cron route", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(report);
     expect(mocks.run).toHaveBeenCalledOnce();
+    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it("asks Vercel to retry when durable work remains retryable", async () => {

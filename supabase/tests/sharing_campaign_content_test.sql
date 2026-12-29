@@ -15,6 +15,10 @@ update public.profiles set role = 'coach' where id = 'e1300000-0000-4000-8000-00
 insert into public.platform_test_entitlements (member_id, tier, grant_reason, granted_by) values
   ('e1300000-0000-4000-8000-000000000002', 'regular', 'sharing A2 fixture', 'e1300000-0000-4000-8000-000000000001');
 
+update auth.users set email_confirmed_at=now() where email like 'a2-%@test.invalid';
+insert into public.gymx2_house_accounts(member_id,tier,grant_reason)
+values ('e1300000-0000-4000-8000-000000000002','regular','synthetic sharing fixture');
+
 -- ---------------------------------------------------------------------------------------------
 -- Schema and privileges
 -- ---------------------------------------------------------------------------------------------
@@ -468,6 +472,8 @@ values ('e1320000-0000-4000-8000-000000000001', 'a2-member-campaign', 'e1300000-
 insert into public.sharing_campaign_versions (id, campaign_id, version_no, title, message_snapshot, disclosure_state, created_by)
 values ('e1330000-0000-4000-8000-000000000001', 'e1320000-0000-4000-8000-000000000001', 1,
   'Member campaign', 'Join me on GYMX2', 'approved', 'e1300000-0000-4000-8000-000000000001');
+insert into private.sharing_version_reviews(version_id,decision,reviewed_by,reason)
+values ('e1330000-0000-4000-8000-000000000001','commission','e1300000-0000-4000-8000-000000000001','synthetic approved fixture');
 insert into public.sharing_campaign_version_content
   (campaign_version_id, headline, hashtags, destination_path, og_title)
 values ('e1330000-0000-4000-8000-000000000001', 'Get moving', array['GYMX2'], '/signup', 'GYMX2');

@@ -1,8 +1,13 @@
+import { useReducer } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ validateInvite: vi.fn(), loadInviteSetup: vi.fn() }));
 
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, useReducer: vi.fn(actual.useReducer) };
+});
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/i18n/actions", () => ({ setLocale: vi.fn() }));
 vi.mock("@/lib/signup", async (importOriginal) => {
@@ -82,6 +87,37 @@ describe("free invite signup", () => {
     expect(failed.role).toBe("member");
     expect(failed.validation).toBeNull();
     expect(failed.consent).toBe(false);
+  });
+
+  it.each([true, false])("withholds paid plans and checkout until the code is verified (pending=%s)", (pending) => {
+    vi.mocked(useReducer).mockReturnValueOnce([{
+      code: "INVITE12345", email: "", role: "member", validation: null, pending,
+      error: pending ? "" : "Invite verification is temporarily unavailable.", consent: false,
+    }, vi.fn()]);
+    const html = markup("en");
+    expect(html).toContain("INVITE12345");
+    if (!pending) expect(html).toContain("Invite verification is temporarily unavailable.");
+    expect(html).not.toContain("$8.00");
+    expect(html).not.toContain('name="membership_consent"');
+    expect(html).not.toContain('name="password"');
+    expect(html).not.toContain("Continue to secure checkout");
+  });
+
+  it("shows only the verified no-card Coach terms and account fields after a successful retry", () => {
+    const validation = { ok: true, email: "coach@example.com", role: "coach", duration: 6, requiresCard: false };
+    vi.mocked(useReducer).mockReturnValueOnce([{
+      code: "INVITE12345", email: validation.email, role: validation.role, validation,
+      pending: false, error: "", consent: false,
+    }, vi.fn()]);
+    const html = markup("en");
+    expect(html).toContain("No card required. No automatic charges.");
+    expect(html).toContain("Your six free months begin when you verify your email address.");
+    expect(html).toContain('name="password"');
+    expect(html).toContain('name="invite_code"');
+    expect(html).toContain('name="account_type" value="coach"');
+    expect(html).not.toContain("$8.00");
+    expect(html).not.toContain('name="membership_consent"');
+    expect(html).not.toContain("Continue to secure checkout");
   });
 
   it("ignores delayed results once the invite input changes", () => {

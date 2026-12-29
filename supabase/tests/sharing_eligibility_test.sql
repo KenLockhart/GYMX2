@@ -108,6 +108,16 @@ insert into public.coach_professional_capabilities (
   ('e7100000-0000-4000-8000-000000000014', 'nutrition_education', 'nutritionist', 'approved', 'US', 'NY', 'e7110000-0000-4000-8000-000000000008', 2, 'nutrition_application', 'e7100000-0000-4000-8000-000000000007', now()),
   ('e7100000-0000-4000-8000-000000000018', 'nutrition_education', 'nutritionist', 'approved', 'US', 'NY', 'e7110000-0000-4000-8000-000000000009', 3, 'nutrition_application', 'e7100000-0000-4000-8000-000000000007', now());
 
+-- The current membership gate rejects legacy test entitlement rows alone.
+-- These house grants and confirmations exist only within this rolled-back test.
+update auth.users set email_confirmed_at=now() where email like 'share-%@test.invalid';
+insert into public.gymx2_house_accounts(member_id,tier,grant_reason)
+select p.id, case when p.role='coach' then 'coach_nutritionist' else 'regular' end, 'synthetic sharing fixture'
+from public.profiles p
+where p.id::text like 'e7100000-0000-4000-8000-%'
+  and p.id not in ('e7100000-0000-4000-8000-000000000002','e7100000-0000-4000-8000-000000000007',
+   'e7100000-0000-4000-8000-000000000008','e7100000-0000-4000-8000-000000000016','e7100000-0000-4000-8000-000000000017');
+
 create temporary table share_test_campaigns (
   campaign_id uuid primary key,
   campaign_key text not null,
@@ -142,6 +152,9 @@ insert into public.sharing_campaign_versions (
 select campaign_id, 1, campaign_key, 'Synthetic campaign summary', 'Synthetic campaign message',
   disclosure_state, 'e7100000-0000-4000-8000-000000000007'
 from share_test_campaigns;
+insert into private.sharing_version_reviews(version_id, decision, reviewed_by, reason)
+select id,'commission','e7100000-0000-4000-8000-000000000007','synthetic approved fixture'
+from public.sharing_campaign_versions where disclosure_state='approved';
 update public.sharing_campaigns c
 set status = f.status, starts_at = f.starts_at, ends_at = f.ends_at, published_version_no = 1
 from share_test_campaigns f where f.campaign_id = c.id;

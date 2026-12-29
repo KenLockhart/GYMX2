@@ -756,7 +756,7 @@ begin
     'previewed_version_no', version_row.version_no,
     'previewed_version_is_published', version_row.version_no is not distinct from campaign_row.published_version_no
       and version_row.id is not null,
-    'disclosure_approved', coalesce(version_row.disclosure_state = 'approved', false),
+    'disclosure_approved', coalesce(private.sharing_review_decision(version_row.id) in ('standard', 'commission'), false),
     'audience_match', audience_ok,
     'audience_excluded', excluded,
     'engine_enabled', private.sharing_feature_enabled('engine', null, p_classes, p_campaign_id, null),
@@ -858,3 +858,390 @@ end;
 $$;
 revoke all on function public.get_my_share_campaign_content(uuid) from public, anon, service_role;
 grant execute on function public.get_my_share_campaign_content(uuid) to authenticated;
+
+-- Admin-directed affiliation is an append-only assignment policy. No existing referral,
+-- commission, affiliate payout or customer record is changed by recording an assignment.
+create table private.sharing_assignment_versions (
+  id uuid primary key default gen_random_uuid(),
+  sequence_no bigint generated always as identity unique,
+  scope_type text not null check (scope_type in ('global','role','campaign','individual')),
+  scope_key text not null,
+  decision text not null check (decision in ('inherit','none','affiliate')),
+  beneficiary_id uuid,
+  created_by uuid not null,
+  reason text not null check (char_length(btrim(reason)) between 1 and 500),
+  created_at timestamptz not null default clock_timestamp(),
+  check ((decision = 'affiliate') = (beneficiary_id is not null)),
+  check ((scope_type = 'global' and scope_key = '') or
+    (scope_type = 'role' and scope_key in ('member','coach','nutritionist','dual')) or
+    (scope_type in ('campaign','individual') and scope_key ~ '^[0-9a-f-]{36}$'))
+);
+create index sharing_assignments_latest on private.sharing_assignment_versions(scope_type,scope_key,sequence_no desc);
+alter table private.sharing_assignment_versions enable row level security;
+alter table private.sharing_assignment_versions force row level security;
+revoke all on private.sharing_assignment_versions from public, anon, authenticated, service_role;
+create trigger sharing_assignment_versions_immutable_row before update or delete
+  on private.sharing_assignment_versions for each row execute function private.sharing_reject_immutable_change();
+create trigger sharing_assignment_versions_immutable_truncate before truncate
+  on private.sharing_assignment_versions for each statement execute function private.sharing_reject_immutable_change();
+
+create function public.admin_sharing_set_assignment(
+  p_scope_type text, p_scope_key text, p_decision text, p_beneficiary_id uuid, p_reason text
+)
+returns uuid language plpgsql volatile security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  prior_row private.sharing_assignment_versions%rowtype;
+  new_id uuid;
+begin
+  if caller is null or not (select private.is_admin()) or not private.gymx2_signed_access() then
+    raise exception 'Admin access required' using errcode='42501';
+  end if;
+  if p_scope_type is null or p_scope_type not in ('global','role','campaign','individual') or
+     p_scope_key is null or p_decision is null or p_decision not in ('inherit','none','affiliate') or
+     (p_decision='affiliate') is distinct from (p_beneficiary_id is not null) or
+     p_reason is null or char_length(btrim(p_reason)) not between 1 and 500 then
+    raise exception 'Invalid assignment or reason' using errcode='22023';
+  end if;
+  if p_scope_type='global' and p_scope_key<>'' or
+     p_scope_type='role' and p_scope_key not in ('member','coach','nutritionist','dual') or
+     p_scope_type in ('campaign','individual') and p_scope_key !~ '^[0-9a-f-]{36}$' then
+    raise exception 'Invalid assignment scope' using errcode='22023';
+  end if;
+  if p_scope_type='campaign' and not exists(select 1 from public.sharing_campaigns c where c.id::text=p_scope_key) or
+     p_scope_type='individual' and not exists(select 1 from public.profiles p where p.id::text=p_scope_key) then
+    raise exception 'Assignment scope not found' using errcode='P0002';
+  end if;
+  if p_decision='affiliate' and not exists(select 1 from public.affiliates a
+      where a.user_id=p_beneficiary_id and a.status='approved' and a.removed_at is null) then
+    raise exception 'Select an approved, nonremoved affiliate' using errcode='22023';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('sharing-assignment:'||p_scope_type||':'||p_scope_key,0));
+  select * into prior_row from private.sharing_assignment_versions a
+    where a.scope_type=p_scope_type and a.scope_key=p_scope_key order by a.sequence_no desc limit 1;
+  insert into private.sharing_assignment_versions(scope_type,scope_key,decision,beneficiary_id,created_by,reason)
+    values(p_scope_type,p_scope_key,p_decision,p_beneficiary_id,caller,btrim(p_reason))
+    returning id into new_id;
+  perform private.sharing_write_admin_audit('assignment.set','sharing_assignment',new_id::text,
+    case when prior_row.id is null then null else to_jsonb(prior_row) end,
+    jsonb_build_object('id',new_id,'scope_type',p_scope_type,'scope_key',p_scope_key,
+      'decision',p_decision,'beneficiary_id',p_beneficiary_id),btrim(p_reason),null);
+  return new_id;
+end;
+$$;
+revoke all on function public.admin_sharing_set_assignment(text,text,text,uuid,text) from public,anon,service_role;
+grant execute on function public.admin_sharing_set_assignment(text,text,text,uuid,text) to authenticated;
+
+create function public.admin_sharing_list_assignments()
+returns table (assignment_id uuid, scope_type text, scope_key text, decision text, beneficiary_id uuid, created_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if (select auth.uid()) is null or not (select private.is_admin()) or not private.gymx2_signed_access() then
+    raise exception 'Admin access required' using errcode='42501';
+  end if;
+  return query
+    select x.id,x.scope_type,x.scope_key,x.decision,x.beneficiary_id,x.created_at
+    from (select distinct on(a.scope_type,a.scope_key) a.*
+      from private.sharing_assignment_versions a
+      order by a.scope_type,a.scope_key,a.sequence_no desc) x
+    order by x.sequence_no desc limit 100;
+end;
+$$;
+revoke all on function public.admin_sharing_list_assignments() from public,anon,service_role;
+grant execute on function public.admin_sharing_list_assignments() to authenticated;
+
+create function public.admin_sharing_list_eligible_affiliates(p_after uuid default null)
+returns table (affiliate_id uuid, code text, display_name text)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if (select auth.uid()) is null or not (select private.is_admin()) or not private.gymx2_signed_access() then
+    raise exception 'Admin access required' using errcode='42501';
+  end if;
+  return query select a.user_id,a.code,p.display_name
+    from public.affiliates a join public.profiles p on p.id=a.user_id
+    where a.status='approved' and a.removed_at is null and (p_after is null or a.user_id>p_after)
+    order by a.user_id limit 100;
+end;
+$$;
+revoke all on function public.admin_sharing_list_eligible_affiliates(uuid) from public,anon,service_role;
+grant execute on function public.admin_sharing_list_eligible_affiliates(uuid) to authenticated;
+
+-- Internal resolver; its output is suitable for a later immutable issuance snapshot.
+-- The canonical affiliate eligibility predicate is approved and not removed.
+-- Dual professionals have their own role assignment; they never inherit an arbitrary single role.
+create function private.sharing_resolve_beneficiary(p_user_id uuid,p_campaign_id uuid,p_classes text[])
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  assignment_row private.sharing_assignment_versions%rowtype;
+  primary_role text;
+begin
+  if p_user_id is null or p_classes is null or not private.sharing_campaign_is_eligible(p_user_id,p_campaign_id,p_classes) then
+    raise exception 'Campaign unavailable' using errcode='42501';
+  end if;
+  if exists(select 1 from public.affiliates a where a.user_id=p_user_id
+       and a.status='approved' and a.removed_at is null) then
+    if not private.sharing_feature_enabled('affiliate_referral_links',p_user_id,p_classes,p_campaign_id,null) then
+      raise exception 'Own affiliate sharing is disabled' using errcode='42501';
+    end if;
+    return jsonb_build_object('source','own','beneficiary_id',p_user_id,'assignment_id',null);
+  end if;
+  if not private.sharing_feature_enabled('admin_directed_attribution',p_user_id,p_classes,p_campaign_id,null) then
+    return jsonb_build_object('source','unassigned','beneficiary_id',null,'assignment_id',null);
+  end if;
+  primary_role := case when 'dual'=any(p_classes) then 'dual' when 'coach'=any(p_classes) then 'coach'
+    when 'nutritionist'=any(p_classes) then 'nutritionist' when 'member'=any(p_classes) then 'member' end;
+  select x.* into assignment_row from (
+    select distinct on(a.scope_type) a.* from private.sharing_assignment_versions a
+    where (a.scope_type='individual' and a.scope_key=p_user_id::text)
+      or (a.scope_type='campaign' and a.scope_key=p_campaign_id::text)
+      or (a.scope_type='role' and a.scope_key=primary_role)
+      or (a.scope_type='global' and a.scope_key='')
+    order by a.scope_type,a.sequence_no desc
+  ) x where x.decision<>'inherit'
+  order by array_position(array['individual','campaign','role','global']::text[],x.scope_type) limit 1;
+  if assignment_row.id is null then
+    return jsonb_build_object('source','unassigned','beneficiary_id',null,'assignment_id',null);
+  end if;
+  if assignment_row.decision='affiliate' and exists(select 1 from public.affiliates a where a.user_id=assignment_row.beneficiary_id
+      and a.status='approved' and a.removed_at is null) then
+    return jsonb_build_object('source',assignment_row.scope_type,'beneficiary_id',assignment_row.beneficiary_id,'assignment_id',assignment_row.id);
+  end if;
+  -- Explicit none and a now-ineligible assignment stop inheritance. No silent reassignment.
+  return jsonb_build_object('source',assignment_row.scope_type,'beneficiary_id',null,'assignment_id',assignment_row.id);
+end;
+$$;
+revoke all on function private.sharing_resolve_beneficiary(uuid,uuid,text[]) from public,anon,authenticated,service_role;
+
+-- Each generated link is an immutable issuance receipt, not a commission event.
+-- The opaque token is random; promoter and beneficiary identifiers never appear
+-- in the public preview. Preserve the canonical referral and payment pipeline.
+create table private.sharing_issued_links (
+  token uuid primary key default gen_random_uuid(),
+  originator_id uuid not null,
+  version_id uuid not null references public.sharing_campaign_versions(id) on delete restrict,
+  campaign_id uuid not null references public.sharing_campaigns(id) on delete restrict,
+  channel_key text not null references public.sharing_channels(channel_key),
+  method_key text not null check (method_key in ('quick_share','copy_message_share','native_share','copy_link')),
+  beneficiary_id uuid,
+  assignment_id uuid references private.sharing_assignment_versions(id),
+  attribution_source text not null check (attribution_source in ('own','individual','campaign','role','global','unassigned')),
+  disclosure text not null default '',
+  destination_path text not null,
+  issued_at timestamptz not null default clock_timestamp(),
+  check ((beneficiary_id is null)=(disclosure=''))
+);
+create index sharing_issued_links_origin on private.sharing_issued_links(originator_id,issued_at desc);
+create index sharing_issued_links_version on private.sharing_issued_links(version_id);
+alter table private.sharing_issued_links enable row level security;
+alter table private.sharing_issued_links force row level security;
+revoke all on private.sharing_issued_links from public,anon,authenticated,service_role;
+create trigger sharing_issued_links_immutable_row before update or delete
+  on private.sharing_issued_links for each row execute function private.sharing_reject_immutable_change();
+create trigger sharing_issued_links_immutable_truncate before truncate
+  on private.sharing_issued_links for each statement execute function private.sharing_reject_immutable_change();
+
+-- Fixed service destinations prevent URL normalization tricks and links into
+-- sensitive/authenticated paths. Expand only after reviewing the public route.
+create function private.sharing_safe_public_destination(p_path text)
+returns text language sql immutable set search_path = '' as $$
+  select case when p_path in ('/','/signup','/armory') then p_path else null end
+$$;
+revoke all on function private.sharing_safe_public_destination(text) from public,anon,authenticated,service_role;
+
+create function public.issue_my_share_link(
+  p_campaign_id uuid,p_expected_version_id uuid,p_channel_key text,p_method_key text,p_variant_no integer default 1
+)
+returns jsonb language plpgsql volatile security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  classes text[];
+  version_row public.sharing_campaign_versions%rowtype;
+  content_row public.sharing_campaign_version_content%rowtype;
+  attribution jsonb;
+  beneficiary uuid;
+  assignment uuid;
+  source text;
+  disclosure text := '';
+  destination text;
+  caption text;
+  new_token uuid;
+begin
+  if caller is null or not private.gymx2_signed_access() then
+    raise exception 'Authentication required' using errcode='42501';
+  end if;
+  -- Bound the number of link receipts created by one authenticated actor.
+  perform pg_advisory_xact_lock(hashtextextended('sharing-issuance:'||caller::text,0));
+  if (select count(*) from private.sharing_issued_links l
+      where l.originator_id=caller and l.issued_at>statement_timestamp()-interval '1 hour')>=100 then
+    raise exception 'Sharing limit reached; try again later' using errcode='22023';
+  end if;
+  classes := private.sharing_audience_classes(caller);
+  if not private.sharing_campaign_is_eligible(caller,p_campaign_id,classes)
+     or not private.sharing_feature_enabled('personalized_links',caller,classes,p_campaign_id,null)
+     or not exists(select 1 from public.list_my_share_campaign_channels(p_campaign_id) ch
+       where ch.channel_key=p_channel_key and ch.method_key=p_method_key) then
+    raise exception 'Campaign or sharing method unavailable' using errcode='42501';
+  end if;
+  select v.* into version_row from public.sharing_campaigns c join public.sharing_campaign_versions v
+    on v.campaign_id=c.id and v.version_no=c.published_version_no where c.id=p_campaign_id;
+  if version_row.id is distinct from p_expected_version_id then
+    raise exception 'Campaign changed; refresh before sharing' using errcode='22023';
+  end if;
+  select * into content_row from public.sharing_campaign_version_content c where c.campaign_version_id=version_row.id;
+  destination := private.sharing_safe_public_destination(coalesce(content_row.destination_path,'/signup'));
+  if destination is null then raise exception 'Destination is not approved for sharing' using errcode='22023'; end if;
+  attribution := private.sharing_resolve_beneficiary(caller,p_campaign_id,classes);
+  beneficiary := (attribution->>'beneficiary_id')::uuid;
+  assignment := (attribution->>'assignment_id')::uuid;
+  source := attribution->>'source';
+  if beneficiary is not null then
+    -- Link-only methods cannot guarantee a visible commission disclosure in the post.
+    if private.sharing_review_decision(version_row.id) is distinct from 'commission'
+      or p_method_key not in ('copy_message_share','native_share') then
+      raise exception 'Use approved message sharing for a commission-bearing link' using errcode='42501';
+    end if;
+    disclosure := case when source='own'
+      then 'I may earn a commission if you sign up or make a qualifying purchase through my link.'
+      else 'A GYMX2 affiliate may earn a commission if you sign up or make a qualifying purchase through this link.' end;
+  end if;
+  if p_variant_no is null or p_variant_no not between 1 and 10
+    or p_variant_no<>1 and not private.sharing_feature_enabled('caption_variations',caller,classes,p_campaign_id,p_channel_key) then
+    raise exception 'Invalid caption variant' using errcode='22023';
+  end if;
+  select c.caption_text into caption from public.sharing_campaign_version_captions c
+  where c.campaign_version_id=version_row.id and c.variant_no=p_variant_no
+    and (c.channel_key=p_channel_key or c.channel_key is null)
+  order by c.channel_key nulls last limit 1;
+  if p_variant_no<>1 and caption is null then raise exception 'Caption not found' using errcode='22023'; end if;
+  caption := replace(coalesce(caption,version_row.message_snapshot),'{{campaign_title}}',version_row.title);
+  insert into private.sharing_issued_links(originator_id,version_id,campaign_id,channel_key,method_key,
+    beneficiary_id,assignment_id,attribution_source,disclosure,destination_path)
+  values(caller,version_row.id,p_campaign_id,p_channel_key,p_method_key,beneficiary,assignment,source,disclosure,destination)
+  returning token into new_token;
+  return jsonb_build_object('token',new_token,'caption',caption,'disclosure',disclosure,'has_affiliate',beneficiary is not null);
+end;
+$$;
+revoke all on function public.issue_my_share_link(uuid,uuid,text,text,integer) from public,anon,service_role;
+grant execute on function public.issue_my_share_link(uuid,uuid,text,text,integer) to authenticated;
+
+-- Service-side lookup for a public preview and explicit recipient navigation.
+-- Never mutate referral cookies from a metadata/GET request. Revocation,
+-- global disable, campaign pause/expiry or missing beneficiary disables attribution.
+-- The original assignment is never re-resolved for an existing token.
+create function public.service_read_share_link(p_token uuid)
+returns jsonb language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'title',coalesce(nullif(vc.og_title,''),v.title),
+    'description',coalesce(nullif(vc.og_description,''),nullif(v.summary,''),'Discover GYMX2'),
+    'disclosure',l.disclosure,'destination',l.destination_path,
+    'affiliate_code',a.code)
+  from private.sharing_issued_links l
+  join public.sharing_campaign_versions v on v.id=l.version_id
+  join public.sharing_campaigns c on c.id=l.campaign_id
+  left join public.sharing_campaign_version_content vc on vc.campaign_version_id=v.id
+  left join public.affiliates a on a.user_id=l.beneficiary_id and a.status='approved' and a.removed_at is null
+  where l.token=p_token and c.status in ('active','scheduled')
+    and (c.starts_at is null or c.starts_at<=statement_timestamp())
+    and (c.ends_at is null or c.ends_at>statement_timestamp())
+    and private.sharing_review_decision(v.id) in ('standard','commission')
+    and (l.beneficiary_id is null or private.sharing_review_decision(v.id)='commission' and a.user_id is not null)
+    and exists(select 1 from public.sharing_feature_overrides o
+      where o.flag_key='engine' and o.scope_type='global' and o.scope_key='' and o.enabled)
+$$;
+revoke all on function public.service_read_share_link(uuid) from public,anon,authenticated;
+grant execute on function public.service_read_share_link(uuid) to service_role;
+
+create function public.my_sharing_placements()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  classes text[];
+begin
+  if caller is null or not private.gymx2_signed_access() then return '{}'::jsonb; end if;
+  classes := private.sharing_audience_classes(caller);
+  if cardinality(classes)=0 or not private.sharing_feature_enabled('engine',caller,classes,null,null)
+    or not private.sharing_feature_enabled('campaign_library',caller,classes,null,null) then return '{}'::jsonb; end if;
+  return jsonb_build_object('sidebar',private.sharing_feature_enabled('placement_sidebar',caller,classes,null,null));
+end;
+$$;
+revoke all on function public.my_sharing_placements() from public,anon,service_role;
+grant execute on function public.my_sharing_placements() to authenticated;
+
+-- A personal preference is not an audience permission. All advertising of a
+-- saved channel is filtered again through the actual campaign permissions.
+create table private.sharing_favorites (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  channel_key text not null references public.sharing_channels(channel_key),
+  created_at timestamptz not null default clock_timestamp(),
+  primary key(user_id,channel_key)
+);
+alter table private.sharing_favorites enable row level security;
+alter table private.sharing_favorites force row level security;
+revoke all on private.sharing_favorites from public,anon,authenticated,service_role;
+
+create function public.my_sharing_experience(p_campaign_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  classes text[];
+  favorites_on boolean;
+begin
+  classes:=private.sharing_audience_classes(caller);
+  if caller is null or not private.sharing_campaign_is_eligible(caller,p_campaign_id,classes) then return '{}'::jsonb; end if;
+  favorites_on:=private.sharing_feature_enabled('favorite_channels',caller,classes,p_campaign_id,null);
+  return jsonb_build_object('favorite_channels',favorites_on,
+    'favorites',case when favorites_on then coalesce((select jsonb_agg(f.channel_key order by f.created_at)
+      from private.sharing_favorites f where f.user_id=caller
+      and exists(select 1 from public.list_my_share_campaign_channels(p_campaign_id) ch where ch.channel_key=f.channel_key)),
+      '[]'::jsonb) else '[]'::jsonb end,
+    'share_again',private.sharing_feature_enabled('share_again',caller,classes,p_campaign_id,null));
+end;
+$$;
+revoke all on function public.my_sharing_experience(uuid) from public,anon,service_role;
+grant execute on function public.my_sharing_experience(uuid) to authenticated;
+
+create function public.set_my_sharing_favorite(p_campaign_id uuid,p_channel_key text,p_favorite boolean)
+returns void language plpgsql volatile security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  classes text[];
+begin
+  classes:=private.sharing_audience_classes(caller);
+  if caller is null or p_favorite is null or not private.sharing_campaign_is_eligible(caller,p_campaign_id,classes)
+    or not private.sharing_feature_enabled('favorite_channels',caller,classes,p_campaign_id,null)
+    or not exists(select 1 from public.list_my_share_campaign_channels(p_campaign_id) ch where ch.channel_key=p_channel_key) then
+    raise exception 'Favorite channel unavailable' using errcode='42501';
+  end if;
+  if p_favorite then
+    insert into private.sharing_favorites(user_id,channel_key) values(caller,p_channel_key) on conflict do nothing;
+  else
+    delete from private.sharing_favorites f where f.user_id=caller and f.channel_key=p_channel_key;
+  end if;
+end;
+$$;
+revoke all on function public.set_my_sharing_favorite(uuid,text,boolean) from public,anon,service_role;
+grant execute on function public.set_my_sharing_favorite(uuid,text,boolean) to authenticated;
+
+create function public.list_my_sharing_history()
+returns table(campaign_id uuid,title text,channel_key text,method_key text,issued_at timestamptz,can_share_again boolean)
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  classes text[];
+begin
+  classes:=private.sharing_audience_classes(caller);
+  if caller is null or cardinality(classes)=0 or not private.sharing_feature_enabled('engine',caller,classes,null,null)
+     or not private.sharing_feature_enabled('sharing_history',caller,classes,null,null) then return; end if;
+  -- Restrict history to currently eligible content to prevent cross-role leakage after role changes.
+  return query select l.campaign_id,v.title,l.channel_key,l.method_key,l.issued_at,
+    private.sharing_feature_enabled('share_again',caller,classes,l.campaign_id,null)
+    from private.sharing_issued_links l join public.sharing_campaign_versions v on v.id=l.version_id
+    join public.sharing_campaigns c on c.id=l.campaign_id and c.published_version_no=v.version_no
+    where l.originator_id=caller
+      and private.sharing_campaign_is_eligible(caller,l.campaign_id,classes)
+      and private.sharing_feature_enabled('sharing_history',caller,classes,l.campaign_id,null)
+    order by l.issued_at desc limit 50;
+end;
+$$;
+revoke all on function public.list_my_sharing_history() from public,anon,service_role;
+grant execute on function public.list_my_sharing_history() to authenticated;

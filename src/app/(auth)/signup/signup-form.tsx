@@ -190,6 +190,13 @@ export function SignupForm({
   const [checkoutContextError, setCheckoutContextError] = useState("");
   const nutritionRequest = isNutritionSignupType(accountType);
   const memberConsentRequired = needsMemberBillingConsent(accountType, Boolean(inviteValidation));
+  const inviteBlocked = signupBlockedForInviteValidation({
+    code: inviteCode,
+    isValidated: Boolean(inviteValidation),
+    isPending: inviteValidationPending || checkoutContextPending,
+    hasCheckoutReturn: Boolean(inviteCheckoutReturn),
+    checkoutOpen: checkoutContext?.status === "open",
+  });
 
   const validateInvite = useCallback(async (code: string) => {
     const requestId = ++inviteValidationRequestId.current;
@@ -269,6 +276,7 @@ export function SignupForm({
 
   function submitSignup(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inviteBlocked) return;
     const formData = new FormData(event.currentTarget);
     startTransition(() => signupAction(formData));
   }
@@ -551,7 +559,7 @@ export function SignupForm({
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  applyManualInviteCode();
+                  if (!inviteValidation && !inviteValidationPending) applyManualInviteCode();
                 }
               }}
               placeholder={t.auth.signup.invite.codePlaceholder}
@@ -568,12 +576,17 @@ export function SignupForm({
                 {inviteValidationPending ? t.auth.signup.invite.validatingCode : t.auth.signup.invite.validateCode}
               </button>
             )}
-            {inviteValidation && !inviteCheckoutReturn && (
+            {(inviteValidation || inviteCode.trim()) && !inviteCheckoutReturn && (
               <button type="button" className="btn-secondary" onClick={removeInvite}>
                 {t.auth.signup.invite.removeCode}
               </button>
             )}
           </div>
+          {inviteCode.trim() && !inviteValidation && !inviteValidationPending && (
+            <p className="text-sm text-muted">{es
+              ? "Aplica el código para confirmar tu invitación antes de continuar."
+              : "Apply the code to confirm your invitation before continuing."}</p>
+          )}
           {inviteValidationError && <p role="alert" className="text-sm text-danger">{translateServerText(inviteValidationError, locale)}</p>}
           {inviteValidation && (
             <div className="space-y-3 rounded-lg border border-accent p-4" aria-live="polite">
@@ -619,193 +632,193 @@ export function SignupForm({
             </div>
           )}
         </section>
-        <Field label={t.auth.name} name="display_name" autoComplete="name" maxLength={80} required />
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium">{t.auth.email}</span>
-          <input
-            className="field-input"
-            name="email"
-            type="email"
-            autoComplete="email"
-            maxLength={254}
-            value={inviteValidation?.email ?? signupEmail}
-            readOnly={Boolean(inviteValidation)}
-            onChange={(event) => dispatchInviteUi({ type: "email_changed", email: event.target.value })}
-            required
-          />
-        </label>
-        <Field label={t.auth.password} name="password" type="password" autoComplete="new-password" minLength={8} hint={t.auth.passwordHint} required />
-        {inviteCode.trim() && <input type="hidden" name="invite_code" value={inviteCode.trim()} />}
-        {inviteValidation && <input type="hidden" name="account_type" value={inviteValidation.role} />}
-        <fieldset className="space-y-3" hidden={deferredCoach} disabled={Boolean(inviteValidation)}>
-          <legend className="text-sm font-medium">{t.auth.signup.accountTypeLabel}</legend>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {([
-              ["member", t.auth.signup.memberChoice, t.auth.signup.memberChoiceHint],
-              ["coach", t.auth.signup.coachChoice, t.auth.signup.coachChoiceHint],
-              ["nutritionist", t.auth.signup.nutritionistChoice, t.auth.signup.nutritionistChoiceHint],
-              ["coach_nutritionist", t.auth.signup.combinedChoice, t.auth.signup.combinedChoiceHint],
-            ] as const).map(([value, label, hint]) => (
-              <label
-                key={value}
-                className={`flex min-h-24 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${accountType === value ? "border-accent bg-surface" : "border-border"}`}
-              >
-                <input
-                  type="radio"
-                  name="account_type"
-                  value={value}
-                  checked={accountType === value}
-                  onChange={() => {
-                    setMemberBillingConsent(false);
-                    dispatchInviteUi({ type: "role_changed", role: value });
-                  }}
-                  disabled={Boolean(inviteValidation)}
-                  className="mt-0.5 size-4 shrink-0 accent-accent"
-                />
-                <span>
-                  <span className="font-medium">{label}</span>
-                  <span className="mt-1 block text-muted">{hint}</span>
-                  <span className="mt-2 block space-y-1">
-                    {(value === "member"
-                      ? [{ key: "member" as const, amountCents: signupBaseMonthlyPriceCents("member"), total: false }]
-                      : SIGNUP_MONTHLY_PRICES[value]
-                    ).map((price) => (
-                      <span
-                        key={price.key}
-                        className="block text-base font-semibold text-foreground"
-                      >
-                        {(price.key === "member" || price.key === "basic" || price.key === "premium") && (
-                          <>{t.auth.signup.monthlyPriceLabels[price.key]}{" "}</>
-                        )}
-                        {price.total && <>{t.auth.signup.monthlyPriceTotal}{" "}</>}
-                        {formatMoney(price.amountCents)}{" "}
-                        <span className="text-sm font-normal text-muted">
-                          / {t.auth.signup.month}
+        {!inviteBlocked && (
+          <>
+            <Field label={t.auth.name} name="display_name" autoComplete="name" maxLength={80} required />
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium">{t.auth.email}</span>
+              <input
+                className="field-input"
+                name="email"
+                type="email"
+                autoComplete="email"
+                maxLength={254}
+                value={inviteValidation?.email ?? signupEmail}
+                readOnly={Boolean(inviteValidation)}
+                onChange={(event) => dispatchInviteUi({ type: "email_changed", email: event.target.value })}
+                required
+              />
+            </label>
+            <Field label={t.auth.password} name="password" type="password" autoComplete="new-password" minLength={8} hint={t.auth.passwordHint} required />
+            {inviteCode.trim() && <input type="hidden" name="invite_code" value={inviteCode.trim()} />}
+            {inviteValidation && <input type="hidden" name="account_type" value={inviteValidation.role} />}
+            {!deferredCoach && (
+              <fieldset className="space-y-3" disabled={Boolean(inviteValidation)}>
+                <legend className="text-sm font-medium">{t.auth.signup.accountTypeLabel}</legend>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {([
+                    ["member", t.auth.signup.memberChoice, t.auth.signup.memberChoiceHint],
+                    ["coach", t.auth.signup.coachChoice, t.auth.signup.coachChoiceHint],
+                    ["nutritionist", t.auth.signup.nutritionistChoice, t.auth.signup.nutritionistChoiceHint],
+                    ["coach_nutritionist", t.auth.signup.combinedChoice, t.auth.signup.combinedChoiceHint],
+                  ] as const).map(([value, label, hint]) => (
+                    <label
+                      key={value}
+                      className={`flex min-h-24 cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm ${accountType === value ? "border-accent bg-surface" : "border-border"}`}
+                    >
+                      <input
+                        type="radio"
+                        name="account_type"
+                        value={value}
+                        checked={accountType === value}
+                        onChange={() => {
+                          setMemberBillingConsent(false);
+                          dispatchInviteUi({ type: "role_changed", role: value });
+                        }}
+                        disabled={Boolean(inviteValidation)}
+                        className="mt-0.5 size-4 shrink-0 accent-accent"
+                      />
+                      <span>
+                        <span className="font-medium">{label}</span>
+                        <span className="mt-1 block text-muted">{hint}</span>
+                        <span className="mt-2 block space-y-1">
+                          {(value === "member"
+                            ? [{ key: "member" as const, amountCents: signupBaseMonthlyPriceCents("member"), total: false }]
+                            : SIGNUP_MONTHLY_PRICES[value]
+                          ).map((price) => (
+                            <span
+                              key={price.key}
+                              className="block text-base font-semibold text-foreground"
+                            >
+                              {(price.key === "member" || price.key === "basic" || price.key === "premium") && (
+                                <>{t.auth.signup.monthlyPriceLabels[price.key]}{" "}</>
+                              )}
+                              {price.total && <>{t.auth.signup.monthlyPriceTotal}{" "}</>}
+                              {formatMoney(price.amountCents)}{" "}
+                              <span className="text-sm font-normal text-muted">
+                                / {t.auth.signup.month}
+                              </span>
+                            </span>
+                          ))}
                         </span>
                       </span>
-                    ))}
-                  </span>
-                </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {!inviteValidation && (
+              <p className="text-xs text-muted">
+                {accountType !== "member"
+                  ? t.auth.signup.coachPriceNotice
+                  : t.auth.signup.memberCheckout.priceNotice}
+              </p>
+            )}
+            {memberConsentRequired && (
+              <label className="flex items-start gap-2 rounded-lg border border-border bg-surface p-3 text-sm">
+                <input
+                  className="mt-1 size-4 shrink-0 accent-accent"
+                  type="checkbox"
+                  name="membership_consent"
+                  value="on"
+                  checked={memberBillingConsent}
+                  onChange={(event) => setMemberBillingConsent(event.target.checked)}
+                  required
+                />
+                <span>{t.auth.signup.memberBillingConsent(formatMoney(signupBaseMonthlyPriceCents("member")))}</span>
               </label>
-            ))}
-          </div>
-        </fieldset>
-        {!inviteValidation && (
-          <p className="text-xs text-muted">
-            {accountType !== "member"
-              ? t.auth.signup.coachPriceNotice
-              : t.auth.signup.memberCheckout.priceNotice}
-          </p>
-        )}
-        {memberConsentRequired && (
-          <label className="flex items-start gap-2 rounded-lg border border-border bg-surface p-3 text-sm">
-            <input
-              className="mt-1 size-4 shrink-0 accent-accent"
-              type="checkbox"
-              name="membership_consent"
-              value="on"
-              checked={memberBillingConsent}
-              onChange={(event) => setMemberBillingConsent(event.target.checked)}
-              required
-            />
-            <span>{t.auth.signup.memberBillingConsent(formatMoney(signupBaseMonthlyPriceCents("member")))}</span>
-          </label>
-        )}
-        {nutritionRequest && (
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium">{t.auth.signup.professionalRegion}</span>
-            <select
-              name="requested_professional_region"
-              value={professionalRegion}
-              onChange={(event) => setProfessionalRegion(event.target.value)}
-              className="field-input"
-              required
+            )}
+            {nutritionRequest && (
+              <label className="block space-y-1.5">
+                <span className="text-sm font-medium">{t.auth.signup.professionalRegion}</span>
+                <select
+                  name="requested_professional_region"
+                  value={professionalRegion}
+                  onChange={(event) => setProfessionalRegion(event.target.value)}
+                  className="field-input"
+                  required
+                >
+                  <option value="">{t.auth.signup.chooseProfessionalRegion}</option>
+                  {US_STATES.map((state) => (
+                    <option key={state.value} value={state.value}>{state.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!deferredCoach && accountType !== "member" && (
+              <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
+                {accountType === "coach"
+                  ? t.auth.signup.coachActivationNotice
+                  : t.auth.signup.nutritionActivationNotice}
+              </p>
+            )}
+            <p className="text-sm text-muted">
+              {t.auth.signup.agreeBefore}{" "}
+              <Link href="/terms" className="text-link">
+                {t.auth.signup.terms}
+              </Link>{" "}
+              {t.auth.signup.and}{" "}
+              <Link href="/privacy" className="text-link">
+                {t.auth.signup.privacy}
+              </Link>
+              {t.auth.signup.legalInEnglish}
+              {t.auth.signup.agreeAfter}
+            </p>
+            <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
+              {deferredCoach
+                ? es ? "Verifica tu correo y completa tu perfil de entrenador."
+                  : "Verify your email, then complete your Coach profile."
+                : accountType !== "member"
+                ? t.auth.signup.coachEmailNotice
+                : t.auth.signup.emailRequiredNotice}
+            </p>
+            {signupState.error && (
+              <p role="alert" className="text-sm text-danger">
+                {translateServerText(signupState.error, locale)}
+              </p>
+            )}
+            {signupState.checkout?.url && (
+              <p role="status" className="text-sm text-muted">{t.auth.signup.invite.checkoutPending}</p>
+            )}
+            {signupState.checkoutRetry && (
+              <button
+                type="button"
+                className="btn-secondary w-full"
+                disabled={memberCheckoutRetryPending}
+                onClick={() => {
+                  setMemberCheckoutRetryError("");
+                  startMemberCheckoutRetry(async () => {
+                    try {
+                      const result = await resumeMemberCheckoutAction();
+                      if (result.ok) window.location.assign(result.data.checkoutUrl);
+                      else setMemberCheckoutRetryError(result.error);
+                    } catch {
+                      setMemberCheckoutRetryError(t.auth.signup.memberCheckout.retryError);
+                    }
+                  });
+                }}
+              >
+                {memberCheckoutRetryPending ? t.auth.signup.memberCheckout.resuming : t.auth.signup.memberCheckout.resume}
+              </button>
+            )}
+            {memberCheckoutRetryError && (
+              <p role="alert" className="text-sm text-danger">
+                {translateServerText(memberCheckoutRetryError, locale)}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={signupPending || (memberConsentRequired && !memberBillingConsent)}
+              className="btn-primary w-full"
             >
-              <option value="">{t.auth.signup.chooseProfessionalRegion}</option>
-              {US_STATES.map((state) => (
-                <option key={state.value} value={state.value}>{state.label}</option>
-              ))}
-            </select>
-          </label>
+              {signupPending
+                ? memberConsentRequired ? t.auth.signup.memberCheckout.pending : t.auth.signup.pending
+                : accountType !== "member" && !deferredCoach
+                  ? t.auth.signup.coachSubmit
+                  : memberConsentRequired ? t.auth.signup.memberCheckout.continue : t.auth.signup.submit}
+            </button>
+          </>
         )}
-        {!deferredCoach && accountType !== "member" && (
-          <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
-            {accountType === "coach"
-              ? t.auth.signup.coachActivationNotice
-              : t.auth.signup.nutritionActivationNotice}
-          </p>
-        )}
-        <p className="text-sm text-muted">
-          {t.auth.signup.agreeBefore}{" "}
-          <Link href="/terms" className="text-link">
-            {t.auth.signup.terms}
-          </Link>{" "}
-          {t.auth.signup.and}{" "}
-          <Link href="/privacy" className="text-link">
-            {t.auth.signup.privacy}
-          </Link>
-          {t.auth.signup.legalInEnglish}
-          {t.auth.signup.agreeAfter}
-        </p>
-        <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
-          {deferredCoach
-            ? es ? "Verifica tu correo y completa tu perfil de entrenador."
-              : "Verify your email, then complete your Coach profile."
-            : accountType !== "member"
-            ? t.auth.signup.coachEmailNotice
-            : t.auth.signup.emailRequiredNotice}
-        </p>
-        {signupState.error && (
-          <p role="alert" className="text-sm text-danger">
-            {translateServerText(signupState.error, locale)}
-          </p>
-        )}
-        {signupState.checkout?.url && (
-          <p role="status" className="text-sm text-muted">{t.auth.signup.invite.checkoutPending}</p>
-        )}
-        {signupState.checkoutRetry && (
-          <button
-            type="button"
-            className="btn-secondary w-full"
-            disabled={memberCheckoutRetryPending}
-            onClick={() => {
-              setMemberCheckoutRetryError("");
-              startMemberCheckoutRetry(async () => {
-                try {
-                  const result = await resumeMemberCheckoutAction();
-                  if (result.ok) window.location.assign(result.data.checkoutUrl);
-                  else setMemberCheckoutRetryError(result.error);
-                } catch {
-                  setMemberCheckoutRetryError(t.auth.signup.memberCheckout.retryError);
-                }
-              });
-            }}
-          >
-            {memberCheckoutRetryPending ? t.auth.signup.memberCheckout.resuming : t.auth.signup.memberCheckout.resume}
-          </button>
-        )}
-        {memberCheckoutRetryError && (
-          <p role="alert" className="text-sm text-danger">
-            {translateServerText(memberCheckoutRetryError, locale)}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={signupPending || (memberConsentRequired && !memberBillingConsent) || signupBlockedForInviteValidation({
-            code: inviteCode,
-            isValidated: Boolean(inviteValidation),
-            isPending: inviteValidationPending || checkoutContextPending,
-            hasCheckoutReturn: Boolean(inviteCheckoutReturn),
-            checkoutOpen: checkoutContext?.status === "open",
-          })}
-          className="btn-primary w-full"
-        >
-          {signupPending
-            ? memberConsentRequired ? t.auth.signup.memberCheckout.pending : t.auth.signup.pending
-            : accountType !== "member" && !deferredCoach
-              ? t.auth.signup.coachSubmit
-              : memberConsentRequired ? t.auth.signup.memberCheckout.continue : t.auth.signup.submit}
-        </button>
       </form>
       <p className="text-center text-sm text-muted">
         <Link href={verifyHref} className="text-link">
