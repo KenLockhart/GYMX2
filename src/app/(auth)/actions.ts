@@ -124,6 +124,25 @@ async function startFreeInviteSignup(input: {
       validation.data.role !== input.accountType ||
       validation.data.email.trim().toLowerCase() !== input.email.trim().toLowerCase()
     ) return { error: "Use the invited email address and role to continue." };
+    const { deferredClaim, role, duration, requiresCard, email } = validation.data;
+    if (deferredClaim) {
+      if (role !== "coach" || duration !== 6 || requiresCard) {
+        return { error: "The invite terms could not be verified." };
+      }
+      // The auth trigger locks this exact invite generation before committing
+      // the account. The term starts only when the recipient verifies email.
+      const { data, error } = await createAdminClient().auth.admin.createUser({
+        email,
+        password: input.password,
+        email_confirm: false,
+        user_metadata: { display_name: input.displayName, account_type: role, coach_requested: "true", locale: input.locale },
+        app_metadata: { gymx2_deferred_coach: deferredClaim },
+      });
+      if (error || !data.user?.id) {
+        return { error: "We couldn't create the invited account. Check the latest invitation or try signing in." };
+      }
+      return sendInviteVerification(email, input.next, input.store);
+    }
     const reserved = await reserveFreeInviteSignup({
       code: input.inviteCode,
       email: input.email,
@@ -210,21 +229,27 @@ async function startFreeInviteSignup(input: {
     return { error: "The invite is ready, but billing is still being prepared. Try again shortly." };
   }
 
+  clearFreeInviteRedemptionCookie(input.store);
+  return sendInviteVerification(redemption.email, input.next, input.store);
+}
+
+async function sendInviteVerification(
+  email: string, next: string, store: Awaited<ReturnType<typeof cookies>>,
+): Promise<SignupActionState> {
   const supabase = await createClient();
   const { error: resendError } = await supabase.auth.resend({
     type: "signup",
-    email: redemption.email,
-    options: { emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(input.next)}` },
+    email,
+    options: { emailRedirectTo: `${getSiteUrl()}/auth/confirm?next=${encodeURIComponent(next)}` },
   });
   if (resendError) {
     return { error: "The invite is ready. We couldn't send the verification code yet; try again shortly." };
   }
-  input.store.delete(REFERRAL_COOKIE);
-  clearFreeInviteRedemptionCookie(input.store);
+  store.delete(REFERRAL_COOKIE);
   return {
     verification: {
-      email: redemption.email,
-      next: input.next,
+      email,
+      next,
       resendAfter: Date.now() + 60_000,
     },
   };
@@ -233,7 +258,10 @@ async function startFreeInviteSignup(input: {
 type SignupResendActionState = ActionState & { cooldownUntil?: number };
 
 export async function validateFreeInviteCode(code: string) {
-  return validateFreeInviteCodeServer(code);
+  const result = await validateFreeInviteCodeServer(code);
+  if (!result.ok) return result;
+  const { email, duration, role, requiresCard, expiresAt } = result.data;
+  return { ok: true as const, data: { email, duration, role, requiresCard, expiresAt } };
 }
 
 export async function loadFreeInviteSetupState(sessionId?: string): Promise<

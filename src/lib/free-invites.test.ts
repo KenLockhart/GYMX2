@@ -410,6 +410,16 @@ describe("Free Invite RPC wrappers", () => {
 });
 
 describe("Free Invite redemption service wrappers", () => {
+  it("requires a card on six-month Coach invitations unless the server confirms a specific grant", async () => {
+    for (const claim of [null, { id: INVITE_ID, generation: 2 }]) {
+      queueService("service_validate_free_invite_code", { data: [{ outcome: "valid", role: "coach",
+        email: "coach@example.com", duration_months: 6, is_lifetime: false, expires_at: "2027-01-01" }], error: null });
+      queueService("service_deferred_coach_claim", { data: claim, error: null });
+      expect(await validateFreeInviteCode(CODE)).toMatchObject({ ok: true, data: { requiresCard: !claim } });
+      expect(mocks.serviceCalls.at(-1)?.args.target_code_hash).toBe(hashFreeInviteCode(CODE));
+    }
+  });
+
   it("validates a code by its hash and a hashed client address, then maps the SQL table result", async () => {
     queueService("service_validate_free_invite_code", {
       data: [{

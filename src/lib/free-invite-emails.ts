@@ -186,6 +186,7 @@ function membershipUrl(value?: string) {
 export function freeInviteInvitationEmail(input: {
   invite: FreeInviteListRow;
   plaintextCode: string;
+  deferred?: boolean;
   siteUrl: string;
   locale?: Locale;
   personalNote?: string | null;
@@ -193,15 +194,25 @@ export function freeInviteInvitationEmail(input: {
   const copy = words(input.locale);
   const url = new URL("/signup", input.siteUrl);
   url.hash = `invite=${encodeURIComponent(input.plaintextCode)}`;
-  const subject = copy.invitationSubject;
+  const deferred = input.deferred && input.invite.role === "coach" && input.invite.duration === 6;
+  const es = input.locale === "es";
+  const subject = deferred
+    ? es ? "Tu invitación a GYMX2 como entrenador por seis meses" : "Your six free months as a GYMX2 Coach"
+    : copy.invitationSubject;
   const blocks = [
     {
       kind: "p" as const,
-      text: copy.invited(copy.role[input.invite.role], copy.duration[input.invite.duration]),
+      text: deferred
+        ? es ? "Te invitamos a GYMX2 como entrenador. Los seis meses gratuitos comienzan cuando verificas tu correo electrónico."
+          : "You’re invited to join GYMX2 as a Coach. Your six free months start when you verify your email address."
+        : copy.invited(copy.role[input.invite.role], copy.duration[input.invite.duration]),
     },
     {
       kind: "p" as const,
-      text: input.invite.duration === "lifetime" ? copy.lifetime : copy.timeLimited,
+      text: deferred
+        ? es ? "No necesitas tarjeta y no habrá cobros automáticos. Usa esta invitación para crear tu cuenta. Al terminar los seis meses, podrás elegir una suscripción de pago para continuar."
+          : "No card is required and you won’t be charged automatically. Select Accept invitation, create your account with this email address, and verify it to start coaching. After six months, you can choose a paid membership to continue."
+        : input.invite.duration === "lifetime" ? copy.lifetime : copy.timeLimited,
     },
     { kind: "p" as const, text: copy.scope },
     {

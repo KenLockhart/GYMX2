@@ -61,6 +61,7 @@ async function sendInvitation(result: FreeInviteSecretResult, personalNote?: str
     freeInviteInvitationEmail({
       invite: result.invite,
       plaintextCode: result.plaintextCode,
+      deferred: result.deferred,
       personalNote: personalNote ?? result.personalNote,
       siteUrl: getSiteUrl(),
       locale: result.locale,

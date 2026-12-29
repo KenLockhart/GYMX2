@@ -70,6 +70,7 @@ export type FreeInviteAccountLookup = {
 export type FreeInviteSecretResult = {
   invite: FreeInviteListRow;
   plaintextCode: string;
+  deferred?: boolean;
   personalNote: string | null;
   locale: "en" | "es";
 };
@@ -459,7 +460,13 @@ export async function createFreeInvite(input: FreeInviteInput): Promise<FreeInvi
     });
     void couponId;
   } catch {
-    await asRpcClient(await createClient()).rpc("admin_revoke_free_invite", { target_invite_id: invite.id }).catch(() => undefined);
+    // Supabase RPC builders are thenable but do not implement .catch().
+    try {
+      const revoked = await asRpcClient(await createClient()).rpc("admin_revoke_free_invite", { target_invite_id: invite.id });
+      if (revoked.error) throw new Error();
+    } catch {
+      return { ok: false, error: "The discount could not be prepared. No email was sent. Review the pending invitation." };
+    }
     return { ok: false, error: "The plan discount could not be prepared. The invite was invalidated; try again." };
   }
   return secretResult(data, code, personalNote?.trim() || null, "en");
@@ -486,7 +493,15 @@ export async function resendFreeInvite(inviteId: string): Promise<FreeInviteResu
     return { ok: false, error: errorText(error, "The invite could not be resent.") };
   }
   const details = await deliveryDetails(inviteId);
-  return secretResult(data, code, details.personalNote, details.locale);
+  const result = secretResult(data, code, details.personalNote, details.locale);
+  if (result.ok && result.data.invite.role === "coach" && result.data.invite.duration === 6) {
+    const claim = await deferredCoachClaim(code);
+    if (claim === undefined || (claim && claim.id !== inviteId)) {
+      return { ok: false, error: "Could not verify the invitation terms. No email was sent." };
+    }
+    if (claim) result.data.deferred = true;
+  }
+  return result;
 }
 
 export async function revokeFreeInvite(inviteId: string): Promise<FreeInviteResult<{ invite: FreeInviteListRow }>> {
@@ -607,12 +622,27 @@ export async function getFreeInviteRevenueSummary(): Promise<FreeInviteResult<Fr
   };
 }
 
+type DeferredClaim = { id: string; generation: number };
+
+// Only the service can determine the terms. Never infer them from a form flag,
+// a person's email, a missing coupon, or the length of the free period.
+async function deferredCoachClaim(code: string): Promise<DeferredClaim | null | undefined> {
+  const { data, error } = await serviceRpc("service_deferred_coach_claim", {
+    target_code_hash: hashFreeInviteCode(code),
+  });
+  if (error) return undefined;
+  if (data === null) return null;
+  const parsed = z.object({ id: z.string().uuid(), generation: z.number().int().positive() }).safeParse(data);
+  return parsed.success ? parsed.data : undefined;
+}
+
 export async function validateFreeInviteCode(code: string): Promise<FreeInviteResult<{
   email: string;
   role: FreeInviteRole;
   duration: FreeInviteDuration;
   expiresAt: string;
   requiresCard: boolean;
+  deferredClaim?: DeferredClaim;
 }>> {
   const normalizedCode = code.trim().toUpperCase();
   if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10,40}$/.test(normalizedCode)) {
@@ -647,6 +677,8 @@ export async function validateFreeInviteCode(code: string): Promise<FreeInviteRe
     return { ok: false, error: "That invite code is not valid." };
   }
   const duration = roleDuration(row);
+  const claim = role.data === "coach" && duration === 6 ? await deferredCoachClaim(normalizedCode) : null;
+  if (claim === undefined) return { ok: false, error: "Invite verification is temporarily unavailable." };
   return {
     ok: true,
     data: {
@@ -654,7 +686,8 @@ export async function validateFreeInviteCode(code: string): Promise<FreeInviteRe
       role: role.data,
       duration,
       expiresAt: row.expires_at,
-      requiresCard: row.is_lifetime !== true,
+      requiresCard: row.is_lifetime !== true && !claim,
+      ...(claim ? { deferredClaim: claim } : {}),
     },
   };
 }

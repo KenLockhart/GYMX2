@@ -349,6 +349,17 @@ function queueEmptyBillingState() {
   queueTable("platform_membership_deletion_locks", ok(null));
 }
 
+describe("non-renewing Coach invitation", () => {
+  it("returns only unexpired service-confirmed access to the coach tier", async () => {
+    const end = new Date(Date.now() + 86400000).toISOString();
+    queueRpc("service_deferred_coach_end", ok(end), ok(new Date(Date.now() - 86400000).toISOString()));
+    await expect(getPlatformEntitlement(MEMBER_ID)).resolves.toEqual({
+      ok: true, entitlement: { tier: "coach", source: "invite", currentPeriodEnd: end },
+    });
+    await expect(getPlatformEntitlement(MEMBER_ID)).resolves.toEqual({ ok: true, entitlement: null });
+  });
+});
+
 describe("permanent GYMX2 house access", () => {
   const house = { member_id: MEMBER_ID, tier: "coach", revoked_at: null };
 

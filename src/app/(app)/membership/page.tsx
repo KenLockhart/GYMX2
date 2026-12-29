@@ -87,6 +87,21 @@ export default async function PlatformMembershipPage({
   const access = await getPlatformEntitlement(profile.id);
   const billingReady = billing.ok && access.ok;
   const state = billing.ok ? billing.state : null;
+  if (access.ok && access.entitlement?.source === "invite" && access.entitlement.currentPeriodEnd) {
+    const es = locale === "es";
+    const date = new Date(access.entitlement.currentPeriodEnd).toLocaleString(es ? "es-US" : "en-US", {
+      dateStyle: "long", timeStyle: "short", timeZone: "UTC",
+    });
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-border bg-surface p-6">
+        <h1 className="text-4xl">{es ? "Membresía de entrenador" : "Coach membership"}</h1>
+        <p>{es ? `Acceso gratuito hasta el ${date} UTC.` : `Your free Coach access ends on ${date} UTC.`}</p>
+        <p>{es ? "No habrá cobros automáticos. Para continuar después, elige una suscripción de pago."
+          : "No automatic charges. To continue after that date, choose a paid membership when you sign in."}</p>
+        <Link className="text-link" href="/dashboard">{es ? "Volver al panel" : "Return to dashboard"}</Link>
+      </section>
+    );
+  }
   if (state?.houseTier || (access.ok && access.entitlement?.source === "house")) {
     const es = locale === "es";
     return (

@@ -336,6 +336,9 @@ export function SignupForm({
       ? t.auth.signup.invite.durationLifetime
       : t.auth.signup.invite.durationMonths(inviteValidation.duration)
     : "";
+  const deferredCoach = inviteValidation?.role === "coach" && inviteValidation.duration === 6 &&
+    inviteValidation.requiresCard === false;
+  const es = locale === "es";
   const inviteMonthlyPrice = inviteValidation
     ? formatMoney(signupBaseMonthlyPriceCents(inviteValidation.role))
     : "";
@@ -576,9 +579,15 @@ export function SignupForm({
             <div className="space-y-3 rounded-lg border border-accent p-4" aria-live="polite">
               <p role="status" className="text-sm font-medium">{t.auth.signup.invite.validCode}</p>
               <p className="text-sm text-muted">
-                {inviteRoleLabel} · {inviteDurationLabel}. Regular plan price after the comp: {inviteMonthlyPrice} / {t.auth.signup.month}.
+                {inviteRoleLabel} · {inviteDurationLabel}. {deferredCoach
+                  ? es ? "Sin tarjeta ni cobros automáticos." : "No card required. No automatic charges."
+                  : <>Regular plan price after the comp: {inviteMonthlyPrice} / {t.auth.signup.month}.</>}
               </p>
-              {inviteValidation.requiresCard ? (
+              {deferredCoach ? (
+                <p className="text-sm text-muted">{es
+                  ? "Los seis meses gratuitos comienzan cuando verificas tu correo electrónico."
+                  : "Your six free months begin when you verify your email address."}</p>
+              ) : inviteValidation.requiresCard ? (
                 <p className="text-sm text-muted">{t.auth.signup.invite.cardRequired}</p>
               ) : (
                 <p className="text-sm text-muted">{t.auth.signup.invite.noCardRequired}</p>
@@ -593,12 +602,17 @@ export function SignupForm({
                   onChange={(event) => dispatchInviteUi({ type: "consent_changed", consent: event.target.checked })}
                   required
                 />
-                <span>{inviteValidation.duration === "lifetime"
+                <span>{deferredCoach
+                  ? es ? "Entiendo que necesitaré una suscripción de pago para continuar después de seis meses."
+                    : "I understand that I’ll need a paid membership to continue after six months."
+                  : inviteValidation.duration === "lifetime"
                   ? t.auth.signup.invite.consentLifetime(inviteRoleLabel)
                   : t.auth.signup.invite.consentTimeLimited(inviteRoleLabel, inviteDurationLabel, inviteMonthlyPrice)}</span>
               </label>
               <p className="text-xs text-muted">
-                {inviteValidation.duration === "lifetime"
+                {deferredCoach
+                  ? es ? "Las compras adicionales se pagan por separado." : "Optional purchases are separate."
+                  : inviteValidation.duration === "lifetime"
                   ? t.auth.signup.invite.lifetimeScopeNotice
                   : t.auth.signup.invite.firstChargeDateNotice}
               </p>
@@ -623,7 +637,7 @@ export function SignupForm({
         <Field label={t.auth.password} name="password" type="password" autoComplete="new-password" minLength={8} hint={t.auth.passwordHint} required />
         {inviteCode.trim() && <input type="hidden" name="invite_code" value={inviteCode.trim()} />}
         {inviteValidation && <input type="hidden" name="account_type" value={inviteValidation.role} />}
-        <fieldset className="space-y-3" disabled={Boolean(inviteValidation)}>
+        <fieldset className="space-y-3" hidden={deferredCoach} disabled={Boolean(inviteValidation)}>
           <legend className="text-sm font-medium">{t.auth.signup.accountTypeLabel}</legend>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {([
@@ -714,7 +728,7 @@ export function SignupForm({
             </select>
           </label>
         )}
-        {accountType !== "member" && (
+        {!deferredCoach && accountType !== "member" && (
           <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
             {accountType === "coach"
               ? t.auth.signup.coachActivationNotice
@@ -734,7 +748,10 @@ export function SignupForm({
           {t.auth.signup.agreeAfter}
         </p>
         <p className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
-          {accountType !== "member"
+          {deferredCoach
+            ? es ? "Verifica tu correo y completa tu perfil de entrenador."
+              : "Verify your email, then complete your Coach profile."
+            : accountType !== "member"
             ? t.auth.signup.coachEmailNotice
             : t.auth.signup.emailRequiredNotice}
         </p>
@@ -785,7 +802,7 @@ export function SignupForm({
         >
           {signupPending
             ? memberConsentRequired ? t.auth.signup.memberCheckout.pending : t.auth.signup.pending
-            : accountType !== "member"
+            : accountType !== "member" && !deferredCoach
               ? t.auth.signup.coachSubmit
               : memberConsentRequired ? t.auth.signup.memberCheckout.continue : t.auth.signup.submit}
         </button>

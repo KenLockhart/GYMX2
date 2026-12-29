@@ -27,6 +27,16 @@ const invite: FreeInviteListRow = {
 };
 
 describe("free invite email templates", () => {
+  it("distinguishes the approved non-renewing Coach invitation from ordinary timed invites", () => {
+    const args = { invite: { ...invite, role: "coach" as const, duration: 6 as const },
+      plaintextCode: "TESTCODE", siteUrl: "https://gymx2.example" };
+    const special = freeInviteInvitationEmail({ ...args, deferred: true });
+    expect(special.text).toContain("No card is required");
+    expect(special.text).toContain("verify your email");
+    expect(special.text).toContain("https://gymx2.example/signup#invite=TESTCODE");
+    expect(special.text).not.toContain("add a card during signup");
+    expect(freeInviteInvitationEmail(args).text).toContain("add a card during signup");
+  });
   it("puts the code in a fragment link and plain text, and escapes supplied note and code", () => {
     const email = freeInviteInvitationEmail({
       invite,

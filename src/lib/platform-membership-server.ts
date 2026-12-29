@@ -98,7 +98,7 @@ export type PlatformCheckoutAttemptRow = {
 
 export type PlatformEntitlement = {
   tier: PlatformTier;
-  source: "stripe" | "manual_test" | "house";
+  source: "stripe" | "manual_test" | "house" | "invite";
   currentPeriodEnd: string | null;
 };
 
@@ -314,6 +314,15 @@ export async function getPlatformEntitlement(
     const activeSubscription = state.subscriptions.find((row) =>
       hasCurrentPaidPlatformMembership(row, now),
     );
+    // A deferred Coach term has no Stripe subscription. Resolve it only for
+    // accounts without a current paid or house entitlement.
+    if (!activeSubscription) {
+      const { data: end, error } = await createAdminClient().rpc("service_deferred_coach_end", { person: memberId });
+      if (error) return { ok: false, error: "lookup" };
+      if (typeof end === "string" && Date.parse(end) > now.getTime()) {
+        return { ok: true, entitlement: { tier: "coach", source: "invite", currentPeriodEnd: end } };
+      }
+    }
     const candidates: PlatformEntitlement[] = [];
     if (activeSubscription) {
       candidates.push({

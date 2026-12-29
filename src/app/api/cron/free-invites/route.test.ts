@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
-const mocks = vi.hoisted(() => ({ run: vi.fn() }));
+const mocks = vi.hoisted(() => ({ run: vi.fn(), rpc: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ rpc: mocks.rpc }) }));
 
 vi.mock("@/lib/free-invite-lifecycle", () => ({ runFreeInviteLifecycleTick: mocks.run }));
 
@@ -13,6 +14,7 @@ function cronRequest(authorization?: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.rpc.mockResolvedValue({ error: null });
   vi.stubEnv("CRON_SECRET", "cron_synthetic_test_only");
   mocks.run.mockResolvedValue({ status: "ok", claimed: 0, sent: 0, retry: 0 });
 });
@@ -30,6 +32,7 @@ describe("Free Invite lifecycle cron route", () => {
 
     expect(response.status).toBe(401);
     expect(mocks.run).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it("runs lifecycle work only for the cron bearer and returns its report", async () => {

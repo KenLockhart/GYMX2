@@ -129,6 +129,31 @@ describe("invite and preverification Member actions", () => {
     expect(client.auth.resend).not.toHaveBeenCalled();
   });
 
+  it("creates only the matching confirmed-offer Coach account without Stripe and sends verification", async () => {
+    const deferredClaim = { id: ACCOUNT_ID, generation: 2 };
+    const createUser = vi.fn().mockResolvedValue({ data: { user: { id: ACCOUNT_ID } }, error: null });
+    mocks.createAdminClient.mockReturnValue({ auth: { admin: { createUser } } });
+    const client = provider();
+    const signup = { display_name: "Coach", email: "coach@example.com", password: "local-example-123",
+      account_type: "coach", invite_code: "ABCDEFGH23456789", invite_billing_consent: "on" };
+    mocks.validateInvite.mockResolvedValue({ ok: true, data: {
+      email: signup.email, role: "coach", duration: 6, requiresCard: false, deferredClaim,
+    } });
+    for (const change of [{ email: "other@example.com" }, { account_type: "member" }, { invite_billing_consent: "" }]) {
+      expect((await signUp({}, form({ ...signup, ...change }))).error).toBeTruthy();
+    }
+    expect(createUser).not.toHaveBeenCalled();
+    const result = await signUp({}, form(signup));
+    expect(createUser).toHaveBeenCalledWith(expect.objectContaining({
+      email: signup.email, email_confirm: false, app_metadata: { gymx2_deferred_coach: deferredClaim },
+    }));
+    expect(result.verification).toMatchObject({ email: signup.email, next: "/join" });
+    expect(client.auth.resend).toHaveBeenCalledOnce();
+    expect(mocks.reserveInvite).not.toHaveBeenCalled();
+    expect(mocks.createInviteSetup).not.toHaveBeenCalled();
+    expect(mocks.provisionInvite).not.toHaveBeenCalled();
+  });
+
   it("starts timed invite card setup before creating Auth", async () => {
     const redemptionId = ACCOUNT_ID;
     const store = { get: vi.fn(() => undefined), delete: vi.fn(), set: vi.fn() };
