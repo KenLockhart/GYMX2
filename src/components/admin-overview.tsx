@@ -185,7 +185,7 @@ export function AdminOverview({
         <h2 id="quick-actions" className="text-2xl normal-case">
           Quick actions
         </h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
           {quickActions.map((action) => (
             <Link
               key={action.label}

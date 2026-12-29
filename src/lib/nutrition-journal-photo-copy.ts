@@ -1,0 +1,76 @@
+export type NutritionJournalPhotoLocale = "en" | "es";
+
+export function nutritionJournalPhotoLocale(value: unknown): NutritionJournalPhotoLocale {
+  return value === "es" ? "es" : "en";
+}
+
+const copy = {
+  en: {
+    title: "Photo estimate",
+    disclosure: "Before continuing: this photo will be sent to the configured OpenAI or OpenAI-compatible provider to estimate visible foods and portions. GYMX2 will not store the photo or the information sent with it. The estimate may be wrong; review it before adding anything to your journal. Do you agree to send this photo for analysis?",
+    consent: "I agree to send this photo for analysis",
+    accountUnavailable: "We couldn't check your account. Please try again.",
+    signIn: "Sign in to analyze a photo.",
+    memberOnly: "Photo analysis is available to active members.",
+    entitlementUnavailable: "We couldn't check your membership. Please try again.",
+    membershipRequired: "You need an active membership to analyze a photo.",
+    invalidOrigin: "This request isn't valid. Reload the page and try again.",
+    invalidMultipart: "Send a valid photo and accept the privacy notice before continuing.",
+    tooLarge: "The photo must be no larger than 3.5 MB. Resize it and try again.",
+    invalidPhoto: "We couldn't read that photo. Use a valid JPEG, PNG, or WebP image no larger than 3.5 MB.",
+    reservationUnavailable: "We couldn't reserve the analysis. Please try again.",
+    providerNotConfigured: "Photo analysis isn't configured right now. No attempt was used.",
+    quotaReached: "You've reached the photo analysis limit for this period.",
+    inProgress: "This analysis is already in progress. Wait a moment and try again.",
+    alreadyCompleted: "This analysis is complete. Start a new one to analyze another photo.",
+    alreadySubmitted: "This request was already sent for analysis. It may have used one attempt; create a new request to try again.",
+    analysisUnavailable: "We couldn't analyze the photo. This attempt was counted because it was sent for analysis.",
+    chargeUnknown: "The photo was sent for analysis, but we couldn't confirm the result. This attempt remains counted; check your limit before trying again.",
+    settingsTitle: "Nutrition journal photo limits",
+    settingsDescription: "Set the photo analysis allowance for active member plans. Administrator accounts bypass these limits. Once a request is sent to the configured OpenAI or OpenAI-compatible provider, it counts even if the provider fails or cannot identify food. Local validation and configuration errors do not count.",
+    basicWeekly: "Basic members (Regular plan), per week",
+    premiumDaily: "Premium members, per day",
+    save: "Save limits",
+    saved: "Photo analysis limits saved.",
+    settingsUnavailable: "Photo analysis limits couldn't be loaded. Refresh and try again.",
+    saveFailed: "Photo analysis limits couldn't be saved. Refresh and try again.",
+    limitValidation: "Enter whole-number limits from 0 to 1,000.",
+    estimatePrefix: "Visual estimate to review:",
+  },
+  es: {
+    title: "Estimación con foto",
+    disclosure: "Antes de continuar: enviaremos esta foto al proveedor configurado, OpenAI o un servicio compatible con OpenAI, para estimar los alimentos visibles y sus porciones. GYMX2 no guardará la foto ni la información enviada. La estimación puede ser incorrecta; revísala antes de añadir algo al diario. ¿Aceptas enviar esta foto para analizarla?",
+    consent: "Acepto enviar esta foto para analizarla",
+    accountUnavailable: "No se pudo comprobar tu cuenta. Inténtalo de nuevo.",
+    signIn: "Inicia sesión para analizar una foto.",
+    memberOnly: "El análisis de fotos está disponible para miembros activos.",
+    entitlementUnavailable: "No se pudo comprobar tu membresía. Inténtalo de nuevo.",
+    membershipRequired: "Necesitas una membresía activa para analizar una foto.",
+    invalidOrigin: "La solicitud no es válida. Recarga la página e inténtalo de nuevo.",
+    invalidMultipart: "Envía una foto válida y acepta el aviso de privacidad antes de continuar.",
+    tooLarge: "La foto debe tener un tamaño máximo de 3,5 MB. Redúcela e inténtalo de nuevo.",
+    invalidPhoto: "No pudimos leer esa foto. Usa una imagen JPEG, PNG o WebP válida de hasta 3,5 MB.",
+    reservationUnavailable: "No se pudo reservar el análisis. Inténtalo de nuevo.",
+    providerNotConfigured: "El análisis de fotos no está configurado. No se usó ningún intento.",
+    quotaReached: "Llegaste al límite de análisis de fotos de este período.",
+    inProgress: "Este análisis ya está en curso. Espera un momento y vuelve a intentarlo.",
+    alreadyCompleted: "Este análisis ya se completó. Inicia uno nuevo para analizar otra foto.",
+    alreadySubmitted: "Esta solicitud ya se envió para analizarse y pudo consumir un intento. Crea otra solicitud para volver a probar.",
+    analysisUnavailable: "No se pudo analizar la foto. Este intento se contó porque se envió para analizarlo.",
+    chargeUnknown: "La foto se envió para analizarla, pero no se pudo confirmar el resultado. El intento sigue contado; comprueba tu límite antes de volver a probar.",
+    settingsTitle: "Límites de fotos del diario de nutrición",
+    settingsDescription: "Configura el límite de análisis de fotos de los planes de miembros activos. Las cuentas de administración no tienen este límite. Una vez enviada la solicitud al proveedor configurado, OpenAI o un servicio compatible, se cuenta aunque el proveedor falle o no identifique comida. Los errores de validación o configuración local no cuentan.",
+    basicWeekly: "Miembros Básico (plan Regular), por semana",
+    premiumDaily: "Miembros Premium, por día",
+    save: "Guardar límites",
+    saved: "Se guardaron los límites de análisis de fotos.",
+    settingsUnavailable: "No se pudieron cargar los límites. Recarga la página e inténtalo de nuevo.",
+    saveFailed: "No se pudieron guardar los límites. Recarga la página e inténtalo de nuevo.",
+    limitValidation: "Escribe límites enteros entre 0 y 1.000.",
+    estimatePrefix: "Estimación visual para revisar:",
+  },
+} as const;
+
+export function nutritionJournalPhotoCopy(locale: unknown) {
+  return copy[nutritionJournalPhotoLocale(locale)];
+}

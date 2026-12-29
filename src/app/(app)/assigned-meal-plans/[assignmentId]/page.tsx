@@ -7,6 +7,9 @@ import { NutritionTestResourceNotice } from "@/components/nutrition-test-resourc
 import { requireAccount } from "@/lib/auth";
 import { loadMyAssignedNutritionPlan } from "@/lib/nutrition-plan-assignments-server";
 import { visibleAssignedPlanSnapshot } from "@/lib/nutrition-plan-assignment-ui";
+import { todayKey } from "@/lib/reminders";
+import { loadMyNutritionJournalMealCompletions } from "@/lib/nutrition-journal-meal-plan-server";
+import { MealJournalSection } from "../meal-journal-controls";
 
 export const metadata: Metadata = { title: "Assigned meal plan" };
 
@@ -23,6 +26,16 @@ export default async function AssignedMealPlanDetailPage({
   const plan = await loadMyAssignedNutritionPlan(assignmentId);
   if (!plan) notFound();
   const snapshot = visibleAssignedPlanSnapshot(plan);
+  const occurrenceDate = todayKey(new Date());
+  const completedKeys = snapshot
+    ? await loadMyNutritionJournalMealCompletions({ sourceKind: "assigned", sourceId: assignmentId })
+    : [];
+  const journalMeals = snapshot?.days.flatMap((day) => day.meals.map((meal) => ({
+    dayIndex: day.day_index,
+    mealSlot: meal.slot,
+    mealPosition: meal.position,
+    title: meal.recipe.title,
+  }))) ?? [];
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -48,6 +61,15 @@ export default async function AssignedMealPlanDetailPage({
           {plan.access_state === "recalled" && <p className="text-sm text-muted">An administrator has applied a safety recall. This version is hidden and cannot be restored.</p>}
           {!['membership_required', 'country_required', 'country_unavailable', 'recalled'].includes(plan.access_state) && <p className="text-sm text-muted">Refresh the page or contact support if this continues.</p>}
         </section>
+      )}
+      {journalMeals.length > 0 && (
+        <MealJournalSection
+          sourceKind="assigned"
+          sourceId={assignmentId}
+          occurrenceDate={occurrenceDate}
+          meals={journalMeals}
+          completedKeys={completedKeys}
+        />
       )}
       {plan.access_state !== "recalled" && plan.country_state !== "not_set" && plan.country_state !== "unknown" && (
         <details className="rounded-xl border border-border bg-surface p-4">

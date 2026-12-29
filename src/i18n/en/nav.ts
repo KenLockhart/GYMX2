@@ -21,6 +21,8 @@ export const nav = {
     "/ai-agents": "AI Agents",
     "/assigned-meal-plans": "Assigned meal plans",
     "/nutrition-journal": "Food and water journal",
+    "/nutrition-journal/sharing": "Journal sharing",
+    "/nutrition-journal/shared": "Review shared journals",
     "/nutrition-meal-plans": "Meal plans and groceries",
     "/membership": "Platform membership",
     "/armory/purchases": "Purchases",

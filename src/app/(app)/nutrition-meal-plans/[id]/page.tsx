@@ -5,7 +5,10 @@ import { NutritionMealPlanEditor } from "@/components/nutrition-meal-plans/meal-
 import { loadMyAiDraftReview } from "@/lib/ai-agents-server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
 import { loadOwnNutritionMealPlan } from "@/lib/nutrition-meal-plans-server";
+import { todayKey } from "@/lib/reminders";
 import { canManagePrivateNutritionDrafts } from "@/lib/nutrition-authoring-server";
+import { loadMyNutritionJournalMealCompletions } from "@/lib/nutrition-journal-meal-plan-server";
+import { MealJournalSection } from "../../assigned-meal-plans/meal-journal-controls";
 import type { NutritionTemplateAuthoringAccess, NutritionTemplateVersionStatus } from "@/lib/nutrition-plan-assignments";
 import {
   loadNutritionTemplateAuthoringAccess,
@@ -27,6 +30,12 @@ export default async function NutritionMealPlanPage({
     loadOwnNutritionMealPlan(id, profile.id),
     loadMyAiDraftReview(id),
   ]);
+  const occurrenceDate = todayKey(new Date());
+  const completedKeys = await loadMyNutritionJournalMealCompletions({
+    sourceKind: "personal",
+    sourceId: id,
+    sourceRevision: data.plan.revision,
+  });
   let templateAuthoringAccess: NutritionTemplateAuthoringAccess = "none";
   let templateVersions: Pick<NutritionTemplateVersionStatus,
     "version_id" | "source_revision" | "review_status" | "assignment_stopped" | "recalled" | "is_test_resource">[] = [];
@@ -47,6 +56,22 @@ export default async function NutritionMealPlanPage({
   }
   return (
     <div className="mx-auto max-w-7xl space-y-8">
+      {data.meals.length > 0 && (
+        <MealJournalSection
+          sourceKind="personal"
+          sourceId={id}
+          sourceRevision={data.plan.revision}
+          occurrenceDate={occurrenceDate}
+          meals={data.meals.map((meal) => ({
+            sourceMealId: meal.id,
+            dayIndex: meal.day_index,
+            mealSlot: meal.slot as "breakfast" | "lunch" | "dinner" | "snack" | "pre_workout" | "post_workout",
+            mealPosition: meal.position,
+            title: meal.recipe_snapshot.title,
+          }))}
+          completedKeys={completedKeys}
+        />
+      )}
       {aiReview && <AiDraftReviewPanel review={aiReview} />}
       <NutritionMealPlanEditor
         key={`${data.plan.id}:${data.plan.revision}`}
