@@ -3,6 +3,12 @@
 begin;
 select plan(24);
 
+set local role service_role;
+insert into storage.objects (bucket_id, name, owner, metadata) values
+  ('coach-photos', 'd0ac0000-0000-4000-8000-0000000000e1/20000000-0000-4000-8000-000000000001.jpg', 'd0ac0000-0000-4000-8000-0000000000e1', '{"mimetype":"image/jpeg","size":1024}'::jsonb),
+  ('coach-photos', 'd0ac0000-0000-4000-8000-0000000000f1/20000000-0000-4000-8000-000000000001.jpg', 'd0ac0000-0000-4000-8000-0000000000f1', '{"mimetype":"image/jpeg","size":1024}'::jsonb);
+reset role;
+
 create function pg_temp.valid_coach_draft() returns jsonb
 language sql immutable as $$
   select jsonb_build_object(
@@ -82,7 +88,7 @@ select is((select role::text from public.profiles where id = 'd0ac0000-0000-4000
 
 -- 2. Activation publishes the profile but never unlocks nutrition education ------------------------
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('d0ac0000-0000-4000-8000-0000000000e1', pg_temp.valid_coach_draft(), 'd0ac0000-0000-4000-8000-0000000000e1/p.jpg');
+values ('d0ac0000-0000-4000-8000-0000000000e1', pg_temp.valid_coach_draft(), 'd0ac0000-0000-4000-8000-0000000000e1/20000000-0000-4000-8000-000000000001.jpg');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"d0ac0000-0000-4000-8000-0000000000e1","role":"authenticated"}';
 select is(public.activate_coach_account(), 'activated', 'a Nutritionist activates without any credential');
@@ -125,7 +131,7 @@ set local request.jwt.claims = '{"sub":"d0ac0000-0000-4000-8000-0000000000f1","r
 select is(public.complete_coach_registration(), 'registered', 'a combined applicant registers with one payment');
 reset role;
 insert into public.coach_profile_drafts (coach_id, data, photo_path)
-values ('d0ac0000-0000-4000-8000-0000000000f1', pg_temp.valid_coach_draft(), 'd0ac0000-0000-4000-8000-0000000000f1/p.jpg');
+values ('d0ac0000-0000-4000-8000-0000000000f1', pg_temp.valid_coach_draft(), 'd0ac0000-0000-4000-8000-0000000000f1/20000000-0000-4000-8000-000000000001.jpg');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"d0ac0000-0000-4000-8000-0000000000f1","role":"authenticated"}';
 select is(public.activate_coach_account(), 'activated', 'a combined professional activates');

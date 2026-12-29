@@ -9,6 +9,7 @@ import { getCurrentAccount } from "@/lib/auth";
 import { goalLabel } from "@/lib/onboarding";
 import { weeksLabel } from "@/lib/programs";
 import { ratingSummary, reviewerName, stars } from "@/lib/public-pages";
+import { getPublicCoachPage } from "@/lib/public-coach-pages";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteUrl } from "@/lib/supabase/env";
 
@@ -20,34 +21,8 @@ const SOCIALS = [
   { key: "website_url", label: "Website" },
 ] as const;
 
-type Coach = {
-  id: string;
-  display_name: string;
-  bio: string;
-  specialties: string[];
-  join_mode: string;
-  public_slug: string;
-  instagram_url: string | null;
-  tiktok_url: string | null;
-  youtube_url: string | null;
-  x_url: string | null;
-  website_url: string | null;
-};
-
-// Only public fields, only for coaches who turned their page on. Read with the server key
-// because visitors aren't signed in.
-const loadCoach = cache(async (slug: string) => {
-  const { data } = await createAdminClient()
-    .from("profiles")
-    .select(
-      "id, display_name, bio, specialties, join_mode, public_slug, instagram_url, tiktok_url, youtube_url, x_url, website_url",
-    )
-    .eq("public_slug", slug.toLowerCase())
-    .eq("public_page", true)
-    .eq("role", "coach")
-    .maybeSingle<Coach>();
-  return data;
-});
+// The service-role lookup uses the same activation and good-standing rule as member discovery.
+const loadCoach = cache(getPublicCoachPage);
 
 export async function generateMetadata({
   params,
