@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // the Member plan page, and Coach credential review is never part of account access.
 const mocks = vi.hoisted(() => ({
   state: "paid",
+  support: null as null | { id: string; email: string; role: string; expires_at: string },
   profile: {} as Record<string, unknown>,
   activation: null as null | Record<string, string | null>,
   capabilities: [] as Array<{ capability: string; source: string }>,
@@ -35,7 +36,7 @@ vi.mock("@/lib/supabase/server", () => ({
       return query;
     },
     rpc: async (name: string) => name === "my_gymx2_access"
-      ? { data: { state: mocks.state, plan: "coach" }, error: null } : ({
+      ? { data: { state: mocks.state, plan: "coach", support: mocks.support }, error: null } : ({
       data: [{ share_tracking: false, protein_target_g: 0, calorie_target: null }],
       error: null,
     }),
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.activation = null;
   mocks.state = "paid";
+  mocks.support = null;
   mocks.capabilities = [];
   mocks.entitlement.mockResolvedValue({ ok: true, entitlement: null });
 });
@@ -100,6 +102,26 @@ describe("Coach registration routing", () => {
     mocks.activation = { activated_at: null, onboarding_completed_at: null, membership_lapsed_at: null };
     await expect(requireCoachOnboarding()).resolves.toMatchObject({ profile: { role: "coach" } });
     await expect(requireAccount()).rejects.toThrow("redirect:/join");
+  });
+
+  it("opens an invited Coach's editor in Owner support while keeping billing restricted", async () => {
+    const id = "55555555-5555-4555-8555-555555555555";
+    mocks.state = "invite";
+    mocks.profile = { ...base, id, role: "coach" };
+    mocks.activation = { activated_at: null, onboarding_completed_at: null, membership_lapsed_at: null };
+    mocks.support = {
+      id, email: "coach@example.test", role: "coach",
+      expires_at: new Date(Date.now() + 600000).toISOString(),
+    };
+    await expect(requireAccount()).rejects.toThrow("redirect:/profile/coach");
+    await expect(requireCoachOnboarding()).resolves.toMatchObject({ profile: { id } });
+    mocks.state = "pending";
+    await expect(requireCoachOnboarding()).rejects.toThrow("redirect:/pending-payment");
+    mocks.state = "invite";
+    mocks.support = null;
+    await expect(requireAccount()).rejects.toThrow("redirect:/join");
+    mocks.activation.activated_at = new Date().toISOString();
+    await expect(requireAccount()).resolves.toMatchObject({ profile: { id } });
   });
 
   it("lets a paid activated Coach in without a second Member subscription", async () => {

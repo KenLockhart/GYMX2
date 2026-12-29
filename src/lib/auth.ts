@@ -93,7 +93,12 @@ export async function requireAccount(options: AccountOptions = {}) {
   if (await getApplicantPlan(account.profile)) redirect(PROFESSIONAL_JOIN_PATH);
   if (account.profile.role === "coach" && !options.allowCoachOnboarding) {
     const activation = await getCoachActivation(account.profile.id);
-    if (activation && !activation.activated_at) redirect(PROFESSIONAL_JOIN_PATH);
+    if (activation && !activation.activated_at) {
+      // Owner support cannot visit /join because it also handles payments.
+      // Show the existing onboarding screen without changing any permissions.
+      const session = await readRegistrationSession();
+      redirect(session?.support ? "/profile/coach" : PROFESSIONAL_JOIN_PATH);
+    }
   }
   if (account.profile.role === "member") {
     const access = await getPlatformEntitlement(account.profile.id);
