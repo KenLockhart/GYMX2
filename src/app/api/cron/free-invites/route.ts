@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { closeDeferredCoachCheckout } from "@/lib/platform-membership-server";
 import { runFreeInviteLifecycleTick } from "@/lib/free-invite-lifecycle";
 
 export const maxDuration = 300;
@@ -14,6 +15,7 @@ export async function GET(request: NextRequest) {
     const [report, expiry] = await Promise.all([
       runFreeInviteLifecycleTick(),
       createAdminClient().rpc("service_expire_deferred_coach_invite"),
+      closeDeferredCoachCheckout(),
     ]);
     if (expiry.error) throw new Error("Could not finalize expired Coach invite.");
     return NextResponse.json(report, { status: report.status === "retry" ? 503 : 200 });

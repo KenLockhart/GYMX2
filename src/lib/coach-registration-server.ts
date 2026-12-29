@@ -59,7 +59,9 @@ export async function coachMembershipStatus(accountId: string, plan: Professiona
   return {
     ok: entitlement.ok && billing.ok,
     paid,
-    checkoutOpen: Boolean(
+    cardFreeUntil: paid && entitlement.ok && entitlement.entitlement?.source === "invite"
+      ? entitlement.entitlement.currentPeriodEnd : null,
+    checkoutOpen: Boolean(!paid &&
       state?.checkoutAttempt?.tier === plan &&
         (!latest || ["canceled", "incomplete_expired"].includes(latest.status)),
     ),

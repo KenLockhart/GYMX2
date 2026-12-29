@@ -818,6 +818,41 @@ export async function releasePlatformCheckout(sessionId: string) {
   if (error) throw error;
 }
 
+// Run only from the authenticated invite lifecycle job. A card-free registration
+// must not leave an earlier, unpaid Coach Checkout URL usable during its term.
+export async function closeDeferredCoachCheckout() {
+  const { data, error } = await createAdminClient().rpc("service_deferred_coach_checkout");
+  if (error) throw new Error("Could not check for a conflicting Coach checkout.");
+  if (!data) return;
+  const { member_id: member, request_id: request, stripe_session_id: id } = data;
+  if (!idSchema.safeParse(member).success || !idSchema.safeParse(request).success ||
+      typeof id !== "string" || !/^cs_[A-Za-z0-9_]+$/.test(id)) {
+    throw new Error("Invalid Coach checkout reference.");
+  }
+
+  const sessions = getStripe().checkout.sessions;
+  const matches = (s: Stripe.Checkout.Session) =>
+    s.id === id && s.mode === "subscription" && s.payment_status === "unpaid" &&
+    !s.subscription && s.client_reference_id === member &&
+    s.metadata?.kind === "platform_membership" && s.metadata.tier === "coach" &&
+    s.metadata.member_id === member && s.metadata.checkout_request_id === request;
+  let session = await sessions.retrieve(id);
+  if (!matches(session)) throw new Error("Coach checkout requires manual review.");
+  if (session.status === "open") {
+    try {
+      session = await sessions.expire(id);
+    } catch {
+      // Stripe may have expired the session concurrently.
+      session = await sessions.retrieve(id);
+    }
+  }
+  if (!matches(session) || session.status !== "expired") {
+    throw new Error("Could not confirm unpaid Coach checkout expiration.");
+  }
+  await removeCheckoutReservation(member, request, id);
+  console.info("Confirmed expiration of unpaid checkout for the active card-free Coach invite.");
+}
+
 async function expireUnattachedPlatformCheckout(
   sessionId: string,
   memberId: string,

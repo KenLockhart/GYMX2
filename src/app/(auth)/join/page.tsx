@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
-import { getTr } from "@/i18n/server";
+import { getLocale, getTr } from "@/i18n/server";
 import { T } from "@/i18n/t";
 import { formatMoney } from "@/lib/armory";
 import { getApplicantPlan, getCoachActivation, getCurrentAccount } from "@/lib/auth";
@@ -218,13 +218,21 @@ export default async function ProfessionalJoinPage({
 
   if (step === "onboarding" && account) {
     const draft = await loadDraft(account.profile.id, account.profile.bio);
+    const freeUntil = membership?.cardFreeUntil;
+    const es = freeUntil && (await getLocale()) === "es";
+    const endDate = freeUntil && new Date(freeUntil).toLocaleString(es ? "es-US" : "en-US", {
+      dateStyle: "long", timeStyle: "short", timeZone: "UTC",
+    });
     const completion = profileCompletion(draft.draft, Boolean(draft.photoPath));
     return (
       <>
         {heading}
         <ol className="mb-5 space-y-2 text-sm">
           <li>✓ {tr("{plan} account type selected", { plan: planLabel })}</li>
-          <li>✓ {tr("{plan} membership paid", { plan: planLabel })}</li>
+          <li>✓ {endDate
+            ? es ? `Acceso gratuito de entrenador hasta el ${endDate} UTC. Sin tarjeta ni cobros automáticos.`
+              : `Free Coach access until ${endDate} UTC. No card required. No automatic charges.`
+            : tr("{plan} membership paid", { plan: planLabel })}</li>
           <li>✓ <T>Email verified</T></li>
           <li>
             {completion.ready ? "✓" : "○"}{" "}
@@ -331,7 +339,7 @@ export default async function ProfessionalJoinPage({
         </section>
       )}
       {freeInviteCompPanel}
-      {!pendingInviteSetup && <section className="space-y-4">
+      {membership?.ok && !pendingInviteSetup && <section className="space-y-4">
         <div>
           <h2 className="text-2xl">{planLabel}</h2>
           <p className="text-2xl font-semibold">

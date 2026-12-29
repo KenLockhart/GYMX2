@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 import {
   cancelAllPlatformMemberships,
+  closeDeferredCoachCheckout,
   confirmPaidRegularMemberCheckout,
   confirmPlatformCheckout,
   createCoachNutritionUpgradePortalSession,
@@ -348,6 +349,53 @@ function queueEmptyBillingState() {
   queueTable("platform_checkout_attempts", ok(null));
   queueTable("platform_membership_deletion_locks", ok(null));
 }
+
+describe("superseded no-card Coach checkout", () => {
+  const ref = { member_id: MEMBER_ID, request_id: REQUEST_ID, stripe_session_id: "cs_created_synthetic" };
+  const initial = createdCheckoutSession("2099-01-01T00:00:00Z");
+  const session = { ...initial, metadata: { ...initial.metadata, tier: "coach" } };
+  const lookup = () => queueRpc("service_deferred_coach_checkout", ok(ref));
+
+  it("expires only an unpaid matching session before releasing its exact reservation", async () => {
+    lookup();
+    queueCheckoutSessions(session);
+    mocks.stripe.checkout.sessions.expire.mockResolvedValueOnce({ ...session, status: "expired" });
+    await closeDeferredCoachCheckout();
+    expect(mocks.stripe.checkout.sessions.expire).toHaveBeenCalledWith(session.id);
+    expect(mocks.operations).toContainEqual({ kind: "rpc", name: "release_platform_checkout_attempt", args: {
+      target_member_id: MEMBER_ID, target_request_id: REQUEST_ID,
+      target_session_id: session.id, target_require_session_match: true,
+    } });
+    expect(mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+  });
+
+  it("does nothing without an active grant and a conflicting checkout", async () => {
+    await closeDeferredCoachCheckout();
+    expect(mocks.stripe.checkout.sessions.retrieve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { client_reference_id: OTHER_MEMBER_ID },
+    { metadata: { ...session.metadata, tier: "regular" } },
+    { metadata: { ...session.metadata, checkout_request_id: NEXT_REQUEST_ID } },
+    { payment_status: "paid" },
+    { status: "complete", subscription: "sub_test" },
+  ])("leaves mismatches and completed sessions alone", async (overrides) => {
+    lookup();
+    queueCheckoutSessions({ ...session, ...overrides });
+    await expect(closeDeferredCoachCheckout()).rejects.toThrow();
+    expect(mocks.stripe.checkout.sessions.expire).not.toHaveBeenCalled();
+    expect(mocks.operations.some((op) => op.name === "release_platform_checkout_attempt")).toBe(false);
+  });
+
+  it("retains the reservation until Stripe confirms expiration", async () => {
+    lookup();
+    queueCheckoutSessions(session, session);
+    mocks.stripe.checkout.sessions.expire.mockRejectedValueOnce(new Error("timeout"));
+    await expect(closeDeferredCoachCheckout()).rejects.toThrow();
+    expect(mocks.operations.some((op) => op.name === "release_platform_checkout_attempt")).toBe(false);
+  });
+});
 
 describe("non-renewing Coach invitation", () => {
   it("returns only unexpired service-confirmed access to the coach tier", async () => {
