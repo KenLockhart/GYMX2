@@ -98,7 +98,7 @@ export type PlatformCheckoutAttemptRow = {
 
 export type PlatformEntitlement = {
   tier: PlatformTier;
-  source: "stripe" | "manual_test";
+  source: "stripe" | "manual_test" | "house";
   currentPeriodEnd: string | null;
 };
 
@@ -109,6 +109,7 @@ export type PlatformEntitlementResult =
 export type PlatformBillingState = {
   latestSubscription: PlatformMembershipRow | null;
   activeSubscription: PlatformMembershipRow | null;
+  houseTier?: PlatformTier | null;
   testEntitlement: PlatformTestEntitlementRow | null;
   checkoutAttempt: PlatformCheckoutAttemptRow | null;
 };
@@ -249,7 +250,7 @@ async function verifiedStripePrice(tier: PlatformTier) {
 
 async function readPlatformRows(memberId: string) {
   const db = createAdminClient();
-  const [subscriptions, entitlements, attempts, deletionLock] = await Promise.all([
+  const [subscriptions, house, attempts, deletionLock] = await Promise.all([
     db
       .from("platform_memberships")
       .select("*")
@@ -257,12 +258,11 @@ async function readPlatformRows(memberId: string) {
       .order("created_at", { ascending: false })
       .limit(10),
     db
-      .from("platform_test_entitlements")
-      .select("*")
+      .from("gymx2_house_accounts")
+      .select("member_id, tier, revoked_at")
       .eq("member_id", memberId)
       .is("revoked_at", null)
-      .order("granted_at", { ascending: false })
-      .limit(1),
+      .maybeSingle(),
     db
       .from("platform_checkout_attempts")
       .select("*")
@@ -276,7 +276,8 @@ async function readPlatformRows(memberId: string) {
   ]);
   if (
     subscriptions.error ||
-    entitlements.error ||
+    house.error ||
+    (house.data && (house.data.member_id !== memberId || house.data.revoked_at !== null || !isPlatformTier(house.data.tier))) ||
     attempts.error ||
     deletionLock.error
   ) {
@@ -284,6 +285,7 @@ async function readPlatformRows(memberId: string) {
   }
   return {
     subscriptions: (subscriptions.data ?? []) as PlatformMembershipRow[],
+    houseTier: (house.data?.tier ?? null) as PlatformTier | null,
     // Historical QA grants remain auditable but cannot authorize access or block payment.
     testEntitlement: null as PlatformTestEntitlementRow | null,
     checkoutAttempt: (attempts.data ?? null) as PlatformCheckoutAttemptRow | null,
@@ -305,6 +307,9 @@ export async function getPlatformEntitlement(
   try {
     const state = await readPlatformRows(memberId);
     if (state.accountDeleting) return { ok: true, entitlement: null };
+    if (state.houseTier) {
+      return { ok: true, entitlement: { tier: state.houseTier, source: "house", currentPeriodEnd: null } };
+    }
     const now = new Date();
     const activeSubscription = state.subscriptions.find((row) =>
       hasCurrentPaidPlatformMembership(row, now),
@@ -340,6 +345,7 @@ export async function getPlatformBillingState(
       state: {
         latestSubscription: rows.subscriptions[0] ?? null,
         activeSubscription,
+        houseTier: rows.houseTier,
         testEntitlement: rows.testEntitlement,
         checkoutAttempt: rows.checkoutAttempt,
       },
@@ -937,7 +943,7 @@ async function createPlatformCheckoutSessionAttempt(
     billing = await getPlatformBillingState(member.id);
     if (!billing.ok) throw new PlatformMembershipError("checkout_failed");
   }
-  if (billing.state.activeSubscription) {
+  if (billing.state.houseTier || billing.state.activeSubscription) {
     throw new PlatformMembershipError("active_membership");
   }
   if (

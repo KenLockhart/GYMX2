@@ -177,7 +177,7 @@ export default async function UsersPage({
             ? "These accounts have no current payment or active free invite. They can complete checkout, but cannot use the workspace."
             : show === "verify"
               ? "Billing is confirmed. These accounts need to verify their email before entering GYMX2."
-              : "Manage paid accounts, active free invites and administrators. Pending registrations are counted separately."}
+              : "Manage paid members, house accounts, active free invites and administrators. Pending registrations are counted separately."}
         </p>
       </div>
 

@@ -62,6 +62,15 @@ describe("admin members roster", () => {
     expect(markup).not.toContain("role-form:");
   });
 
+  it("labels a permanent house grant separately from a paid subscription", () => {
+    const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
+      users: [user("internal", "Internal Coach", { access_state: "house", role: "coach" })],
+    }));
+    expect(markup).toContain("House account · No payment required");
+    expect(markup).not.toContain("Paid membership");
+    expect(markup).toContain("role-form:internal");
+  });
+
   it("never renders member deletion for an administrator", () => {
     const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
       users: [user("owner", "Owner", { access_state: "admin", role: "admin" })],

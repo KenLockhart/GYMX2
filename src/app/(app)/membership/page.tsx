@@ -87,6 +87,18 @@ export default async function PlatformMembershipPage({
   const access = await getPlatformEntitlement(profile.id);
   const billingReady = billing.ok && access.ok;
   const state = billing.ok ? billing.state : null;
+  if (state?.houseTier || (access.ok && access.entitlement?.source === "house")) {
+    const es = locale === "es";
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-border bg-surface p-6">
+        <h1 className="text-4xl">{es ? "Cuenta interna de GYMX2" : "GYMX2 house account"}</h1>
+        <p>{es
+          ? "Tu membresía es gratuita. No necesitas tarjeta y no hay cobros mensuales."
+          : "Your membership is complimentary. No card is required and there is no monthly charge."}</p>
+        <Link className="text-link" href="/dashboard">{es ? "Volver al panel" : "Return to dashboard"}</Link>
+      </section>
+    );
+  }
   const active = state?.activeSubscription ?? null;
   const testGrant = state?.testEntitlement ?? null;
   const checkoutAttempt = state?.checkoutAttempt ?? null;

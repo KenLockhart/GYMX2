@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
 import { requireCoach, getCoachActivation } from "@/lib/auth";
 import { getPlatformBillingState } from "@/lib/platform-membership-server";
@@ -15,6 +16,7 @@ export default async function CoachNutritionUpgradePage() {
     getPlatformBillingState(profile.id),
   ]);
 
+  if (billing.ok && billing.state.houseTier) redirect("/membership");
   const activeTier = billing.ok ? billing.state.activeSubscription?.tier : null;
   const latestSubscription = billing.ok ? billing.state.latestSubscription : null;
   const eligible = activation?.plan === "coach" && activeTier === "coach";

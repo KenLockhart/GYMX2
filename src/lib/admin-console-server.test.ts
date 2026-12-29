@@ -109,12 +109,12 @@ describe("loadAdminUsers", () => {
   });
 
   it("keeps unpaid, unverified, closed and unknown rows out of active counts", async () => {
-    const statuses = ["paid", "invite", "admin", "pending", "verify", "closed", "unknown"];
+    const statuses = ["paid", "invite", "house", "admin", "pending", "verify", "closed", "unknown"];
     const data = statuses.map((access_state, i) => ({ ...person(i), access_state }));
     const client = { rpc: () => ({ order: () => ({ range: async () => ({ data, count: data.length, error: null }) }) }) };
     mocks.createClient.mockResolvedValue(client);
     const { users } = await loadAdminUsers();
-    expect(users.map((row) => row.access_state)).toEqual(["paid", "invite", "admin"]);
+    expect(users.map((row) => row.access_state)).toEqual(["paid", "invite", "house", "admin"]);
   });
 
   it("reports an error instead of a partial list", async () => {

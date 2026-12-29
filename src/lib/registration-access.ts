@@ -1,17 +1,17 @@
 import { isPlatformTier, type PlatformTier } from "@/lib/platform-memberships";
 
-export type AccessState = "paid" | "invite" | "admin" | "pending" | "verify" | "closed";
+export type AccessState = "paid" | "invite" | "house" | "admin" | "pending" | "verify" | "closed";
 export type RegistrationAccess = { state: AccessState; plan: PlatformTier };
 
 export function canOpenWorkspace(state: unknown) {
-  return state === "paid" || state === "invite" || state === "admin";
+  return state === "paid" || state === "invite" || state === "house" || state === "admin";
 }
 
 export function parseAccess(value: unknown): RegistrationAccess | null {
   if (!value || typeof value !== "object") return null;
   const { state, plan } = value as Partial<RegistrationAccess>;
   if (typeof plan !== "string" || !isPlatformTier(plan)) return null;
-  if (state !== "paid" && state !== "invite" && state !== "admin" &&
+  if (state !== "paid" && state !== "invite" && state !== "house" && state !== "admin" &&
       state !== "pending" && state !== "verify" && state !== "closed") return null;
   return { state, plan };
 }

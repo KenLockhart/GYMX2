@@ -349,6 +349,44 @@ function queueEmptyBillingState() {
   queueTable("platform_membership_deletion_locks", ok(null));
 }
 
+describe("permanent GYMX2 house access", () => {
+  const house = { member_id: MEMBER_ID, tier: "coach", revoked_at: null };
+
+  it("recognizes a house account without any recurring invoice", async () => {
+    queueEmptyBillingState();
+    queueTable("gymx2_house_accounts", ok(house));
+    await expect(getPlatformEntitlement(MEMBER_ID)).resolves.toEqual({
+      ok: true, entitlement: { tier: "coach", source: "house", currentPeriodEnd: null },
+    });
+  });
+
+  it("blocks an attempt to start billing even on a different plan", async () => {
+    queueEmptyBillingState();
+    queueTable("gymx2_house_accounts", ok(house));
+    await expect(createPlatformCheckoutSession({ id: MEMBER_ID, email: "house@example.test" }, "regular"))
+      .rejects.toMatchObject({ code: "active_membership" });
+    expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+  });
+
+  it.each([{ ...house, member_id: "different" }, { ...house, revoked_at: "2026-01-01" }])(
+    "rejects a mismatched or revoked house grant", async (invalid) => {
+      queueEmptyBillingState();
+      queueTable("gymx2_house_accounts", ok(invalid));
+      expect((await getPlatformEntitlement(MEMBER_ID)).ok).toBe(false);
+    },
+  );
+
+  it("does not recognize a manual QA entry or a deletion lock as a grant", async () => {
+    queueEmptyBillingState();
+    queueTable("platform_test_entitlements", ok([{ tier: "coach" }]));
+    await expect(getPlatformEntitlement(MEMBER_ID)).resolves.toEqual({ ok: true, entitlement: null });
+    queueEmptyBillingState();
+    queueTable("gymx2_house_accounts", ok(house));
+    queueTable("platform_membership_deletion_locks", ok({ member_id: MEMBER_ID }));
+    await expect(getPlatformEntitlement(MEMBER_ID)).resolves.toEqual({ ok: true, entitlement: null });
+  });
+});
+
 function reservationExpiry() {
   return new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString();
 }

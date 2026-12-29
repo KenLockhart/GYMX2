@@ -112,6 +112,7 @@ function MemberCard({ user }: { user: MemberRosterUser }) {
           {user.access_state && user.role !== "admin" && (
             <p className="text-xs font-semibold text-muted">
               {pending ? (user.email_verified ? "Email verified" : "Email unverified")
+                : user.access_state === "house" ? "House account · No payment required"
                 : user.access_state === "invite" ? "Free invite" : "Paid membership"}
             </p>
           )}
