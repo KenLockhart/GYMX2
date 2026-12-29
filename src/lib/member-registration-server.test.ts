@@ -216,6 +216,13 @@ describe("member registration claim", () => {
     expect(mocks.createCheckout).not.toHaveBeenCalled();
   });
 
+  it("allows Supabase native confirmation after paid checkout when the optional send hook is unset", () => {
+    vi.stubEnv("GYMX2_AUTH_EMAIL_HOOK_READY", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.example.test");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "synthetic-secret");
+    expect(isMemberAuthEmailDeliveryReady()).toBe(true);
+  });
+
   it("does not create an unconfirmed Member until the Auth Send Email Hook is ready", async () => {
     vi.stubEnv("GYMX2_AUTH_EMAIL_HOOK_READY", "false");
     expect(isMemberAuthEmailDeliveryReady()).toBe(false);

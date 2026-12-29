@@ -8,6 +8,10 @@ vi.mock("@/app/(app)/admin/role-form", () => ({
     createElement("div", null, `role-form:${user.id}`),
 }));
 
+vi.mock("@/app/(app)/admin/users/delete-member", () => ({
+  DeleteMember: () => createElement("button", null, "Delete Member"),
+}));
+
 import { AdminMembersRoster } from "./admin-members-roster";
 
 function capability(
@@ -48,6 +52,23 @@ function user(
 }
 
 describe("admin members roster", () => {
+  it("keeps deletion available on pending registrations without granting role controls", () => {
+    const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
+      heading: "Pending Payment",
+      users: [user("pending", "Pending", { access_state: "pending", email_verified: true })],
+    }));
+    expect(markup).toContain("Pending Payment");
+    expect(markup).toContain("Delete Member");
+    expect(markup).not.toContain("role-form:");
+  });
+
+  it("never renders member deletion for an administrator", () => {
+    const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
+      users: [user("owner", "Owner", { access_state: "admin", role: "admin" })],
+    }));
+    expect(markup).not.toContain("Delete Member");
+  });
+
   it("keeps photo, request, account-role, and actual capability status display intact", () => {
     const historicalMember = user("member-1", "Historical Member", {
       coach_requested: true,

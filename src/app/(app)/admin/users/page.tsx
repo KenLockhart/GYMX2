@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminMembersRoster } from "@/components/admin-members-roster";
-import { loadAdminUsers } from "@/lib/admin-console-server";
+import { loadRegistrationRoster } from "@/lib/admin-console-server";
+import { canOpenWorkspace } from "@/lib/registration-access";
 import { requireAdmin } from "@/lib/auth";
 import {
   ADMIN_ROSTER_COACH_PHOTO_BUCKET,
@@ -22,7 +23,9 @@ import {
 export const metadata: Metadata = { title: "Members and roles" };
 
 const FILTERS = [
-  { key: "all", label: "Everyone" },
+  { key: "all", label: "Active accounts" },
+  { key: "pending", label: "Pending Payment" },
+  { key: "verify", label: "Awaiting email verification" },
   { key: "requests", label: "Coach requests" },
   { key: "member", label: "Members" },
   { key: "coach", label: "Coaches" },
@@ -45,8 +48,12 @@ export default async function UsersPage({
     : "all";
   const query = (params.q ?? "").trim().slice(0, 100);
   const supabase = await createClient();
-  const { users: listed, error } = await loadAdminUsers();
-  const everyone = listed.toSorted(
+  const { users: listed, error } = await loadRegistrationRoster();
+  const pending = listed.filter((user) => user.access_state === "pending");
+  const verifying = listed.filter((user) => user.access_state === "verify");
+  const allActive = listed.filter((user) => canOpenWorkspace(user.access_state));
+  const queue = show === "pending" || show === "verify";
+  const everyone = allActive.toSorted(
     (a, b) =>
       Number(b.coach_requested) - Number(a.coach_requested) ||
       b.created_at.localeCompare(a.created_at),
@@ -67,15 +74,19 @@ export default async function UsersPage({
           .range(from, to);
         return { data: capabilities, error: capabilityError, count };
       });
-  const rosterUsers: AdminProfessionalUser[] = everyone.map((user) => ({
+  const selected = show === "pending" ? pending : show === "verify" ? verifying : everyone;
+  const enrich = (user: AdminUser): AdminProfessionalUser => ({
     ...user,
     professionalCapabilityStatus: capabilityRead.status,
     professionalCapabilities: capabilityRead.byUser.get(user.id) ?? [],
-  }));
-  const professionalCounts = getProfessionalFilterCounts(rosterUsers);
+  });
+  const rosterUsers = selected.map(enrich);
+  const professionalCounts = getProfessionalFilterCounts(everyone.map(enrich));
   const isRequest = (u: AdminUser) => u.coach_requested && u.role === "member";
   const counts: Record<Filter, number | null> = {
     all: everyone.length,
+    pending: pending.length,
+    verify: verifying.length,
     requests: everyone.filter(isRequest).length,
     member: everyone.filter((u) => u.role === "member").length,
     coach: professionalCounts.coach,
@@ -85,14 +96,14 @@ export default async function UsersPage({
   };
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const users = rosterUsers
-    .filter((u) => matchesAdminRosterFilter(u, show))
+    .filter((u) => show === "pending" || show === "verify" || matchesAdminRosterFilter(u, show))
     .filter((u) =>
       words.every((w) =>
         `${u.display_name} ${u.email}`.toLowerCase().includes(w),
       ),
     );
   const photoByUser = new Map<string, string>();
-  if (!error && users.length) {
+  if (!error && !queue && users.length) {
     const userIds = users.map((user) => user.id);
     const [accountResult, draftResult, publishedResult] = await Promise.allSettled([
       supabase
@@ -162,13 +173,15 @@ export default async function UsersPage({
         </p>
         <h1 className="mt-1 text-4xl sm:text-5xl">Members and roles</h1>
         <p className="mt-2 max-w-2xl text-muted">
-          Approve coach requests and set who is a member, coach, moderator or
-          admin. Making someone a coach lets them build a profile, which you
-          approve under Coach profiles before members can find them.
+          {show === "pending"
+            ? "These accounts have no current payment or active free invite. They can complete checkout, but cannot use the workspace."
+            : show === "verify"
+              ? "Billing is confirmed. These accounts need to verify their email before entering GYMX2."
+              : "Manage paid accounts, active free invites and administrators. Pending registrations are counted separately."}
         </p>
       </div>
 
-      {capabilityRead.status === "unavailable" && !error && (
+      {capabilityRead.status === "unavailable" && !error && !queue && (
         <p role="alert" className="text-danger">
           Professional capability status could not be loaded. Professional filters are unavailable; refresh and try again.
         </p>
@@ -230,6 +243,7 @@ export default async function UsersPage({
         </p>
       ) : (
         <AdminMembersRoster
+          heading={show === "pending" ? "Pending Payment" : show === "verify" ? "Awaiting email verification" : "Active accounts"}
           users={users.map((user) => ({
             ...user,
             photoUrl: photoByUser.get(user.id) ?? null,

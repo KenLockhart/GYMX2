@@ -1,6 +1,7 @@
 import "server-only";
 import { loadCompletePages } from "@/lib/complete-pages";
 import { createClient } from "@/lib/supabase/server";
+import { canOpenWorkspace } from "@/lib/registration-access";
 import type { AdminUser } from "@/lib/types";
 
 type CountResult = { count: number | null };
@@ -31,12 +32,8 @@ export async function loadAdminCounts() {
     communityReports,
     affiliateApplications,
   ] = await Promise.all([
-    count(
-      supabase
-        .from("profiles")
-        .select("id", head)
-        .eq("coach_requested", true)
-        .eq("role", "member"),
+    loadAdminUsers().then(({ users }) =>
+      users.filter((user) => user.coach_requested && user.role === "member").length,
     ),
     count(
       supabase
@@ -110,12 +107,12 @@ export function sidebarBadges(counts: AdminCounts): Record<string, number> {
 
 // Everyone, for the Admin roster. The API returns at most 1,000 rows per request, so the
 // list is read in pages with an exact count, and any gap or change while reading is an error.
-export async function loadAdminUsers(): Promise<{ users: AdminUser[]; error: boolean }> {
+export async function loadRegistrationRoster(): Promise<{ users: AdminUser[]; error: boolean }> {
   const supabase = await createClient();
   const read = await loadCompletePages<AdminUser>(
     async (from, to) => {
       const { data, error, count } = await supabase
-        .rpc("admin_list_users", undefined, { count: "exact" })
+        .rpc("admin_registration_roster", undefined, { count: "exact" })
         .order("id")
         .range(from, to);
       return { data: (data ?? null) as AdminUser[] | null, error, count };
@@ -125,4 +122,9 @@ export async function loadAdminUsers(): Promise<{ users: AdminUser[]; error: boo
     200_000,
   );
   return { users: read.rows, error: read.error };
+}
+
+export async function loadAdminUsers() {
+  const { users, error } = await loadRegistrationRoster();
+  return { users: users.filter((person) => canOpenWorkspace(person.access_state)), error };
 }

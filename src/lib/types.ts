@@ -39,7 +39,12 @@ export type AdminUser = Pick<
   | "created_at"
   | "requested_professional_classification"
   | "requested_professional_region"
-> & { email: string };
+> & {
+  email: string;
+  access_state?: import("@/lib/registration-access").AccessState;
+  email_verified?: boolean;
+  registration_plan?: string;
+};
 
 export type VideoStatus = "uploading" | "processing" | "ready" | "failed";
 

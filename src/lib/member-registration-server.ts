@@ -43,6 +43,12 @@ export type MemberRegistrationResult<T> =
   | { ok: false; error: string; canResume?: boolean };
 
 export function isMemberAuthEmailDeliveryReady() {
+  // Supabase's built-in mailer is supported when no custom hook has been enabled.
+  // createUser never sends a verification. Only finishMemberRegistration dispatches
+  // it after paid proof. A verified email alone never grants workspace access.
+  if (process.env.GYMX2_AUTH_EMAIL_HOOK_READY === undefined) {
+    return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SECRET_KEY);
+  }
   return process.env.GYMX2_AUTH_EMAIL_HOOK_READY === "true" &&
     Boolean(process.env.SEND_EMAIL_HOOK_SECRET?.trim()) &&
     Boolean(process.env.RESEND_API_KEY?.trim());

@@ -377,17 +377,27 @@ export async function invoiceForPaymentIntent(paymentIntentId: string) {
   return typeof invoice === "string" ? invoice : (invoice?.id ?? null);
 }
 
-// Stops every live membership a person has, as a member or as a coach, straight away.
-// Used when an account is deleted.
+// Only stop memberships for this exact account. Never cancel a seller's unrelated subscriptions.
 export async function cancelAllMemberships(userId: string) {
-  const { data } = await createAdminClient()
+  const { data, error, count } = await createAdminClient()
     .from("subscriptions")
-    .select("stripe_subscription_id, status")
+    .select("member_id,coach_id,stripe_subscription_id,stripe_customer_id,status", { count: "exact" })
     .or(`member_id.eq.${userId},coach_id.eq.${userId}`);
-  for (const row of data ?? []) {
-    if (hasEnded(row.status as string)) continue;
-    await getStripe().subscriptions.cancel(
-      row.stripe_subscription_id as string,
-    );
+  if (error || !data || data.length !== count) throw new Error("Could not verify all coaching subscriptions.");
+  for (const row of data) {
+    if (row.status === "canceled" || row.status === "incomplete_expired") continue;
+    if (row.member_id !== userId) throw new Error("Transfer subscribers before deleting their coach.");
+    const current = await getStripe().subscriptions.retrieve(row.stripe_subscription_id);
+    const customer = typeof current.customer === "string" ? current.customer : current.customer.id;
+    if (current.id !== row.stripe_subscription_id || current.metadata.kind !== "membership" ||
+        current.metadata.member_id !== userId || current.metadata.coach_id !== row.coach_id ||
+        !row.stripe_customer_id || customer !== row.stripe_customer_id) {
+      throw new Error("Coaching subscription ownership could not be verified.");
+    }
+    if (current.status === "canceled" || current.status === "incomplete_expired") continue;
+    const canceled = await getStripe().subscriptions.cancel(current.id);
+    if (canceled.id !== current.id || canceled.status !== "canceled") {
+      throw new Error("Stripe did not confirm coaching cancellation.");
+    }
   }
 }

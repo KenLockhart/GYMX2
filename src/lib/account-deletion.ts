@@ -15,49 +15,52 @@ import { VIDEO_THUMBNAIL_BUCKET, type VideoThumbnailMimeType } from "@/lib/video
 
 // Who may delete their own account here. Admins hand over first; coaches with sales email support,
 // because buyers' downloads and the coach's payouts need settling by a person.
-export async function deletionBlocker(person: { id: string; role: UserRole }) {
-  const programBillingBlocker = await programBillingHistoryBlocker(person.id);
+export async function deletionBlocker(person: { id: string; role: UserRole }, adminClosure = false) {
+  const programBillingBlocker = await programBillingHistoryBlocker(person.id, adminClosure);
   if (programBillingBlocker) return programBillingBlocker;
   if (person.role === "admin") {
     return "Admins can't delete their own account. Ask another admin to change your role to member first.";
   }
   if (person.role === "coach") {
-    const { count } = await createAdminClient()
+    const { count, error } = await createAdminClient()
       .from("purchases")
       .select("id", { count: "exact", head: true })
       .eq("seller_id", person.id);
-    if ((count ?? 0) > 0) {
+    if (error || count == null) return "Unable to verify sales history.";
+    if (count > 0) {
       return "You've sold items in the Armory, so we close coach accounts by hand to settle your buyers and payouts. Email support@gymx2.com and we'll take care of it.";
     }
   }
   if (person.role === "coach") {
-    const { count: subscribers } = await createAdminClient()
+    const { count: subscribers, error } = await createAdminClient()
       .from("subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("coach_id", person.id)
-      .in("status", ["trialing", "active", "past_due"]);
+      .not("status", "in", "(canceled,incomplete_expired)");
+    if (error || subscribers == null) return "Unable to verify coach subscribers.";
     if ((subscribers ?? 0) > 0) {
       return "You have members on paid plans. Email support@gymx2.com so we can wind their memberships down before closing your account.";
     }
   }
   // Affiliates with commissions still owed are paid out first, by a person.
-  const { count: owed } = await createAdminClient()
+  const { count: owed, error: commissionError } = await createAdminClient()
     .from("commissions")
     .select("id", { count: "exact", head: true })
     .eq("affiliate_id", person.id)
     .eq("status", "pending");
-  if ((owed ?? 0) > 0) {
+  if (commissionError || owed == null) return "Unable to verify outstanding commissions.";
+  if (owed > 0) {
     return "You have affiliate commissions that haven't been paid yet. Email support@gymx2.com and we'll settle them and close your account.";
   }
   return null;
 }
 
-async function programBillingHistoryBlocker(userId: string) {
+async function programBillingHistoryBlocker(userId: string, adminClosure = false) {
   const admin = createAdminClient();
   const [attempts, ownedPrograms] = await Promise.all([
     admin.from("program_checkout_attempts")
       .select("id", { count: "exact", head: true })
-      .or(`member_id.eq.${userId},seller_id.eq.${userId}`),
+      .or(adminClosure ? `seller_id.eq.${userId},and(member_id.eq.${userId},status.in.(creating,open,unknown,held))` : `member_id.eq.${userId},seller_id.eq.${userId}`),
     admin.from("programs")
       .select("id", { count: "exact", head: true })
       .eq("coach_id", userId)
@@ -222,12 +225,18 @@ export async function deleteAccount(person: {
   email: string;
   name: string;
   locale?: Locale;
+  adminClosure?: boolean;
 }) {
   // Recheck before stopping any other billing or removing files. Internal callers must not
   // bypass the profile UI's blocker and leave Program subscriptions pointing at a deleted user.
-  if (await programBillingHistoryBlocker(person.id)) return false;
+  if (await programBillingHistoryBlocker(person.id, person.adminClosure)) return false;
   try {
     await cancelAllPlatformMemberships(person.id);
+    await cancelAllMemberships(person.id);
+    if (person.adminClosure) {
+      const { closeMemberProgramBilling } = await import("@/lib/program-billing-server");
+      await closeMemberProgramBilling(person.id);
+    }
   } catch (error) {
     console.error("Account deletion: stopping platform billing failed", error);
     return false;
@@ -245,8 +254,7 @@ export async function deleteAccount(person: {
     ["profile photos", () => removeProfilePhotoFiles(person.id)],
     ["community files", () => removeCommunityFiles(person.id)],
     ["videos", () => removeVideos(person.id)],
-    ["memberships", () => cancelAllMemberships(person.id)],
-    ["payout account", () => removePayoutAccount(person.id)],
+    ["payout account", () => person.adminClosure ? Promise.resolve() : removePayoutAccount(person.id)],
   ] as const) {
     try {
       await step();
@@ -271,7 +279,7 @@ export async function deleteAccount(person: {
     }
   }
 
-  await sendEmail(
+  if (!person.adminClosure) await sendEmail(
     person.email,
     accountDeletedEmail({
       siteUrl: getSiteUrl(),

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Regression for the affected Coach account: a Coach applicant must reach Coach registration, never
 // the Member plan page, and Coach credential review is never part of account access.
 const mocks = vi.hoisted(() => ({
+  state: "paid",
   profile: {} as Record<string, unknown>,
   activation: null as null | Record<string, string | null>,
   capabilities: [] as Array<{ capability: string; source: string }>,
@@ -33,7 +34,8 @@ vi.mock("@/lib/supabase/server", () => ({
       };
       return query;
     },
-    rpc: async () => ({
+    rpc: async (name: string) => name === "my_gymx2_access"
+      ? { data: { state: mocks.state, plan: "coach" }, error: null } : ({
       data: [{ share_tracking: false, protein_target_g: 0, calorie_target: null }],
       error: null,
     }),
@@ -53,12 +55,13 @@ const base = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.activation = null;
+  mocks.state = "paid";
   mocks.capabilities = [];
   mocks.entitlement.mockResolvedValue({ ok: true, entitlement: null });
 });
 
 describe("Coach registration routing", () => {
-  it("sends an unpaid Coach applicant to Coach registration, not the Member plan page", async () => {
+  it("sends a paid applicant awaiting activation to Coach registration", async () => {
     mocks.profile = {
       ...base,
       coach_requested: true,
@@ -99,7 +102,7 @@ describe("Coach registration routing", () => {
     await expect(requireAccount()).rejects.toThrow("redirect:/join");
   });
 
-  it("lets an activated Coach in without any credential check or Member payment", async () => {
+  it("lets a paid activated Coach in without a second Member subscription", async () => {
     mocks.profile = { ...base, role: "coach" };
     mocks.activation = {
       activated_at: "2026-12-01T00:00:00Z",
@@ -110,7 +113,14 @@ describe("Coach registration routing", () => {
     expect(mocks.entitlement).not.toHaveBeenCalled();
   });
 
-  it("leaves Coaches made before self-registration (no activation row) unchanged", async () => {
+  it.each(["member", "coach", "moderator"])("keeps unpaid %s sessions out of every workspace", async (role) => {
+    mocks.profile = { ...base, role };
+    mocks.state = "pending";
+    await expect(requireAccount()).rejects.toThrow("redirect:/pending-payment");
+    await expect(requireCoachOnboarding()).rejects.toThrow("redirect:/pending-payment");
+  });
+
+  it("allows paid legacy Coaches even without a self-registration activation row", async () => {
     mocks.profile = { ...base, role: "coach" };
     await expect(requireAccount()).resolves.toMatchObject({ profile: { role: "coach" } });
   });

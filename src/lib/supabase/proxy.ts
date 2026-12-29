@@ -1,9 +1,20 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "./env";
+import { canOpenWorkspace, parseAccess, pendingReturn } from "../registration-access";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
+  "/pending-payment",
+  "/nutrition-journal",
+  "/nutrition-meal-plans",
+  "/nutrition-templates",
+  "/nutrition-studio",
+  "/nutrition",
+  "/assigned-meal-plans",
+  "/intake",
+  "/progress",
+  "/ai-agents",
   "/profile",
   "/affiliate",
   "/plans",
@@ -81,6 +92,22 @@ export async function updateSession(request: NextRequest) {
   const signedIn = Boolean(data?.claims);
   const { pathname, search } = request.nextUrl;
 
+  // Preserve Stripe's return values for a session that still needs server confirmation.
+  // Only the payment page may handle a pending user's checkout. Normal pages, API
+  // routes and actions independently use the registration guard in the data layer.
+  if (signedIn && request.method === "GET" &&
+      (pathname === "/membership" || pathname === "/join" || pathname === "/login")) {
+    const { data: state, error } = await supabase.rpc("my_gymx2_access");
+    const access = !error && parseAccess(state);
+    if (access && !canOpenWorkspace(access.state) && access.state !== "closed") {
+      const billingUrl = new URL("/pending-payment", request.url);
+      if (pathname !== "/login") billingUrl.search = pendingReturn(request.nextUrl.searchParams);
+      const billingRedirect = NextResponse.redirect(billingUrl);
+      response.cookies.getAll().forEach((cookie) => billingRedirect.cookies.set(cookie));
+      billingRedirect.headers.set("Cache-Control", "private, no-store");
+      return billingRedirect;
+    }
+  }
   if (signedIn || !requiresSignIn(pathname)) {
     return response;
   }

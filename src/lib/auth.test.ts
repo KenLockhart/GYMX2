@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   },
   from: vi.fn(),
   rpc: vi.fn(),
+  access: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -21,7 +22,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: mocks.user } }) },
     from: mocks.from,
-    rpc: mocks.rpc,
+    rpc: (name: string) => name === "my_gymx2_access" ? mocks.access() : mocks.rpc(name),
   }),
 }));
 
@@ -57,6 +58,7 @@ const profile = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.user = { id: "owner-id", email: "owner@example.test" };
+  mocks.access.mockResolvedValue({ data: { state: "paid", plan: "regular" }, error: null });
   const query = {
     select: vi.fn(),
     eq: vi.fn(),
@@ -73,6 +75,23 @@ beforeEach(() => {
 });
 
 describe("getCurrentAccount profile projection", () => {
+  it.each(["pending","closed","verify"])("withholds workspace and personal features for %s sessions", async (state) => {
+    mocks.access.mockResolvedValue({ data: { state, plan: "regular" }, error: null });
+    expect(await getCurrentAccount()).toBeNull();
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it("accepts an active invite verified by the membership service", async () => {
+    mocks.access.mockResolvedValue({ data: { state: "invite", plan: "regular" }, error: null });
+    expect((await getCurrentAccount())?.profile.id).toBe("owner-id");
+  });
+
+  it("fails closed when access verification fails", async () => {
+    mocks.access.mockResolvedValue({ data: null, error: { code: "unavailable" } });
+    await expect(getCurrentAccount()).rejects.toThrow("Membership status");
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
   it("uses explicit safe columns and merges exact owner preference values", async () => {
     const account = await getCurrentAccount();
     const selected = String(mocks.query?.select.mock.calls[0]?.[0] ?? "");

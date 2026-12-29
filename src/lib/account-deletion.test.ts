@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   sendEmail: vi.fn(),
   accountDeletedEmail: vi.fn(() => ({ subject: "Deleted" })),
   deleteUser: vi.fn(async () => ({ error: null })),
-  storageRemove: vi.fn(async (_bucket: string, _paths: string[]) => ({ data: [], error: null })),
+  storageRemove: vi.fn<(bucket: string, paths: string[]) => Promise<{ data: never[]; error: null }>>(async () => ({ data: [], error: null })),
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
@@ -135,6 +135,15 @@ describe("account cleanup VOD ownership", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+  });
+
+  it.each(["platform", "coach"])("preserves Auth and files if %s billing cannot be stopped", async (which) => {
+    (which === "platform" ? mocks.cancelAllPlatformMemberships : mocks.cancelAllMemberships)
+      .mockRejectedValueOnce(new Error("provider unavailable"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await deleteAccount({ id: userId, email: "test@example.test", name: "Test" })).toBe(false);
+    expect(mocks.deleteUser).not.toHaveBeenCalled();
+    expect(mocks.storageRemove).not.toHaveBeenCalled();
   });
 
   it("does not delete a foreign UID found in the account's video rows", async () => {

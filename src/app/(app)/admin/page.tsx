@@ -180,6 +180,7 @@ export default async function AdminPage({
   ];
 
   const quickActions = [
+    { label: "Pending Payment", icon: Users, href: "/admin/users?show=pending" },
     {
       label: "Add a coach",
       icon: UserPlus,

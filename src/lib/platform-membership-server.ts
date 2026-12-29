@@ -284,7 +284,8 @@ async function readPlatformRows(memberId: string) {
   }
   return {
     subscriptions: (subscriptions.data ?? []) as PlatformMembershipRow[],
-    testEntitlement: (entitlements.data?.[0] ?? null) as PlatformTestEntitlementRow | null,
+    // Historical QA grants remain auditable but cannot authorize access or block payment.
+    testEntitlement: null as PlatformTestEntitlementRow | null,
     checkoutAttempt: (attempts.data ?? null) as PlatformCheckoutAttemptRow | null,
     accountDeleting: Boolean(deletionLock.data),
   };
@@ -314,13 +315,6 @@ export async function getPlatformEntitlement(
         tier: activeSubscription.tier,
         source: "stripe",
         currentPeriodEnd: activeSubscription.current_period_end,
-      });
-    }
-    if (state.testEntitlement) {
-      candidates.push({
-        tier: state.testEntitlement.tier,
-        source: "manual_test",
-        currentPeriodEnd: null,
       });
     }
     const entitlement = candidates.sort((left, right) =>
@@ -391,6 +385,16 @@ async function hasVerifiedPaidCurrentPeriod(
     !Array.isArray(invoice.lines.data)
   ) return false;
 
+  if (!Number.isSafeInteger(invoice.amount_paid) || invoice.amount_paid < 0) return false;
+  if (invoice.amount_paid === 0) {
+    const { data, error } = await createAdminClient().rpc("service_gymx2_comp_invoice", {
+      person: subscription.metadata.member_id,
+      subscription_ref: subscription.id,
+      customer_ref: invoiceCustomerId,
+      invite_ref: subscription.metadata.free_invite_id || null,
+    });
+    if (error || data !== true) return false;
+  }
   const now = Math.floor(Date.now() / 1000);
   return invoice.lines.data.some((line) => {
     const subscriptionItemDetails = line.parent?.type === "subscription_item_details"
@@ -661,9 +665,7 @@ export async function confirmPlatformCheckout(
   if (
     session.mode !== "subscription" ||
     session.status !== "complete" ||
-    // A promotion code that covers the whole price completes as "no_payment_required".
-    (session.payment_status !== "paid" &&
-      session.payment_status !== "no_payment_required") ||
+    session.payment_status !== "paid" ||
     session.metadata?.kind !== "platform_membership" ||
     session.metadata.member_id !== memberId ||
     session.client_reference_id !== memberId
@@ -687,8 +689,7 @@ export async function confirmPlatformCheckout(
   }
 }
 
-// A pre-verification Member checkout needs a positive paid base-plan invoice. The general
-// confirmation above also accepts no-payment-required sessions created by existing promotions.
+// Pre-verification requires positive payment for the exact base plan and applicant.
 export async function confirmPaidRegularMemberCheckout(sessionId: string, memberId: string) {
   if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return false;
   const regularPriceId = configuredPriceIds().regular;
@@ -947,13 +948,6 @@ async function createPlatformCheckoutSessionAttempt(
   ) {
     throw new PlatformMembershipError("subscription_unavailable");
   }
-  if (
-    billing.state.testEntitlement &&
-    tierIncludes(billing.state.testEntitlement.tier, tier)
-  ) {
-    throw new PlatformMembershipError("already_entitled");
-  }
-
   const db = createAdminClient();
   const existingCustomerId =
     billing.state.latestSubscription?.stripe_customer_id ?? null;
@@ -1189,7 +1183,7 @@ async function createPlatformCheckoutSessionAttempt(
     payment_method_types: ["card"],
     // Promotion codes are created in Stripe. Without one the normal price applies, and a card is
     // still required whenever there is anything to pay.
-    allow_promotion_codes: true,
+    allow_promotion_codes: false,
     payment_method_collection: "if_required",
     line_items: [{ price: price.id, quantity: 1 }],
     client_reference_id: member.id,
@@ -1683,8 +1677,12 @@ export async function cancelAllPlatformMemberships(memberId: string) {
     ) {
       throw new Error("The platform subscription could not be verified for account deletion.");
     }
+    if (subscription.id !== subscriptionId) throw new Error("Subscription identity mismatch.");
     if (subscription.status !== "canceled" && subscription.status !== "incomplete_expired") {
-      await getStripe().subscriptions.cancel(subscription.id);
+      const canceled = await getStripe().subscriptions.cancel(subscription.id);
+      if (canceled.id !== subscriptionId || canceled.status !== "canceled") {
+        throw new Error("Stripe did not confirm platform cancellation.");
+      }
     }
   }
   for (const checkout of completedCheckoutSessions) {

@@ -73,6 +73,7 @@ describe("loadAdminUsers", () => {
     email: `p${n}@example.test`,
     display_name: `Person ${n}`,
     role: "member",
+    access_state: "paid",
     coach_requested: false,
     created_at: "2026-12-01T00:00:00Z",
   });
@@ -81,7 +82,7 @@ describe("loadAdminUsers", () => {
     const everyone = Array.from({ length: total }, (_, i) => person(i));
     const ranges: [number, number][] = [];
     const rpc = vi.fn((name: string, _args: unknown, options: unknown) => {
-      expect(name).toBe("admin_list_users");
+      expect(name).toBe("admin_registration_roster");
       expect(options).toEqual({ count: "exact" });
       const builder = {
         order: () => builder,
@@ -105,6 +106,15 @@ describe("loadAdminUsers", () => {
     expect(error).toBe(false);
     expect(users).toHaveLength(2_345);
     expect(client.ranges).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+  });
+
+  it("keeps unpaid, unverified, closed and unknown rows out of active counts", async () => {
+    const statuses = ["paid", "invite", "admin", "pending", "verify", "closed", "unknown"];
+    const data = statuses.map((access_state, i) => ({ ...person(i), access_state }));
+    const client = { rpc: () => ({ order: () => ({ range: async () => ({ data, count: data.length, error: null }) }) }) };
+    mocks.createClient.mockResolvedValue(client);
+    const { users } = await loadAdminUsers();
+    expect(users.map((row) => row.access_state)).toEqual(["paid", "invite", "admin"]);
   });
 
   it("reports an error instead of a partial list", async () => {

@@ -1,6 +1,8 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { readRegistrationSession } from "@/lib/registration-session";
+import { canOpenWorkspace } from "@/lib/registration-access";
 import { createClient } from "@/lib/supabase/server";
 import { getPlatformEntitlement } from "@/lib/platform-membership-server";
 import {
@@ -13,17 +15,10 @@ import type { Profile } from "@/lib/types";
 import { readMyTrackingPreferences } from "@/lib/profile-read-server";
 
 export const getCurrentAccount = cache(async () => {
+  const session = await readRegistrationSession();
+  if (!session || !canOpenWorkspace(session.access.state)) return null;
+  const { user } = session;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return null;
-  // A nutritionist-only Free Invite rejection closes the account without deleting its profile,
-  // Connect history, or payout records. Auth metadata is server-owned; the shared account loader
-  // blocks requests made with an already-issued access token as soon as the closure is recorded.
-  if (user.app_metadata?.gymx2_free_invite_account_closed === true) return null;
-
   const { data: profile, error } = await supabase
     .from("profiles")
     .select(
@@ -41,11 +36,13 @@ export const getCurrentAccount = cache(async () => {
   };
 });
 
-// Use this only for the app shell, the membership flow, account/privacy/export/deletion, billing
-// management, My Purchases, and an owned paid download. Member features use requireAccount below.
+// All application pages and actions require confirmed access, including account-only tools.
 export async function requireAuthenticatedAccount() {
   const account = await getCurrentAccount();
-  if (!account) redirect("/login");
+  if (!account) {
+    if (await readRegistrationSession()) redirect("/pending-payment");
+    redirect("/login");
+  }
   return account;
 }
 

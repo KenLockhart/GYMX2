@@ -227,6 +227,7 @@ function subscription(
     },
     latest_invoice: {
       id: "in_synthetic_paid",
+      amount_paid: currentPrice.unit_amount,
       status: "paid",
       customer: "cus_synthetic_platform",
       parent: {
@@ -388,7 +389,7 @@ beforeEach(() => {
     if (!result) throw new Error("No synthetic subscription was queued.");
     return result;
   });
-  mocks.stripe.subscriptions.cancel.mockResolvedValue({});
+  mocks.stripe.subscriptions.cancel.mockImplementation(async (id: string) => ({ id, status: "canceled" }));
   mocks.stripe.checkout.sessions.create.mockReset();
   mocks.stripe.checkout.sessions.create.mockImplementation(async () =>
     createdCheckoutSession(reservationExpiry()),
@@ -690,7 +691,7 @@ describe("confirmation and portal reconciliation", () => {
     },
   );
 
-  it("confirms a checkout that a promotion code made free", async () => {
+  it("rejects a checkout that a promotion code made free", async () => {
     const session = {
       id: "cs_platform_free_synthetic",
       mode: "subscription",
@@ -705,16 +706,8 @@ describe("confirmation and portal reconciliation", () => {
       },
     };
     queueCheckoutSessions(session);
-    queueRevision(3);
-    queueNotDeleting();
-    queueStripeSubscriptions(subscription("premium", "active"));
-    queueRpc("sync_platform_membership", ok("applied"));
-
-    await expect(confirmPlatformCheckout(session.id, MEMBER_ID)).resolves.toBe(true);
-    expect(syncCalls()[0]).toMatchObject({
-      target_member_id: MEMBER_ID,
-      target_checkout_request_id: REQUEST_ID,
-    });
+    await expect(confirmPlatformCheckout(session.id, MEMBER_ID)).resolves.toBe(false);
+    expect(syncCalls()).toHaveLength(0);
   });
 
   it("does not confirm a complete checkout that is still unpaid", async () => {
@@ -755,6 +748,19 @@ describe("confirmation and portal reconciliation", () => {
     await expect(confirmPlatformCheckout("cs_platform_synthetic", MEMBER_ID)).resolves.toBe(false);
     expect(mocks.stripe.subscriptions.retrieve).not.toHaveBeenCalled();
     expect(syncCalls()).toHaveLength(0);
+  });
+
+  it.each([false, true])("requires an admin-issued invite for zero-dollar invoices (verified %s)", async (authorized) => {
+    queueRevision(3);
+    queueNotDeleting();
+    const sub = subscription("regular", "active");
+    (sub.latest_invoice as { amount_paid: number }).amount_paid = 0;
+    queueStripeSubscriptions(sub);
+    queueRpc("service_gymx2_comp_invoice", ok(authorized));
+    if (authorized) queueRpc("sync_platform_membership", ok("applied"));
+    const outcome = await syncPlatformSubscriptionById("sub_synthetic_platform", null);
+    expect(outcome).toBe(authorized);
+    expect(syncCalls()).toHaveLength(authorized ? 1 : 0);
   });
 
   it("does not create an active entitlement when the initial latest invoice is unpaid", async () => {
@@ -1600,7 +1606,7 @@ describe("platform checkout lifecycle", () => {
     expect(mocks.stripe.checkout.sessions.create).toHaveBeenCalledWith(
       expect.objectContaining({
         payment_method_types: ["card"],
-        allow_promotion_codes: true,
+        allow_promotion_codes: false,
         payment_method_collection: "if_required",
         expires_at: Math.floor(Date.parse(expiresAt) / 1000),
         metadata: expect.objectContaining({

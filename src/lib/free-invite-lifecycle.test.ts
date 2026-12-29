@@ -451,6 +451,12 @@ function configureCompCancellationState(
 }
 
 describe("Free Invite comp cancellation state", () => {
+  // Exercise these fixed December notice periods before their scheduled end.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-22T12:00:00.000Z"));
+  });
+
   it("returns finite cancellation state only for the matching active comp marker", async () => {
     configureCompCancellationState();
 
@@ -558,6 +564,12 @@ describe("Free Invite comp cancellation state", () => {
 });
 
 describe("Free Invite user cancellation priority", () => {
+  // Exercise these fixed December notice periods before their scheduled end.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-22T12:00:00.000Z"));
+  });
+
   function configureMembership(overrides: Record<string, unknown> = {}) {
     const membership = {
       member_id: USER_ID,

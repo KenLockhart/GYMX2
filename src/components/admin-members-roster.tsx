@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DeleteMember } from "@/app/(app)/admin/users/delete-member";
 import { RoleForm } from "@/app/(app)/admin/role-form";
 import {
   getCapabilityChipLabel,
@@ -63,7 +64,8 @@ function joinedDate(createdAt: string) {
 
 function MemberCard({ user }: { user: MemberRosterUser }) {
   const name = user.display_name.trim() || user.email;
-  const requestedCoach = user.coach_requested && user.role === "member";
+  const pending = user.access_state === "pending" || user.access_state === "verify";
+  const requestedCoach = !pending && user.coach_requested && user.role === "member";
   const formattedJoinedDate = joinedDate(user.created_at);
   const roleLabel = getProfessionalRoleLabel(user);
 
@@ -84,9 +86,11 @@ function MemberCard({ user }: { user: MemberRosterUser }) {
           </div>
 
           <div className="member-roster-meta">
-            <span className="member-roster-role">{roleLabel}</span>
+            <span className="member-roster-role">{pending
+                ? user.registration_plan?.replaceAll("_", " + ") === "regular" ? "Member" : user.registration_plan?.replaceAll("_", " + ") || roleLabel
+                : roleLabel}</span>
             <span className="member-roster-joined">
-              <span>Joined</span>
+              <span>{pending ? "Registered" : "Joined"}</span>
               <time dateTime={user.created_at}>{formattedJoinedDate}</time>
             </span>
           </div>
@@ -105,22 +109,31 @@ function MemberCard({ user }: { user: MemberRosterUser }) {
               </ul>
             )}
 
-          <div className="member-roster-role-controls">
-            <RoleForm key={getProfessionalCapabilityKey(user)} user={user} />
-          </div>
+          {user.access_state && user.role !== "admin" && (
+            <p className="text-xs font-semibold text-muted">
+              {pending ? (user.email_verified ? "Email verified" : "Email unverified")
+                : user.access_state === "invite" ? "Free invite" : "Paid membership"}
+            </p>
+          )}
+          {!pending && (
+            <div className="member-roster-role-controls">
+              <RoleForm key={getProfessionalCapabilityKey(user)} user={user} />
+            </div>
+          )}
+          {user.role !== "admin" && <DeleteMember id={user.id} email={user.email} />}
         </div>
       </article>
     </li>
   );
 }
 
-export function AdminMembersRoster({ users }: { users: MemberRosterUser[] }) {
+export function AdminMembersRoster({ users, heading = "Live roster" }: { users: MemberRosterUser[]; heading?: string }) {
   const count = users.length;
 
   return (
     <section className="members-roster" aria-labelledby="members-roster-heading">
       <div className="members-roster-heading">
-        <h2 id="members-roster-heading">Live roster</h2>
+        <h2 id="members-roster-heading">{heading}</h2>
         <p aria-live="polite">
           <span className="members-roster-count">{count}</span>
           {" "}matching {count === 1 ? "person" : "people"}

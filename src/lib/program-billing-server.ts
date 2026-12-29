@@ -1216,6 +1216,29 @@ async function cancelProgramSubscriptionWithDependencies(
   }
 }
 
+// Only the admin account closure flow calls this. The provider and ownership checks
+// are identical to the immediate cancellation used by program billing reconciliation.
+export async function closeMemberProgramBilling(memberId: string) {
+  const deps = runtimeDependencies();
+  const admin = deps.getAdmin();
+  const { data, count, error } = await admin.from("program_checkout_attempts")
+    .select("*", { count: "exact" }).eq("member_id", memberId);
+  if (error || !data || count !== data.length) throw new Error("Program history unavailable.");
+  for (const row of data) {
+    if (["creating", "open", "unknown", "held"].includes(row.status)) {
+      throw new Error("Resolve open program payments before deleting the account.");
+    }
+    if (row.pricing_mode !== "monthly" || !row.stripe_subscription_id) continue;
+    const attempt = asAttempt(row);
+    const stripe = deps.getStripe();
+    if (!attempt || attempt.memberId !== memberId || !attempt.stripeSubscriptionId ||
+        !await providerScopeMatchesAttempt(stripe, deps.getConfig(), attempt) ||
+        !await stopMonthlySubscriptionAfterRisk(admin, stripe, attempt)) {
+      throw new Error("Program subscription cancellation was not confirmed.");
+    }
+  }
+}
+
 export async function cancelProgramSubscription(memberId: string, programId: string) {
   return cancelProgramSubscriptionWithDependencies(runtimeDependencies(), memberId, programId);
 }
