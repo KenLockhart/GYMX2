@@ -22,6 +22,15 @@ export default async function PendingPaymentPage({ searchParams }: {
   if (!session) redirect("/login");
   const { user, access } = session;
   if (canOpenWorkspace(access.state)) redirect("/dashboard");
+  if (session.support) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-3xl">{access.state === "verify" ? "Awaiting email verification" : "Pending Payment"}</h1>
+        <p className="break-words">{user.email}</p>
+        <p>Workspace access is locked. Billing and verification are unavailable during owner support.</p>
+      </div>
+    );
+  }
   const params = await searchParams;
   const setup = params.free_invite_setup_session_id;
   const checkout = params.session_id;

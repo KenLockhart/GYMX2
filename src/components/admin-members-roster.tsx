@@ -62,12 +62,13 @@ function joinedDate(createdAt: string) {
   return Number.isNaN(date.valueOf()) ? "—" : joinedDateFormatter.format(date);
 }
 
-function MemberCard({ user }: { user: MemberRosterUser }) {
+function MemberCard({ user, canSwitch }: { user: MemberRosterUser; canSwitch: boolean }) {
   const name = user.display_name.trim() || user.email;
   const pending = user.access_state === "pending" || user.access_state === "verify";
   const requestedCoach = !pending && user.coach_requested && user.role === "member";
   const formattedJoinedDate = joinedDate(user.created_at);
-  const roleLabel = getProfessionalRoleLabel(user);
+  const owner = user.role === "admin" && user.is_owner === true;
+  const roleLabel = owner ? "Owner and Admin" : getProfessionalRoleLabel(user);
 
   return (
     <li className="member-roster-card-slot">
@@ -116,10 +117,23 @@ function MemberCard({ user }: { user: MemberRosterUser }) {
                 : user.access_state === "invite" ? "Free invite" : "Paid membership"}
             </p>
           )}
-          {!pending && (
+          {!pending && !owner && (
             <div className="member-roster-role-controls">
               <RoleForm key={getProfessionalCapabilityKey(user)} user={user} />
             </div>
+          )}
+          {canSwitch && !owner && (
+            <form method="post" action="/owner-session">
+              <input type="hidden" name="intent" value="start" />
+              <input type="hidden" name="target" value={user.id} />
+              <button type="submit" role="switch" aria-checked={false} aria-label={`Log in as ${name} (${user.email})`}
+                className="inline-flex min-h-10 items-center gap-2 rounded-md border border-accent/40 px-3 text-sm font-semibold text-accent hover:bg-accent/10">
+                <span aria-hidden className="flex h-5 w-9 items-center rounded-full bg-surface-raised p-1 ring-1 ring-border">
+                  <span className="size-3 rounded-full bg-muted" />
+                </span>
+                Log in as user
+              </button>
+            </form>
           )}
           {user.role !== "admin" && <DeleteMember id={user.id} email={user.email} />}
         </div>
@@ -128,7 +142,9 @@ function MemberCard({ user }: { user: MemberRosterUser }) {
   );
 }
 
-export function AdminMembersRoster({ users, heading = "Live roster" }: { users: MemberRosterUser[]; heading?: string }) {
+export function AdminMembersRoster({ users, heading = "Live roster", ownerId }: {
+  users: MemberRosterUser[]; heading?: string; ownerId?: string;
+}) {
   const count = users.length;
 
   return (
@@ -144,7 +160,7 @@ export function AdminMembersRoster({ users, heading = "Live roster" }: { users: 
       {count > 0 ? (
         <ul className="member-roster-grid">
           {users.map((user) => (
-            <MemberCard key={user.id} user={user} />
+            <MemberCard key={user.id} user={user} canSwitch={Boolean(ownerId && ownerId !== user.id)} />
           ))}
         </ul>
       ) : (

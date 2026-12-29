@@ -39,9 +39,9 @@ type Filter = (typeof FILTERS)[number]["key"];
 export default async function UsersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ show?: string; q?: string }>;
+  searchParams: Promise<{ show?: string; q?: string; support?: string }>;
 }) {
-  await requireAdmin();
+  const { profile: viewer } = await requireAdmin();
   const params = await searchParams;
   const show: Filter = FILTERS.some((f) => f.key === params.show)
     ? (params.show as Filter)
@@ -55,6 +55,7 @@ export default async function UsersPage({
   const queue = show === "pending" || show === "verify";
   const everyone = allActive.toSorted(
     (a, b) =>
+      Number(b.is_owner === true) - Number(a.is_owner === true) ||
       Number(b.coach_requested) - Number(a.coach_requested) ||
       b.created_at.localeCompare(a.created_at),
   );
@@ -99,7 +100,7 @@ export default async function UsersPage({
     .filter((u) => show === "pending" || show === "verify" || matchesAdminRosterFilter(u, show))
     .filter((u) =>
       words.every((w) =>
-        `${u.display_name} ${u.email}`.toLowerCase().includes(w),
+        `${u.display_name} ${u.email} ${u.is_owner ? "owner and admin" : ""}`.toLowerCase().includes(w),
       ),
     );
   const photoByUser = new Map<string, string>();
@@ -181,6 +182,9 @@ export default async function UsersPage({
         </p>
       </div>
 
+      {params.support === "unavailable" && (
+        <p role="alert" className="text-danger">Could not start owner support. Refresh the roster and verify your login.</p>
+      )}
       {capabilityRead.status === "unavailable" && !error && !queue && (
         <p role="alert" className="text-danger">
           Professional capability status could not be loaded. Professional filters are unavailable; refresh and try again.
@@ -243,6 +247,7 @@ export default async function UsersPage({
         </p>
       ) : (
         <AdminMembersRoster
+          ownerId={listed.find((u) => u.id === viewer.id && u.role === "admin" && u.is_owner)?.id}
           heading={show === "pending" ? "Pending Payment" : show === "verify" ? "Awaiting email verification" : "Active accounts"}
           users={users.map((user) => ({
             ...user,

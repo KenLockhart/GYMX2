@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "./env";
+import { OWNER_COOKIE, OWNER_ROUTE, SUPPORT_HEADER, isSupportId, supportRequest, supportView } from "../owner-support";
 import { canOpenWorkspace, parseAccess, pendingReturn } from "../registration-access";
 
 const PROTECTED_PREFIXES = [
@@ -71,8 +72,21 @@ export function requiresSignIn(pathname: string) {
 export async function updateSession(request: NextRequest) {
   const { url, publishableKey } = getSupabaseEnv();
   let response = NextResponse.next({ request });
+  const control = request.nextUrl.pathname === OWNER_ROUTE;
+  const support = control ? undefined : request.cookies.get(OWNER_COOKIE);
+  if (support) {
+    const policy = supportRequest(request.method, new URL(request.url));
+    if (policy === "blocked") {
+      return new NextResponse("Use Support edits or return to your own account.", {
+        status: 403, headers: { "Cache-Control": "no-store" },
+      });
+    }
+    if (!isSupportId(support.value)) return NextResponse.redirect(new URL(OWNER_ROUTE, request.url));
+    if (policy === "restricted") return NextResponse.redirect(new URL(OWNER_ROUTE + "?notice=restricted", request.url));
+  }
 
   const supabase = createServerClient(url, publishableKey, {
+    ...(support ? { global: { headers: { [SUPPORT_HEADER]: support.value } } } : {}),
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -91,6 +105,20 @@ export async function updateSession(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const signedIn = Boolean(data?.claims);
   const { pathname, search } = request.nextUrl;
+  if (support) {
+    const result = signedIn ? await supabase.rpc("my_gymx2_access") : null;
+    const access = result && !result.error && parseAccess(result.data);
+    const destination = !access || access.state === "closed" || !supportView(result?.data)
+      ? OWNER_ROUTE
+      : !canOpenWorkspace(access.state) && pathname !== "/pending-payment" ? "/pending-payment" : null;
+    if (destination) {
+      const next = NextResponse.redirect(new URL(destination, request.url));
+      response.cookies.getAll().forEach((cookie) => next.cookies.set(cookie));
+      response = next;
+    }
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
 
   // Preserve Stripe's return values for a session that still needs server confirmation.
   // Only the payment page may handle a pending user's checkout. Normal pages, API

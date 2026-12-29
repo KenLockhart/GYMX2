@@ -71,6 +71,42 @@ describe("admin members roster", () => {
     expect(markup).toContain("role-form:internal");
   });
 
+  it("shows the owner switch for other accounts only, including pending registrations", () => {
+    const users = [
+      user("primary", "Primary", { role: "admin", access_state: "admin", is_owner: true }),
+      user("second", "Second", { role: "admin", access_state: "admin" }),
+      user("registered", "Pending", { access_state: "pending" }),
+    ];
+    const owner = renderToStaticMarkup(createElement(AdminMembersRoster, { users, ownerId: "primary" }));
+    const ordinary = renderToStaticMarkup(createElement(AdminMembersRoster, { users }));
+    expect(owner.match(/role="switch"/g)).toHaveLength(2);
+    expect(owner).not.toContain("Log in as Primary");
+    expect(owner).toContain("Log in as Second");
+    expect(owner).toContain("Log in as Pending");
+    expect(ordinary).not.toContain('role="switch"');
+  });
+
+  it("marks only the designated administrator as owner and protects their role", () => {
+    const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
+      users: [
+        user("primary", "Primary", { role: "admin", access_state: "admin", is_owner: true }),
+        user("second", "Second", { role: "admin", access_state: "admin", is_owner: false }),
+      ],
+    }));
+    expect(markup.match(/Owner and Admin/g)).toHaveLength(1);
+    expect(markup).toContain("primary@example.test");
+    expect(markup).not.toContain("role-form:primary");
+    expect(markup).toContain("role-form:second");
+    expect(markup).not.toContain("Delete Member");
+  });
+
+  it("does not display an owner badge for a non-admin", () => {
+    const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
+      users: [user("person", "Person", { role: "member", is_owner: true })],
+    }));
+    expect(markup).not.toContain("Owner and Admin");
+  });
+
   it("never renders member deletion for an administrator", () => {
     const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
       users: [user("owner", "Owner", { access_state: "admin", role: "admin" })],

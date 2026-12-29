@@ -28,7 +28,7 @@ export const getCurrentAccount = cache(async () => {
     .maybeSingle<Omit<Profile, "share_tracking" | "protein_target_g" | "calorie_target">>();
 
   if (error) throw new Error("Could not load account profile.");
-  if (!profile) return null;
+  if (!profile || (session.support && profile.id !== session.support.id)) return null;
   const trackingPreferences = await readMyTrackingPreferences(supabase);
   return {
     email: user.email ?? "",

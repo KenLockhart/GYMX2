@@ -1,5 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Barlow_Condensed, Inter } from "next/font/google";
+import { cookies } from "next/headers";
+import { OWNER_COOKIE } from "@/lib/owner-support";
+import { readRegistrationSession } from "@/lib/registration-session";
+import { canOpenWorkspace } from "@/lib/registration-access";
+import { OwnerSupportBanner } from "@/components/owner-support-banner";
 import { SiteFooter } from "@/components/site-footer";
 import { I18nProvider } from "@/i18n/client";
 import { LOCALE_TAG } from "@/i18n/config";
@@ -33,12 +38,16 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   // The language chosen on this browser (kept in step with the account's on log-in and on switching).
   const locale = await getBrowserLocale();
+  const session = (await cookies()).has(OWNER_COOKIE) ? await readRegistrationSession() : null;
+  const support = session?.support;
   return (
     <html
       lang={LOCALE_TAG[locale]}
+      data-gymx2-support={support ? "active" : undefined}
       className={`${inter.variable} ${barlow.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        {support && <OwnerSupportBanner view={support} editable={support.role !== "admin" && canOpenWorkspace(session?.access.state)} />}
         <I18nProvider locale={locale}>
           {children}
           <SiteFooter />

@@ -82,7 +82,7 @@ describe("loadAdminUsers", () => {
     const everyone = Array.from({ length: total }, (_, i) => person(i));
     const ranges: [number, number][] = [];
     const rpc = vi.fn((name: string, _args: unknown, options: unknown) => {
-      expect(name).toBe("admin_registration_roster");
+      expect(name).toBe("admin_registration_roster_with_owner");
       expect(options).toEqual({ count: "exact" });
       const builder = {
         order: () => builder,

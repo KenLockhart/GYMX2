@@ -75,6 +75,18 @@ beforeEach(() => {
 });
 
 describe("getCurrentAccount profile projection", () => {
+  it("reads the verified support target without using the owner email or profile", async () => {
+    const id = "4ffdddf6-40ae-425f-ae79-79031115cb9f";
+    const support = { id, email: "target@example.test", role: "member", expires_at: new Date(Date.now() + 60000).toISOString() };
+    mocks.access.mockResolvedValue({ data: { state: "paid", plan: "regular", support }, error: null });
+    mocks.query?.maybeSingle.mockResolvedValueOnce({ data: { ...profile, id }, error: null });
+    const session = await getCurrentAccount();
+    expect(session?.profile.id).toBe(id);
+    expect(session?.email).toBe(support.email);
+    expect(mocks.query?.eq).toHaveBeenCalledWith("id", id);
+    expect(await getCurrentAccount()).toBeNull();
+  });
+
   it.each(["pending","closed","verify"])("withholds workspace and personal features for %s sessions", async (state) => {
     mocks.access.mockResolvedValue({ data: { state, plan: "regular" }, error: null });
     expect(await getCurrentAccount()).toBeNull();

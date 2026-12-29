@@ -112,7 +112,7 @@ export async function loadRegistrationRoster(): Promise<{ users: AdminUser[]; er
   const read = await loadCompletePages<AdminUser>(
     async (from, to) => {
       const { data, error, count } = await supabase
-        .rpc("admin_registration_roster", undefined, { count: "exact" })
+        .rpc("admin_registration_roster_with_owner", undefined, { count: "exact" })
         .order("id")
         .range(from, to);
       return { data: (data ?? null) as AdminUser[] | null, error, count };

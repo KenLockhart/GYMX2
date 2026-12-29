@@ -43,6 +43,7 @@ export type AdminUser = Pick<
   email: string;
   access_state?: import("@/lib/registration-access").AccessState;
   email_verified?: boolean;
+  is_owner?: boolean;
   registration_plan?: string;
 };
 
