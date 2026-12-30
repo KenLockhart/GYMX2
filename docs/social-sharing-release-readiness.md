@@ -138,3 +138,22 @@ availability are covered by additional assertions.
 Production migration ledger verified: `20261230002427 sharing_foundation` and
 `20261230002431 sharing_campaign_content`. Migration filenames match these
 hosted versions; SQL bytes are unchanged from the verified release.
+
+Production activation verified on December 29, 2026 ET:
+- App: main merge `36eab8952d1d28ff96d54a7246d119aafb0a2a74`,
+  Vercel deployment `dpl_34QHebojsLjAgC5RRgzK8UZwjWyY`, READY on gymx2.com.
+- Hosted activation migration `20261230002927 sharing_core_launch` executed
+  the exact approved one-time operator SQL. The replay marker is intentionally
+  no-op for local and preview databases; it does not switch on production
+  campaign content in fresh test environments.
+- Verified: 16 enabled core flags, 24 disabled flags, one active reviewed
+  member-only starter campaign, 14 channels, zero default assignments, audit
+  trigger enabled. Production eligible member count at activation: 5 (one
+  member affiliate, four without attribution assignments).
+- Preview and production signed-out protected routes redirected to login and a
+  nonexistent public share token displayed the safe unavailable message.
+- 2,802 unit tests, 43 script tests, TypeScript and lint passed, all four GitHub
+  CI jobs succeeded; 21 pre-existing lint warnings. All four database suites and
+  exact bootstrap smoke tests passed on the temporary data-free branch; that
+  branch was deleted and only main remained. No real user's external social post
+  or qualifying purchase was performed.
