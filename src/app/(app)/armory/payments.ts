@@ -3,7 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { getCurrentAccount, requireAccount, requireAuthenticatedAccount, requireCoach } from "@/lib/auth";
+import {
+  getCurrentAccount,
+  requireAccount,
+  requireAuthenticatedAccount,
+  requireCoach,
+  requireCoachOnboarding,
+} from "@/lib/auth";
 import { createArmoryCheckout, guestLivePreviewCheckoutBlocked } from "@/lib/armory-checkout";
 import { notifyOrderShipped } from "@/lib/notify";
 import { refundPurchase } from "@/lib/refunds";
@@ -16,13 +22,10 @@ import { guestPurchaseRequestSchema, idSchema, purchaseRequestSchema, shipOrderS
 import { getLocale } from "@/i18n/server";
 
 // Where Stripe sends a Coach back after payout setup: the Coach profile's "Get paid" step, or the Armory.
-function payoutReturnPath(formData?: FormData) {
-  return formData?.get("return_to") === "profile" ? "/profile/coach?tab=payouts" : "/armory/payouts";
-}
-
 // Sends a coach to Stripe to set up (or finish setting up) the account their sales are paid into.
 export async function startPayoutSetup(_state?: ActionState, formData?: FormData): Promise<ActionState> {
-  const { profile, email } = await requireCoach();
+  const fromProfile = formData?.get("return_to") === "profile";
+  const { profile, email } = await (fromProfile ? requireCoachOnboarding() : requireCoach());
   if (!isStripeConfigured()) return { error: "Payments aren't switched on yet. Please check back soon." };
 
   const stripe = getStripe();
@@ -52,11 +55,12 @@ export async function startPayoutSetup(_state?: ActionState, formData?: FormData
       if (error) throw error;
     }
 
+    const returnUrl = `${getSiteUrl()}${fromProfile ? "/profile/coach?tab=payouts" : "/armory/payouts"}`;
     const link = await stripe.accountLinks.create({
       account: accountId,
       type: "account_onboarding",
-      refresh_url: `${getSiteUrl()}${payoutReturnPath(formData)}`,
-      return_url: `${getSiteUrl()}${payoutReturnPath(formData)}`,
+      refresh_url: returnUrl,
+      return_url: returnUrl,
     });
     url = link.url;
   } catch (error) {
