@@ -18,6 +18,7 @@ const PROTECTED_PREFIXES = [
   "/ai-agents",
   "/profile",
   "/affiliate",
+  "/social-sharing",
   "/plans",
   "/insights",
   "/welcome",

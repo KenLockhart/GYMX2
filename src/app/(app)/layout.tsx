@@ -87,6 +87,12 @@ export default async function AppLayout({
     title: role === "admin" ? g.title : (t.nav.groups[g.title] ?? g.title),
     items: g.items.map(name),
   });
+  // Fail closed when the feature schema is not yet deployed or the role is restricted.
+  const sharePlacement = role === "member" || role === "coach"
+    ? await supabase.rpc("my_sharing_placements") : null;
+  const shareEntry: NavItem[] = !sharePlacement?.error && sharePlacement?.data?.sidebar === true
+    ? [{href:"/social-sharing",label:"Spread the excitement",icon:"community"}] : [];
+  const sharingGroups: NavGroup[] = shareEntry.length ? [{title:"Social sharing",items:shareEntry}] : [];
   const adminBadges =
     role === "admin" ? sidebarBadges(await loadAdminCounts()) : undefined;
   return (
@@ -101,20 +107,20 @@ export default async function AppLayout({
             ? t.nav.nutritionCoachStatus[reviewStatus ?? "unavailable"]
             : t.common.roles[role] ?? t.common.roles.member}
           primary={primaryNav(role, { trainerProfile, nutritionistOnly: showNutritionistWorkspace }).map(name)}
-          groups={menuGroups(role, {
+          groups={[...menuGroups(role, {
             nutritionProfile,
             trainerProfile,
             nutritionAuthor,
             nutritionistOnly: showNutritionistWorkspace,
             aiAgents,
-          }).map(group)}
-          destinations={allDestinations(role, {
+          }), ...sharingGroups].map(group)}
+          destinations={[...allDestinations(role, {
             nutritionProfile,
             trainerProfile,
             nutritionAuthor,
             nutritionistOnly: showNutritionistWorkspace,
             aiAgents,
-          }).map(name)}
+          }), ...shareEntry].map(name)}
           messagesHref={messagesHref(role)}
           messagesLabel={
             role === "admin" ? "Review conversations" : t.nav.links["/messages"]

@@ -302,6 +302,7 @@ export const ADMIN_NAV: { overview: NavItem; groups: NavGroup[] } = {
           item("/admin/food-catalog", "Whole-food catalog review", "reviews"),
         item("/admin/ai-agents", "AI agents", "admin"),
         item("/admin/emails", "Emails", "emails"),
+        item("/admin/social-sharing", "Social media sharing", "community"),
       ],
     },
     {
