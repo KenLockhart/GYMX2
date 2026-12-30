@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   redirect: vi.fn(),
+  requireCoach: vi.fn(),
+  requireCoachOnboarding: vi.fn(),
+  coachIsOnboarding: false,
   accountLinks: vi.fn(),
   accountsCreate: vi.fn(),
   existing: { stripe_account_id: "acct_existing123" } as { stripe_account_id: string } | null,
@@ -11,10 +14,8 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/i18n/server", () => ({ getLocale: async () => "en", getTr: async () => (text: string) => text }));
 vi.mock("@/lib/auth", () => ({
-  requireCoach: async () => ({
-    profile: { id: "00000000-0000-4000-8000-000000000003", role: "coach" },
-    email: "coach@example.test",
-  }),
+  requireCoach: mocks.requireCoach,
+  requireCoachOnboarding: mocks.requireCoachOnboarding,
 }));
 vi.mock("@/lib/armory-checkout", () => ({ createArmoryCheckout: vi.fn() }));
 vi.mock("@/lib/notify", () => ({ notifyOrderShipped: vi.fn() }));
@@ -47,12 +48,51 @@ function form(returnTo?: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.coachIsOnboarding = false;
+  const account = {
+    profile: { id: "00000000-0000-4000-8000-000000000003", role: "coach" },
+    email: "coach@example.test",
+  };
+  mocks.requireCoach.mockImplementation(async () => {
+    if (mocks.coachIsOnboarding) throw new Error("redirect:/join");
+    return account;
+  });
+  mocks.requireCoachOnboarding.mockResolvedValue(account);
   mocks.existing = { stripe_account_id: "acct_existing123" };
   mocks.accountLinks.mockResolvedValue({ url: "https://connect.stripe.example.test/setup" });
-  mocks.redirect.mockImplementation(() => { throw new Error("redirect"); });
+  mocks.redirect.mockImplementation((path: string) => { throw new Error(`redirect:${path}`); });
 });
 
 describe("Coach payout setup", () => {
+  it("lets an onboarding Coach start Stripe setup from the profile", async () => {
+    mocks.coachIsOnboarding = true;
+
+    await expect(startPayoutSetup({}, form("profile"))).rejects.toThrow(
+      "redirect:https://connect.stripe.example.test/setup",
+    );
+
+    expect(mocks.requireCoachOnboarding).toHaveBeenCalledOnce();
+    expect(mocks.requireCoach).not.toHaveBeenCalled();
+    expect(mocks.accountLinks).toHaveBeenCalledWith(expect.objectContaining({
+      account: "acct_existing123",
+      return_url: "https://gymx2.example.test/profile/coach?tab=payouts",
+      refresh_url: "https://gymx2.example.test/profile/coach?tab=payouts",
+    }));
+    expect(mocks.redirect).toHaveBeenCalledWith("https://connect.stripe.example.test/setup");
+  });
+
+  it("keeps the default and unknown payout origins behind the strict Coach guard", async () => {
+    mocks.coachIsOnboarding = true;
+
+    for (const data of [undefined, form(), form("armory"), form("https://evil.example.test")]) {
+      await expect(startPayoutSetup({}, data)).rejects.toThrow("redirect:/join");
+    }
+
+    expect(mocks.requireCoach).toHaveBeenCalledTimes(4);
+    expect(mocks.requireCoachOnboarding).not.toHaveBeenCalled();
+    expect(mocks.accountLinks).not.toHaveBeenCalled();
+  });
+
   it("sends a Coach who started from the profile back to the Get paid step", async () => {
     await expect(startPayoutSetup({}, form("profile"))).rejects.toThrow("redirect");
     expect(mocks.accountLinks).toHaveBeenCalledWith(expect.objectContaining({
