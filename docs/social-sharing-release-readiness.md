@@ -134,3 +134,7 @@ pgTAP suites passed against a data-free reproduction of the current hosted
 migration ledger; synthetic tests were rolled back, and the live finance pipeline
 was not modified. Core feature guard, single campaign mode and disclosure method
 availability are covered by additional assertions.
+
+Production migration ledger verified: `20261230002427 sharing_foundation` and
+`20261230002431 sharing_campaign_content`. Migration filenames match these
+hosted versions; SQL bytes are unchanged from the verified release.

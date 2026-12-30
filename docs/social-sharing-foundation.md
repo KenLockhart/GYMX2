@@ -38,7 +38,7 @@ The shared code graph and shared main checkout remain at `4fe1a1b`, ten commits 
 
 ## PR A2: campaign content and the full switch inventory
 
-Migration `20261230101000_sharing_campaign_content.sql`, stacked on the foundation. Still inactive.
+Migration `20261230002431_sharing_campaign_content.sql`, stacked on the foundation. Still inactive.
 
 - **Switches:** 33 more registry keys (40 in all), each with a group (`core`, `experience`, `placement`, `prompts`, `reporting`, `analytics`) and a description. Every new key defaults off. The analytics keys are global-only and only cover optional events and reports, never attribution, financial or audit records. `multiple_active_campaigns`, the placement, prompt, reporting and attribution keys are registered here and enforced by the later phases that add those features. `admin_sharing_list_features()` lists them with their global override.
 - **Campaign details:** `display_name`, `internal_description`, `category` (the spec §14 list), `priority` (0–1000) and `featured`, set through the audited `admin_sharing_set_campaign_details`.
