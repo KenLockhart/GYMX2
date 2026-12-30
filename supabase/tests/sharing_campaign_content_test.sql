@@ -105,6 +105,8 @@ select throws_ok(
   $$select public.admin_sharing_set_feature_override('analytics_interactions', 'user',
     'e1300000-0000-4000-8000-000000000002', false)$$,
   '22023', null, 'a global-only switch refuses a user-scoped override');
+select throws_ok($$select public.admin_sharing_set_feature_override('platform_specific_media', 'global', '', true)$$,
+  '22023','Feature not available in this release','unfinished feature fails closed even through the Admin RPC');
 select lives_ok(
   $$select public.admin_sharing_set_feature_override('caption_variations', 'global', '', true, 'A2 test')$$,
   'an Admin can turn a new switch on globally through the existing audited RPC');
@@ -499,6 +501,7 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e1300000-0000-4000-8000-000000000001","role":"authenticated"}';
 select public.admin_sharing_set_feature_override('engine', 'global', '', true, 'A2 user read test');
+select public.admin_sharing_set_feature_override('multiple_active_campaigns', 'global', '', true);
 reset role;
 
 set local role authenticated;

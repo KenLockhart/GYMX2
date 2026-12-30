@@ -48,11 +48,13 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims='{"sub":"e9300000-0000-4000-8000-000000000002","role":"authenticated"}';
 select throws_ok($$select public.issue_my_share_link('e9310000-0000-4000-8000-000000000001','e9320000-0000-4000-8000-000000000001','facebook','quick_share')$$,'42501','Use approved message sharing for a commission-bearing link','link-only commission methods blocked');
+select is((public.my_sharing_experience('e9310000-0000-4000-8000-000000000001')->>'requires_disclosure')::boolean,true,'assigned affiliate share UI requires disclosure');
 select set_config('test.assigned_token',(public.issue_my_share_link('e9310000-0000-4000-8000-000000000001','e9320000-0000-4000-8000-000000000001','facebook','copy_message_share')->>'token'),true);
 reset role;
 
 set local role authenticated;
 set local request.jwt.claims='{"sub":"e9300000-0000-4000-8000-000000000003","role":"authenticated"}';
+select is((public.my_sharing_experience('e9310000-0000-4000-8000-000000000001')->>'requires_disclosure')::boolean,true,'own affiliate share UI requires disclosure');
 select set_config('test.own_token',(public.issue_my_share_link('e9310000-0000-4000-8000-000000000001','e9320000-0000-4000-8000-000000000001','facebook','copy_message_share')->>'token'),true);
 reset role;
 select is((select beneficiary_id from private.sharing_issued_links where token=current_setting('test.assigned_token')::uuid),'e9300000-0000-4000-8000-000000000004'::uuid,'nonaffiliate uses assigned beneficiary');
@@ -68,6 +70,7 @@ select lives_ok($$select public.admin_sharing_set_assignment('individual','e9300
 reset role;
 set local role authenticated;
 set local request.jwt.claims='{"sub":"e9300000-0000-4000-8000-000000000002","role":"authenticated"}';
+select is((public.my_sharing_experience('e9310000-0000-4000-8000-000000000001')->>'requires_disclosure')::boolean,false,'unassigned share does not require a commission disclosure');
 select set_config('test.none_token',(public.issue_my_share_link('e9310000-0000-4000-8000-000000000001','e9320000-0000-4000-8000-000000000001','facebook','quick_share')->>'token'),true);
 reset role;
 select is((select beneficiary_id from private.sharing_issued_links where token=current_setting('test.none_token')::uuid),null::uuid,'explicit none stops global inheritance');

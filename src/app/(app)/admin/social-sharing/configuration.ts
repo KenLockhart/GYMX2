@@ -26,3 +26,7 @@ export const CHANNELS = {
 export function isUuid(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 }
+
+export const CORE_FLAGS = new Set<string>([
+  "engine", "campaign_library", "channel_enabled", "quick_share", "copy_message_share", "native_share", "copy_link", "multiple_active_campaigns", "personalized_links", "affiliate_referral_links", "admin_directed_attribution", "favorite_channels", "share_again", "sharing_history", "caption_variations", "placement_sidebar"
+]);

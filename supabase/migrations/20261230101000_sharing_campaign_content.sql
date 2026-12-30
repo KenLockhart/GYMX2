@@ -1245,3 +1245,123 @@ end;
 $$;
 revoke all on function public.list_my_sharing_history() from public,anon,service_role;
 grant execute on function public.list_my_sharing_history() to authenticated;
+
+-- Core release: unsupported feature switches cannot be enabled via any admin RPC.
+create function private.sharing_core_flag_guard()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.enabled and new.flag_key not in ('engine', 'campaign_library', 'channel_enabled', 'quick_share', 'copy_message_share', 'native_share', 'copy_link', 'multiple_active_campaigns', 'personalized_links', 'affiliate_referral_links', 'admin_directed_attribution', 'favorite_channels', 'share_again', 'sharing_history', 'caption_variations', 'placement_sidebar') then
+    raise exception 'Feature not available in this release' using errcode='22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.sharing_core_flag_guard() from public,anon,authenticated,service_role;
+create trigger sharing_core_flag_guard before insert or update on public.sharing_feature_overrides
+for each row execute function private.sharing_core_flag_guard();
+
+-- Single-campaign mode applies equally to direct content and issuance requests.
+create function private.sharing_campaign_base_eligible(
+  p_user_id uuid, p_campaign_id uuid, p_classes text[]
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  campaign_row public.sharing_campaigns%rowtype;
+begin
+  if p_user_id is null or coalesce(cardinality(p_classes), 0) = 0
+    or not private.sharing_feature_enabled('engine', p_user_id, p_classes, p_campaign_id, null)
+    or not private.sharing_feature_enabled('campaign_library', p_user_id, p_classes, p_campaign_id, null) then
+    return false;
+  end if;
+  select c.* into campaign_row from public.sharing_campaigns c
+  where c.id = p_campaign_id and c.status in ('active', 'scheduled')
+    and (c.starts_at is null or c.starts_at <= statement_timestamp())
+    and (c.ends_at is null or c.ends_at > statement_timestamp())
+    and c.published_version_no is not null;
+  if not found or not exists (
+    select 1 from public.sharing_campaign_versions v
+    where v.campaign_id = campaign_row.id and v.version_no = campaign_row.published_version_no
+      and private.sharing_review_decision(v.id) in ('standard', 'commission')
+  ) then
+    return false;
+  end if;
+  if exists (
+    select 1 from public.sharing_campaign_audiences a
+    where a.campaign_id = p_campaign_id and a.audience_key = any(p_classes) and a.effect = 'exclude'
+  ) then
+    return false;
+  end if;
+  if not exists (
+    select 1 from public.sharing_campaign_audiences a
+    where a.campaign_id = p_campaign_id and a.audience_key = any(p_classes) and a.effect = 'include'
+  ) then
+    return false;
+  end if;
+  if exists (
+    select 1 from public.sharing_campaign_credential_rules r
+    where r.campaign_id = p_campaign_id
+      and not private.sharing_credential_rule_passes(
+        p_user_id, r.rule_type, r.credential_kind, r.professional_classification
+      )
+  ) then
+    return false;
+  end if;
+  return true;
+end;
+$$;
+revoke all on function private.sharing_campaign_base_eligible(uuid, uuid, text[])
+  from public, anon, authenticated, service_role;
+
+
+create or replace function private.sharing_campaign_is_eligible(p_user_id uuid,p_campaign_id uuid,p_classes text[])
+returns boolean language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not private.sharing_campaign_base_eligible(p_user_id,p_campaign_id,p_classes) then return false; end if;
+  if private.sharing_feature_enabled('multiple_active_campaigns',p_user_id,p_classes,null,null) then return true; end if;
+  return p_campaign_id = (select c.id from public.sharing_campaigns c
+    where private.sharing_campaign_base_eligible(p_user_id,c.id,p_classes)
+    order by c.featured desc,c.priority desc,c.created_at desc,c.id desc limit 1);
+end;
+$$;
+
+-- Provide the user interface with method availability; issuance still independently validates.
+create or replace function public.my_sharing_experience(p_campaign_id uuid)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  caller uuid := (select auth.uid());
+  classes text[];
+  favorites_on boolean;
+  requires_disclosure boolean := false;
+  can_issue boolean := false;
+  version_id uuid;
+begin
+  classes:=private.sharing_audience_classes(caller);
+  if caller is null or not private.sharing_campaign_is_eligible(caller,p_campaign_id,classes) then return '{}'::jsonb; end if;
+  favorites_on:=private.sharing_feature_enabled('favorite_channels',caller,classes,p_campaign_id,null);
+  can_issue:=private.sharing_feature_enabled('personalized_links',caller,classes,p_campaign_id,null);
+  if can_issue and exists(select 1 from public.affiliates a where a.user_id=caller and a.status='approved' and a.removed_at is null)
+    and not private.sharing_feature_enabled('affiliate_referral_links',caller,classes,p_campaign_id,null) then
+    can_issue:=false;
+  end if;
+  if can_issue then
+    requires_disclosure:=(private.sharing_resolve_beneficiary(caller,p_campaign_id,classes)->>'beneficiary_id') is not null;
+    if requires_disclosure then
+      select v.id into version_id from public.sharing_campaigns c join public.sharing_campaign_versions v
+        on v.campaign_id=c.id and v.version_no=c.published_version_no where c.id=p_campaign_id;
+      can_issue:=private.sharing_review_decision(version_id)='commission';
+    end if;
+  end if;
+  return jsonb_build_object('favorite_channels',favorites_on,
+    'favorites',case when favorites_on then coalesce((select jsonb_agg(f.channel_key order by f.created_at)
+      from private.sharing_favorites f where f.user_id=caller
+      and exists(select 1 from public.list_my_share_campaign_channels(p_campaign_id) ch where ch.channel_key=f.channel_key)),
+      '[]'::jsonb) else '[]'::jsonb end,
+    'share_again',private.sharing_feature_enabled('share_again',caller,classes,p_campaign_id,null),
+    'can_issue',can_issue,'requires_disclosure',requires_disclosure);
+end;
+$$;

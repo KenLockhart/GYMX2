@@ -108,3 +108,29 @@ the share token through the eventual signup/purchase/commission is not implement
 4. Refresh main and re-run regression tests; never merge the historical parallel sharing drafts
    or any unrelated production/finance migration. This PR remains draft, master switch locked;
    no production activation until all approved release tests pass.
+
+### Core launch scope — approved December 29, 2026
+
+The release enables the 16 implemented switches and 14 channel options, with the
+approved member-only starter campaign. Coach, nutritionist and dual campaigns
+require separate Admin-created/approved content. Advanced media, prompts and
+analytics/reporting remain disabled; their enable attempts fail at the database
+boundary. A non-affiliate starts unassigned unless Admin explicitly changes that
+policy; eligible affiliates use their own referral code. Commission-bearing posts
+are restricted to full-message/native methods and include the approved disclosure.
+Actual external publication and subsequent purchases are not simulated.
+
+The migration-operator launch script in `supabase/manual/social-sharing-core-launch.sql`
+is intentionally not a replay migration. Run it only in a transaction after the
+matching application and schema are verified, and only on an unconfigured sharing
+schema. It records the release operator (reserved zero UUID, not an authenticated
+person) and explicit human approval in the append-only audit; the ordinary Admin
+audit stamp is restored before commit. This exact bootstrap was tested with
+transaction rollback on the empty release branch. Do not replay it on an existing
+configuration or use the test branch for production merges.
+
+Verification: foundation, role eligibility, campaign content and link-issuance
+pgTAP suites passed against a data-free reproduction of the current hosted
+migration ledger; synthetic tests were rolled back, and the live finance pipeline
+was not modified. Core feature guard, single campaign mode and disclosure method
+availability are covered by additional assertions.

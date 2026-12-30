@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionState } from "@/lib/types";
-import { AUDIENCES, CHANNELS, isUuid } from "./configuration";
+import { AUDIENCES, CHANNELS, CORE_FLAGS, isUuid } from "./configuration";
 
 const PATH = "/admin/social-sharing";
 const text = (data: FormData, key: string) => {
@@ -100,9 +100,7 @@ export async function saveGlobalSwitch(_: ActionState, data: FormData): Promise<
   if (!/^[a-z][a-z0-9_]{1,63}$/.test(key) || !["true", "false"].includes(state)) {
     return { error: "Select a valid feature and state." };
   }
-  // This is a pre-release administration slice. Do not expose master activation
-  // until the database disclosure gate and share/attribution flows are verified.
-  if (key === "engine" && state === "true") return { error: "Master activation is locked pending release verification." };
+  if (state === "true" && !CORE_FLAGS.has(key)) return { error: "Feature not available in this release." };
   return mutate("admin_sharing_set_feature_override", {
     p_flag_key: key, p_scope_type: "global", p_scope_key: "", p_enabled: state === "true",
   });
@@ -120,6 +118,7 @@ export async function saveScopedSwitch(_: ActionState, data: FormData): Promise<
         scope === "campaign" || scope === "user" ? !isUuid(target) : true)) {
     return { error: "Enter a supported scope and its matching role, channel or record ID." };
   }
+  if (state === "true" && !CORE_FLAGS.has(key)) return { error: "Feature not available in this release." };
   // A scoped enable cannot override the global master gate in the database.
   return mutate("admin_sharing_set_feature_override", {
     p_flag_key: key, p_scope_type: scope, p_scope_key: target, p_enabled: state === "true",

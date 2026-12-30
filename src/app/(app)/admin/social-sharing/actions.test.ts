@@ -52,9 +52,11 @@ describe("inactive social sharing Admin configuration", () => {
     });
   });
 
-  it("never enables the master engine through this release-inactive slice", async () => {
-    expect(await saveGlobalSwitch({}, form({ flag: "engine", enabled: "true" }))).toHaveProperty("error");
+  it("allows Admin to enable the verified core and keeps unfinished features off", async () => {
+    expect(await saveGlobalSwitch({}, form({ flag: "platform_specific_media", enabled: "true" }))).toHaveProperty("error");
     expect(rpc).not.toHaveBeenCalled();
+    await saveGlobalSwitch({}, form({ flag: "engine", enabled: "true" }));
+    expect(rpc).toHaveBeenCalledWith("admin_sharing_set_feature_override", { p_flag_key: "engine", p_scope_type: "global", p_scope_key: "", p_enabled: true });
     await saveGlobalSwitch({}, form({ flag: "engine", enabled: "false" }));
     expect(rpc).toHaveBeenCalledWith("admin_sharing_set_feature_override", { p_flag_key: "engine", p_scope_type: "global", p_scope_key: "", p_enabled: false });
   });

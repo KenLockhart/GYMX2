@@ -17,7 +17,7 @@ export default async function SocialSharingPage() {
       db.rpc("get_my_share_campaign_content", { p_campaign_id: campaign.campaign_id }),
       db.rpc("my_sharing_experience", { p_campaign_id: campaign.campaign_id }),
     ]);
-    return channels.error || content.error || !content.data ? null : { campaign, choices: (channels.data ?? []) as Choice[], captions: (content.data.captions ?? []) as Caption[], favoriteChannels: !experience.error && experience.data?.favorite_channels===true, initialFavorites: (!experience.error && Array.isArray(experience.data?.favorites)?experience.data.favorites:[]) as SharingChannel[] };
+    return channels.error || content.error || !content.data ? null : { campaign, choices: experience.error || experience.data?.can_issue!==true ? [] : ((channels.data ?? []) as Choice[]).filter(c => experience.data?.requires_disclosure!==true || c.method_key==="copy_message_share" || c.method_key==="native_share"), captions: (content.data.captions ?? []) as Caption[], favoriteChannels: !experience.error && experience.data?.favorite_channels===true, initialFavorites: (!experience.error && Array.isArray(experience.data?.favorites)?experience.data.favorites:[]) as SharingChannel[] };
   }));
   const history=await db.rpc("list_my_sharing_history");
   const receipts=(!history.error && Array.isArray(history.data)?history.data:[]) as {campaign_id:string;title:string;channel_key:SharingChannel;method_key:SharingMethod;issued_at:string;can_share_again:boolean}[];

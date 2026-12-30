@@ -118,6 +118,15 @@ where p.id::text like 'e7100000-0000-4000-8000-%'
   and p.id not in ('e7100000-0000-4000-8000-000000000002','e7100000-0000-4000-8000-000000000007',
    'e7100000-0000-4000-8000-000000000008','e7100000-0000-4000-8000-000000000016','e7100000-0000-4000-8000-000000000017');
 
+-- Activated nutrition professionals must satisfy the canonical current
+-- professional membership / good-standing function in addition to the account gate.
+-- The house fixture alone intentionally does not satisfy this production predicate.
+insert into public.platform_memberships (
+  member_id,tier,stripe_subscription_id,stripe_customer_id,stripe_price_id,status,current_period_end
+) values
+  ('e7100000-0000-4000-8000-000000000004','nutritionist','share-nutrition-sub-fixture','share-nutrition-customer-fixture','share-nutrition-price-fixture','active',now()+interval '30 days'),
+  ('e7100000-0000-4000-8000-000000000005','coach_nutritionist','share-dual-sub-fixture','share-dual-customer-fixture','share-dual-price-fixture','active',now()+interval '30 days');
+
 create temporary table share_test_campaigns (
   campaign_id uuid primary key,
   campaign_key text not null,
@@ -164,8 +173,7 @@ values
   ('e7200000-0000-4000-8000-000000000001', 'member', 'include', 'e7100000-0000-4000-8000-000000000007'),
   ('e7200000-0000-4000-8000-000000000002', 'coach', 'include', 'e7100000-0000-4000-8000-000000000007'),
   ('e7200000-0000-4000-8000-000000000003', 'nutritionist', 'include', 'e7100000-0000-4000-8000-000000000007'),
-  ('e7200000-0000-4000-8000-000000000004', 'coach', 'include', 'e7100000-0000-4000-8000-000000000007'),
-  ('e7200000-0000-4000-8000-000000000004', 'nutritionist', 'include', 'e7100000-0000-4000-8000-000000000007'),
+  ('e7200000-0000-4000-8000-000000000004', 'dual', 'include', 'e7100000-0000-4000-8000-000000000007'),
   ('e7200000-0000-4000-8000-000000000005', 'coach', 'include', 'e7100000-0000-4000-8000-000000000007'),
   ('e7200000-0000-4000-8000-000000000005', 'nutritionist', 'include', 'e7100000-0000-4000-8000-000000000007'),
   ('e7200000-0000-4000-8000-000000000005', 'dual', 'exclude', 'e7100000-0000-4000-8000-000000000007'),
@@ -267,6 +275,7 @@ reset role;
 
 set local request.jwt.claims = '{"sub":"e7100000-0000-4000-8000-000000000007","role":"authenticated"}';
 select public.admin_sharing_set_feature_override('engine', 'global', '', true);
+select public.admin_sharing_set_feature_override('multiple_active_campaigns', 'global', '', true);
 
 -- Paid and unpaid member access, plus the professional-registration applicant gate.
 set local role authenticated;
@@ -378,8 +387,8 @@ reset role;
 -- Dual professionals match ordinary coach/nutrition audiences unless explicitly excluded.
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e7100000-0000-4000-8000-000000000005","role":"authenticated"}';
-select ok(exists (select 1 from public.list_my_share_campaigns()
-  where campaign_id in ('e7200000-0000-4000-8000-000000000002', 'e7200000-0000-4000-8000-000000000003')),
+select ok((select count(*) from public.list_my_share_campaigns()
+  where campaign_id in ('e7200000-0000-4000-8000-000000000002', 'e7200000-0000-4000-8000-000000000003')) = 2,
   'dual professional matches coach and nutrition campaigns');
 select ok(exists (select 1 from public.list_my_share_campaigns()
   where campaign_id = 'e7200000-0000-4000-8000-000000000004'),
@@ -535,6 +544,17 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"e7100000-0000-4000-8000-000000000003","role":"authenticated"}';
 select is((select count(*) from public.list_my_share_campaigns()), 0::bigint,
   'individual user disable blocks an otherwise eligible user');
+reset role;
+
+-- Single-campaign mode enforces priority on both list and direct content lookup.
+set local request.jwt.claims = '{"sub":"e7100000-0000-4000-8000-000000000007","role":"authenticated"}';
+select public.admin_sharing_set_feature_override('multiple_active_campaigns','global','',false);
+update public.sharing_campaigns set priority=1000,featured=true where id='e7200000-0000-4000-8000-000000000004';
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"e7100000-0000-4000-8000-000000000005","role":"authenticated"}';
+select is((select count(*) from public.list_my_share_campaigns()), 1::bigint, 'single campaign mode returns only the top eligible campaign');
+select is((select campaign_id from public.list_my_share_campaigns()), 'e7200000-0000-4000-8000-000000000004'::uuid, 'single campaign mode honors featured priority');
+select is(public.my_sharing_experience('e7200000-0000-4000-8000-000000000002'), '{}'::jsonb, 'direct lower-priority campaign experience is unavailable');
 reset role;
 
 select * from finish();

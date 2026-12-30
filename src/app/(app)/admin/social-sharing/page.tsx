@@ -4,7 +4,7 @@ import { ActionForm, Field, FormStatus, SubmitButton } from "@/components/form-p
 import { requireAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { appendDraftContent, createDraft, saveAudience, saveChannel, saveGlobalSwitch, saveScopedSwitch, reviewVersion, saveAssignment, saveCampaignState } from "./actions";
-import { AUDIENCES, CHANNELS, isUuid } from "./configuration";
+import { AUDIENCES, CHANNELS, CORE_FLAGS, isUuid } from "./configuration";
 
 export const metadata: Metadata = { title: "Social media sharing" };
 
@@ -64,8 +64,8 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
         <p className="mt-1 text-sm text-muted">Create role-specific campaign drafts and configure social channels and feature switches.</p>
       </header>
       <div className="rounded-xl border border-border bg-surface-raised p-4">
-        <p className="font-medium">Pre-release configuration</p>
-        <p className="text-sm text-muted">The master switch remains release-locked. Review and schedule content here without exposing it to users until release verification is complete.</p>
+        <p className="font-medium">Core release controls</p>
+        <p className="text-sm text-muted">Use the master switch to activate or pause sharing. Advanced features remain off until separately released.</p>
       </div>
       <section className={panel}>
         <h2 className="text-lg font-semibold">Campaigns</h2>
@@ -141,7 +141,7 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
         </section>
         <section className={panel}>
           <h2 className="text-lg font-semibold">Social channels</h2>
-          <p className="text-sm text-muted">Configure campaign availability. Channel compatibility will be enforced by the sharing engine before release.</p>
+          <p className="text-sm text-muted">Configure campaign availability. The sharing engine enforces channel permissions and disclosure requirements.</p>
           <div className="grid gap-3 md:grid-cols-2">{Object.entries(CHANNELS).map(([key, label]) => {
             const channel = config.channels.find((c) => c.channel_key === key);
             return <ActionForm key={key} className="space-y-2 rounded-xl border border-border p-3" action={saveChannel}>
@@ -158,7 +158,7 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
       </>}
       <section className={panel}>
         <h2 className="text-lg font-semibold">Affiliate attribution assignments</h2>
-        <p className="text-sm text-muted">Approved affiliates always use their own attribution. For other users, individual assignments take priority over campaign, role and global assignments. Explicit no affiliate stops inheritance. The sharing engine remains locked.</p>
+        <p className="text-sm text-muted">Approved affiliates always use their own attribution. For other users, individual assignments take priority over campaign, role and global assignments. Explicit no affiliate stops inheritance.</p>
         <ActionForm action={saveAssignment} className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1"><span className="text-sm font-medium">Assignment scope</span><select className="field-input" name="scope"><option value="global">Global default</option><option value="role">Role</option><option value="campaign">Campaign</option><option value="individual">Individual user</option></select></label>
           <Field label="Scope key (blank for global)" name="target" placeholder="member, coach, nutritionist, dual or UUID" list="sharing-scope-keys" />
@@ -183,7 +183,7 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
             return <ActionForm action={saveGlobalSwitch} className="flex flex-wrap items-center gap-3 border-t border-border py-3" key={flag.flag_key + ":" + enabled}>
               <input type="hidden" name="flag" value={flag.flag_key} /><input type="hidden" name="enabled" value={String(!enabled)} />
               <div className="flex-1"><p className="font-medium capitalize">{titleCase(flag.flag_key)}</p><p className="text-xs text-muted">{flag.description}</p><p className="text-xs text-muted">{flag.scoped_override_count} scoped overrides</p></div>
-              {flag.flag_key === "engine" && !enabled ? <span className="text-sm text-muted">Off — release locked</span> : <SubmitButton className="btn-primary" pendingText="Saving…">{enabled ? "Turn off" : "Turn on"}</SubmitButton>}
+              {!CORE_FLAGS.has(flag.flag_key) && !enabled ? <span className="text-sm text-muted">Off — coming later</span> : <SubmitButton className="btn-primary" pendingText="Saving…">{enabled ? "Turn off" : "Turn on"}</SubmitButton>}
               <FormStatus />
             </ActionForm>;
           })}
@@ -193,7 +193,7 @@ export default async function SocialSharingPage({ searchParams }: { searchParams
         <h2 className="text-lg font-semibold">Scoped feature controls</h2>
         <p className="text-sm text-muted">Restrictions override permissions. An allowed setting cannot override a global disable. Enter a role or channel key, or a campaign or user UUID.</p>
         <ActionForm action={saveScopedSwitch} className="grid items-end gap-3 sm:grid-cols-2">
-          <label className="block space-y-1"><span className="text-sm font-medium">Feature</span><select name="flag" className="field-input" required>{flags.filter((f) => f.allowed_scopes.some((scope) => scope !== "global")).map((f) => <option key={f.flag_key} value={f.flag_key}>{titleCase(f.flag_key)} ({f.allowed_scopes.filter((scope) => scope !== "global").join(", ")})</option>)}</select></label>
+          <label className="block space-y-1"><span className="text-sm font-medium">Feature</span><select name="flag" className="field-input" required>{flags.filter((f) => CORE_FLAGS.has(f.flag_key) && f.allowed_scopes.some((scope) => scope !== "global")).map((f) => <option key={f.flag_key} value={f.flag_key}>{titleCase(f.flag_key)} ({f.allowed_scopes.filter((scope) => scope !== "global").join(", ")})</option>)}</select></label>
           <label className="block space-y-1"><span className="text-sm font-medium">Scope</span><select name="scope" className="field-input"><option value="role">Role</option><option value="channel">Channel</option><option value="campaign">Campaign</option><option value="user">Individual user</option></select></label>
           <Field label="Scope key" name="target" placeholder="coach or record UUID" required list="sharing-scope-keys" />
           <datalist id="sharing-scope-keys">{[...Object.keys(AUDIENCES), ...Object.keys(CHANNELS), ...campaigns.map((c) => c.campaign_id)].map((key) => <option key={key} value={key} />)}</datalist>
