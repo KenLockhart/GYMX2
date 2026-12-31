@@ -1,10 +1,11 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { publicDestination } from "@/lib/social-sharing-links";
+import { expandShareToken, publicDestination } from "@/lib/social-sharing-links";
 import { idSchema } from "@/lib/validation";
 export async function readPublicShare(token:string) {
-  if (!idSchema.safeParse(token).success) return null;
-  const { data, error } = await createAdminClient().rpc("service_read_share_link", {p_token:token});
+  const uuid = expandShareToken(token);
+  if (!uuid || !idSchema.safeParse(uuid).success) return null;
+  const { data, error } = await createAdminClient().rpc("service_read_share_link", {p_token:uuid});
   if (error || !data || typeof data.title!=="string" || typeof data.description!=="string" || typeof data.disclosure!=="string") return null;
   const destination=publicDestination(data.destination);
   if (!destination) return null;

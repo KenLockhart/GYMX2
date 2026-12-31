@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Image from "next/image";
 import { generateShareLink, setSharingFavorite, type IssuedShare } from "./actions";
-import { composeText, sharingChannels, sharingComposer, sharingMethods, type SharingChannel, type SharingMethod } from "@/lib/social-sharing-links";
+import { composeText, sharingChannels, sharingComposer, sharingMethods, sharingPreview, type SharingChannel, type SharingMethod } from "@/lib/social-sharing-links";
 
 export type Campaign = { campaign_id: string; campaign_version_id: string; title: string; summary: string; message_snapshot: string };
 export type Choice = { channel_key: SharingChannel; method_key: SharingMethod };
@@ -44,7 +45,7 @@ export function ShareCard({ campaign, choices, captions, facebookAppId, favorite
     });
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(message); setFeedback("Copied. Paste into your post before publishing."); }
+    try { await navigator.clipboard.writeText(message); setFeedback(channel === "facebook" ? "Copied. Paste into your Facebook post and let the link preview load before publishing." : "Copied. Paste into your post before publishing."); }
     catch { setFeedback("Clipboard was unavailable. Select and copy the text manually."); }
   }
   async function nativeShare() {
@@ -70,6 +71,11 @@ export function ShareCard({ campaign, choices, captions, facebookAppId, favorite
           <label className="flex gap-2 items-start mt-2 text-sm"><input type="checkbox" checked={accepted} onChange={e=>setAccepted(e.target.checked)} />I will keep this disclosure visible with the link in my post.</label>
         </div>}
         <label className="block space-y-1"><span className="text-sm font-medium">Ready to share</span><textarea readOnly rows={6} className="field-input w-full" value={message}/></label>
+        <figure className="overflow-hidden rounded-xl border border-border bg-surface-raised">
+          <Image src={sharingPreview.path} width={sharingPreview.width} height={sharingPreview.height}
+            alt={sharingPreview.alt} className="w-full h-auto" />
+          <figcaption className="px-4 py-3 text-sm text-muted">Link preview artwork · The social platform controls the final appearance.</figcaption>
+        </figure>
         {(!result.disclosure || accepted) && <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-primary" onClick={copy}>Copy {method === "quick_share" || method === "copy_link" ? "link" : "message & link"}</button>
           {method === "native_share" || channel === "native" ? <button type="button" className="btn-primary" onClick={nativeShare}>Open share sheet</button> :

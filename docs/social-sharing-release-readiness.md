@@ -157,3 +157,19 @@ Production activation verified on December 29, 2026 ET:
   exact bootstrap smoke tests passed on the temporary data-free branch; that
   branch was deleted and only main remained. No real user's external social post
   or qualifying purchase was performed.
+
+### Branded social link preview improvement
+
+- The original link preview used a square application icon and exposed a dashed
+  36-character receipt UUID. The new versioned 1200×630 JPEG uses GYMX2's
+  existing coaching photography, brand colors and approved campaign themes.
+  Explicit Open Graph image dimensions, MIME type, alt text, URL and Twitter
+  card metadata let crawlers associate the artwork with the specific receipt.
+- New public links encode the same 128-bit UUID in canonical 22-character
+  base64url form. Both formats resolve via the existing service lookup, with
+  no database or commission-system changes. The canonical metadata target is
+  the receipt itself, never a generic page.
+- The prepared share shows a preview of the artwork. Non-affiliates whose
+  share credits no affiliate get no earnings wording. Own and admin-directed
+  commission disclosures remain intact and visible. Facebook controls rendering
+  and may cache a prior preview; new links avoid the old cached URL.
