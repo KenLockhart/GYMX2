@@ -55,7 +55,12 @@ function Portrait({
       <div className="absolute left-2 top-2 flex flex-wrap gap-1">
         {card.match?.eligible && card.match.total !== null && (
           <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-accent-foreground">
-            {card.match.total}% match
+            <T vars={{ score: card.match.total }}>{"{score}% match"}</T>
+          </span>
+        )}
+        {card.match?.eligible && card.match.total === null && (
+          <span className="rounded-full bg-background/85 px-2 py-0.5 text-xs text-muted">
+            <T>More details needed</T>
           </span>
         )}
         {card.match && !card.match.eligible && (

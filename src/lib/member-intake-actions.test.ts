@@ -99,6 +99,45 @@ describe("member intake server actions", () => {
     );
   });
 
+  it("keeps private drafts private through the last step without requiring consent", async () => {
+    const draft = {
+      private_draft: "1", direction: "next", answers: JSON.stringify(completeAnswers),
+    };
+    expect(await saveMemberIntakeStep(form({ ...draft, step: "1" })))
+      .toEqual({ redirectTo: "/intake?draft=1&step=2" });
+    expect(await saveMemberIntakeStep(form({ ...draft, step: "8" })))
+      .toEqual({ redirectTo: "/intake/sharing?result=draft" });
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+      "save_member_intake_draft", "save_member_intake_draft",
+    ]);
+    rpc.mockClear();
+    expect(await completeMemberIntake(form({ ...draft, consent: "true" })))
+      .toEqual({ error: "not_allowed" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("rejects mixed recipients and never drops the private flag to share", async () => {
+    const mixed = {
+      coach_id: coachId, booking_id: bookingId, nutritionist_id: memberId,
+      step: "8", direction: "next", consent: "true", answers: JSON.stringify(completeAnswers),
+    };
+    expect((await saveMemberIntakeStep(form(mixed))).error).toBe("not_allowed");
+    expect((await completeMemberIntake(form(mixed))).error).toBe("not_allowed");
+    expect((await saveMemberIntakeStep(form({ ...mixed, nutritionist_id: "", private_draft: "1" }))).error)
+      .toBe("not_allowed");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("preserves the selected nutritionist and keeps the coach booking out of that submission", async () => {
+    const input = { nutritionist_id: coachId, answers: JSON.stringify(completeAnswers), consent: "true" };
+    expect((await saveMemberIntakeStep(form({ ...input, step: "2", direction: "next" }))).redirectTo)
+      .toBe(`/intake?nutritionist=${coachId}&step=3`);
+    expect((await completeMemberIntake(form(input))).redirectTo).toBe("/intake/sharing?result=shared");
+    expect(rpc).toHaveBeenLastCalledWith("complete_member_intake_for_nutritionist", {
+      p_coach_id: coachId, p_answers: memberIntakeAnswersSchema.parse(completeAnswers), p_consent: true,
+    });
+  });
+
   it("requires final consent before creating a new coach grant", async () => {
     const result = await completeMemberIntake(form({
       answers: JSON.stringify(completeAnswers),

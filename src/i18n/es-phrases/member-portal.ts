@@ -1,5 +1,37 @@
 // Member screens: affiliate removal notices, Programs browsing, purchase and billing.
 export const memberPortal: Record<string, string> = {
+  // Coach intake and match results.
+  "One intake covers training and nutrition. Choose who can see it. Updates go to everyone you already share it with.": "El mismo formulario sirve para entrenamiento y nutrición. Tú eliges quién puede verlo. Quienes ya tengan acceso verán las actualizaciones.",
+  "Coach intake": "Formulario para tu coach",
+  "We couldn't check your coach intake. Refresh to try again.": "No pudimos consultar el formulario para tu coach. Actualiza la página para volver a intentarlo.",
+  "Draft saved. Your new answers are private.": "Borrador guardado. Tus nuevas respuestas son privadas.",
+  "Review intake for {name}": "Revisar formulario para {name}",
+  "You can prepare your answers now. After you confirm a training or intro session, return here to share them with that coach.": "Puedes preparar tus respuestas ahora. Después de confirmar una sesión de entrenamiento o de presentación, vuelve aquí para compartirlas con ese coach.",
+  "Update shared intake": "Actualizar formulario compartido",
+  "Review private draft": "Revisar borrador privado",
+  "Prepare private intake": "Preparar formulario privado",
+  "Open calendar": "Abrir calendario",
+  "Coach match": "Compatibilidad con coaches",
+  "Your match percentage comes from a separate quiz about how you like to train. You can take it before booking.": "Tu porcentaje de compatibilidad se basa en un cuestionario aparte sobre cómo prefieres entrenar. Puedes completarlo antes de reservar.",
+  "Open coach match quiz and results": "Abrir cuestionario y resultados de compatibilidad",
+  "Nutritionist intake": "Formulario para tu nutricionista",
+  "A Nutritionist sees your intake only after you share it with them. You can stop sharing with them at any time.": "Tu nutricionista solo verá el formulario si lo compartes. Puedes dejar de compartirlo en cualquier momento.",
+  "We couldn't load your saved quiz. Refresh to try again.": "No pudimos cargar tu cuestionario guardado. Actualiza la página para volver a intentarlo.",
+  "Coach match percentages": "Porcentajes de compatibilidad con coaches",
+  "We couldn't load your coach matches. Refresh to try again.": "No pudimos cargar tus resultados de compatibilidad. Actualiza la página para volver a intentarlo.",
+  "My coach": "Mi coach",
+  "{score}% match": "{score}% de compatibilidad",
+  "Coach profile incomplete": "Perfil de coach incompleto",
+  "More details needed": "Faltan datos",
+  "No coach percentages are available yet.": "Todavía no hay porcentajes de compatibilidad disponibles.",
+  "Percentages appear when your quiz and an eligible coach's profile have enough detail. You can update your answers at any time.": "Verás porcentajes cuando tu cuestionario y el perfil de un coach compatible tengan datos suficientes. Puedes actualizar tus respuestas en cualquier momento.",
+  "{done} of {total} main questions answered.": "Respondiste {done} de {total} preguntas principales.",
+  "Answer questions about how you like to train to see your match percentage with eligible coaches. This quiz is separate from your intake. You can skip questions and change your answers later.": "Responde preguntas sobre cómo prefieres entrenar para ver tu porcentaje de compatibilidad con los coaches disponibles. Este cuestionario es independiente del formulario de ingreso. Puedes saltar preguntas y cambiar tus respuestas después.",
+  "Save and see my matches": "Guardar y ver mis resultados",
+  "View or update your coach match": "Ver o actualizar tu compatibilidad con coaches",
+  "Review your quiz and see percentages for eligible coaches.": "Revisa tu cuestionario y consulta tus porcentajes de compatibilidad con los coaches disponibles.",
+  "Take the two-minute quiz to see coach match percentages. Your intake and onboarding goals are separate.": "Completa el cuestionario de dos minutos para ver tu porcentaje de compatibilidad con cada coach. El formulario de ingreso y tus objetivos iniciales son independientes.",
+
   // Affiliate program after removal.
   "Your affiliate access has been removed. Your GYMX2 account, recorded earnings, and payout history remain available here; referral links no longer earn.":
     "Se retiró tu acceso de afiliado. Tu cuenta de GYMX2, las ganancias registradas y el historial de pagos siguen disponibles aquí; los enlaces de referido ya no generan ganancias.",

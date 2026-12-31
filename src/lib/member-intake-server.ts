@@ -140,20 +140,24 @@ export type OwnerIntakeRecord = {
   hasSubmittedHistory: boolean;
 };
 
-export async function loadMyIntakeRecord(): Promise<OwnerIntakeRecord | null> {
+export async function loadMyIntakeRecord(memberId: string): Promise<OwnerIntakeRecord | null> {
   const supabase = await createClient();
-  const [{ data: intake }, { count: historyCount }] = await Promise.all([
+  const [{ data: intake, error }, { count: historyCount, error: historyError }] = await Promise.all([
     supabase
       .from("member_intakes")
       .select("id, status, current_step, answers, completed_at")
+      .eq("member_id", memberId)
       .maybeSingle(),
     supabase
       .from("member_intake_history")
-      .select("id", { count: "exact", head: true }),
+      .select("id", { count: "exact", head: true })
+      .eq("member_id", memberId),
   ]);
+  // An unreadable record must never open as a blank form that could overwrite it.
+  if (error || historyError) throw new Error("Intake lookup failed");
   if (!intake) return null;
   const parsed = memberIntakeDraftSchema.safeParse(intake.answers);
-  if (!parsed.success) return null;
+  if (!parsed.success) throw new Error("Could not read saved intake");
   return {
     id: intake.id as string,
     status: intake.status === "completed" ? "completed" : "draft",

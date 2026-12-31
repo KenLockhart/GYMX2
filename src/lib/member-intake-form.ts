@@ -31,7 +31,7 @@ export function prepareMemberIntakeFormData(
   formData.set("direction", input.submitterValue === "back" ? "back" : "next");
   formData.set("coach_id", input.coach?.coachId ?? "");
   formData.set("booking_id", input.coach?.bookingId ?? "");
-  // Only without a trainer booking: finishing then shares with this connected Nutritionist.
+  // Keep the two recipient types mutually exclusive.
   formData.set("nutritionist_id", input.coach ? "" : input.nutritionistId ?? "");
   formData.set("consent", input.consent ? "true" : "false");
   formData.set("return_to", safeMemberIntakeReturnPath(input.returnTo) ?? "");

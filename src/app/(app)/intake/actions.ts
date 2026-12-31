@@ -39,10 +39,13 @@ function intakePath(
   completed = false,
   returnTo: string | null = null,
   nutritionistId: string | null = null,
+  draftOnly = false,
 ) {
   const query = new URLSearchParams();
   if (coachId) query.set("coach", coachId);
   else if (nutritionistId) query.set("nutritionist", nutritionistId);
+  else if (draftOnly) query.set("draft", "1");
+  else if (!completed) query.set("edit", "1");
   if (completed) query.set("completed", "1");
   else query.set("step", String(step));
   if (returnTo) query.set("returnTo", returnTo);
@@ -74,6 +77,16 @@ export async function saveMemberIntakeStep(
     return { error: "invalid_step" };
   }
 
+  const draftOnly = textValue(formData, "private_draft") === "1";
+  const coachInput = textValue(formData, "coach_id");
+  const nutritionistInput = textValue(formData, "nutritionist_id");
+  const coach = idSchema.safeParse(coachInput);
+  const nutritionist = idSchema.safeParse(nutritionistInput);
+  if (
+    (coachInput && !coach.success) || (nutritionistInput && !nutritionist.success) ||
+    (coachInput && nutritionistInput) || (draftOnly && (coachInput || nutritionistInput))
+  ) return { error: "not_allowed" };
+
   const supabase = await createClient();
   const { error } = await supabase.rpc("save_member_intake_draft", {
     p_answers: answers,
@@ -83,12 +96,14 @@ export async function saveMemberIntakeStep(
 
   revalidatePath("/dashboard");
   revalidatePath("/intake");
-  const coach = idSchema.safeParse(textValue(formData, "coach_id"));
+  revalidatePath("/intake/sharing");
+  if (draftOnly && step === 8 && direction === "next") {
+    return { redirectTo: "/intake/sharing?result=draft" };
+  }
   const coachId = coach.success ? coach.data : null;
-  const nutritionist = idSchema.safeParse(textValue(formData, "nutritionist_id"));
   const nutritionistId = nutritionist.success ? nutritionist.data : null;
   const nextStep = direction === "next" ? Math.min(8, step + 1) : Math.max(1, step - 1);
-  return { redirectTo: intakePath(coachId, nextStep, false, returnTo, nutritionistId) };
+  return { redirectTo: intakePath(coachId, nextStep, false, returnTo, nutritionistId, draftOnly) };
 }
 
 export async function completeMemberIntake(
@@ -117,10 +132,12 @@ export async function completeMemberIntake(
     bookingId = booking.data;
   }
 
-  const supabase = await createClient();
   const nutritionistInput = textValue(formData, "nutritionist_id");
-  if (!coachId && nutritionistInput) {
-    // No trainer booking: finish and share with the chosen connected Nutritionist.
+  if (textValue(formData, "private_draft") === "1" || (coachId && nutritionistInput)) {
+    return { error: "not_allowed" };
+  }
+  const supabase = await createClient();
+  if (nutritionistInput) {
     const nutritionist = idSchema.safeParse(nutritionistInput);
     if (!nutritionist.success) return { error: "not_allowed" };
     const { error: shareError } = await supabase.rpc("complete_member_intake_for_nutritionist", {
@@ -144,6 +161,7 @@ export async function completeMemberIntake(
 
   revalidatePath("/dashboard");
   revalidatePath("/intake");
+  revalidatePath("/intake/sharing");
   revalidatePath("/calendar");
   revalidatePath("/members");
   if (returnTo) return { redirectTo: returnTo };

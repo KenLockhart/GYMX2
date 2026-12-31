@@ -134,9 +134,9 @@ export function MatchQuiz({
           </h1>
           <p className="text-muted">
             <T>
-              A few quick questions about how you like to train. We&apos;ll use
-              them to show how well each coach fits you. Skip anything you like,
-              and change your answers any time.
+              Answer questions about how you like to train to see your match
+              percentage with eligible coaches. This quiz is separate from
+              your intake. You can skip questions and change your answers later.
             </T>
           </p>
           <ul className="space-y-1.5 text-sm text-muted">
@@ -315,7 +315,7 @@ export function MatchQuiz({
               disabled={pending}
               className="btn-primary"
             >
-              {pending ? tr("Saving...") : tr("Save my answers")}
+              {pending ? tr("Saving...") : tr("Save and see my matches")}
             </button>
             <button
               type="button"

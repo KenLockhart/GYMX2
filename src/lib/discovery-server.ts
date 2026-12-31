@@ -3,6 +3,7 @@ import { readDraft } from "@/lib/coach-draft";
 import { PHOTO_BUCKET } from "@/lib/coach-profile-server";
 import { startingMonthlyPrice } from "@/lib/coach-profile";
 import type { CoachCard } from "@/lib/discovery";
+import type { MatchAnswers } from "@/lib/match-questions";
 import { computeMatch } from "@/lib/matching";
 import {
   loadCoachIdentities,
@@ -17,6 +18,9 @@ import { createClient } from "@/lib/supabase/server";
 export async function loadDiscoveryCards(viewer: {
   id: string;
   role: string;
+  // The quiz summary already read the member's answers. Use that exact snapshot,
+  // and show only fitness coaches the member hasn't passed or blocked.
+  trainerMatches?: MatchAnswers;
 }): Promise<CoachCard[]> {
   const supabase = await createClient();
   const isMember = viewer.role === "member";
@@ -74,10 +78,13 @@ export async function loadDiscoveryCards(viewer: {
       : Promise.resolve({ data: [] }),
     supabase.rpc("list_trainer_profiles"),
     supabase.rpc("list_nutrition_education_profiles"),
-    isMember ? loadMyAnswers(viewer.id) : Promise.resolve(null),
+    isMember ? viewer.trainerMatches ?? loadMyAnswers(viewer.id) : null,
     isMember ? loadMatchWeights() : Promise.resolve(null),
   ]);
 
+  if (viewer.trainerMatches && (!coaches || !published || !trainerProfiles || !passed || !blocks || !joined)) {
+    throw new Error("Coach matches unavailable");
+  }
   const profileByCoach = new Map(
     (published ?? []).map((row) => [row.coach_id as string, row]),
   );
@@ -90,7 +97,9 @@ export async function loadDiscoveryCards(viewer: {
     if (!current.includes(row.classification)) current.push(row.classification);
     nutritionByCoach.set(row.coach_id, current);
   }
-  const visibleProfessionalIds = new Set([...trainerIds, ...nutritionByCoach.keys()]);
+  const visibleProfessionalIds = viewer.trainerMatches
+    ? trainerIds
+    : new Set([...trainerIds, ...nutritionByCoach.keys()]);
   const ratings = new Map<string, { sum: number; count: number }>();
   for (const r of reviews ?? []) {
     const entry = ratings.get(r.coach_id as string) ?? { sum: 0, count: 0 };
@@ -112,7 +121,10 @@ export async function loadDiscoveryCards(viewer: {
   const blockedSet = new Set((blocks ?? []).map((r) => r.coach_id as string));
   const passedSet = new Set((passed ?? []).map((r) => r.coach_id as string));
 
-  const photoPaths = (published ?? []).flatMap((r) =>
+  if (viewer.trainerMatches) {
+    for (const id of [...blockedSet, ...passedSet]) visibleProfessionalIds.delete(id);
+  }
+  const photoPaths = viewer.trainerMatches ? [] : (published ?? []).flatMap((r) =>
     r.photo_path ? [r.photo_path as string] : [],
   );
   const { data: signed } = photoPaths.length
@@ -125,7 +137,7 @@ export async function loadDiscoveryCards(viewer: {
   // Needed only to apply the member's coach-preference filter.
   const identities =
     answers && weights
-      ? await loadCoachIdentities([...profileByCoach.keys()])
+      ? await loadCoachIdentities([...profileByCoach.keys()].filter((id) => visibleProfessionalIds.has(id)))
       : new Map<string, "woman" | "man" | "nonbinary">();
 
   return (coaches ?? []).filter((coach) => visibleProfessionalIds.has(coach.id as string)).map((coach) => {

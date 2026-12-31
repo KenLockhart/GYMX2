@@ -71,16 +71,16 @@ export default async function CoachesPage({
             <span>
               <span className="block font-display text-2xl font-bold uppercase leading-tight">
                 {answers
-                  ? tr("Update your coach match")
+                  ? tr("View or update your coach match")
                   : tr("Find your coach match")}
               </span>
               <span className="text-sm text-muted">
                 {answers
                   ? tr(
-                      "Change your answers any time. Your match scores update straight away.",
+                      "Review your quiz and see percentages for eligible coaches.",
                     )
                   : tr(
-                      "Two minutes of questions about how you like to train, including your Coaching Love Language.",
+                      "Take the two-minute quiz to see coach match percentages. Your intake and onboarding goals are separate.",
                     )}
               </span>
             </span>

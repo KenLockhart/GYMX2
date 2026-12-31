@@ -34,9 +34,9 @@ export function MatchSummary({ answers }: { answers: MatchAnswers }) {
         </p>
         {primary ? (
           <>
-            <h1 className="text-4xl leading-none [overflow-wrap:anywhere] sm:text-5xl">
+            <h2 className="text-4xl leading-none [overflow-wrap:anywhere] sm:text-5xl">
               <T>{primary.label}</T>
-            </h1>
+            </h2>
             <p className="text-muted">
               <T>{primary.description}</T>
             </p>
@@ -50,9 +50,9 @@ export function MatchSummary({ answers }: { answers: MatchAnswers }) {
             )}
           </>
         ) : (
-          <h1 className="text-4xl leading-tight">
+          <h2 className="text-4xl leading-tight">
             <T>Your answers are saved</T>
-          </h1>
+          </h2>
         )}
         <p className="text-sm text-muted">
           <T>
@@ -69,7 +69,7 @@ export function MatchSummary({ answers }: { answers: MatchAnswers }) {
         <p className="text-sm text-muted">
           <T vars={{ done: core.done, total: core.total }}>
             {
-              "{done} of {total} main questions answered. Your match score shows on each coach's profile; the more you answer, the more it can tell you."
+              "{done} of {total} main questions answered."
             }
           </T>
         </p>

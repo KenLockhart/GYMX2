@@ -24,7 +24,8 @@ type Props = {
   initialAnswers: MemberIntakeDraft;
   step: number;
   coach: PendingIntakeBooking | null;
-  /** A connected Nutritionist to share with on finish, for members with no trainer booking. */
+  privateDraft?: boolean;
+  /** The explicitly selected, connected Nutritionist. */
   nutritionist?: { coachId: string; coachName: string } | null;
   returnTo?: string | null;
   error?: string | null;
@@ -61,8 +62,9 @@ function isSelected(value: unknown, option: string) {
   return Array.isArray(value) && value.includes(option);
 }
 
-export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist = null, returnTo, error: initialError }: Props) {
+export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist = null, privateDraft = false, returnTo, error: initialError }: Props) {
   const t = useT().intake;
+  const recipient = coach?.coachName ?? nutritionist?.coachName;
   const router = useRouter();
   const [answers, setAnswers] = useState<MemberIntakeDraft>(() => ({
     ...initialAnswers,
@@ -119,7 +121,7 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist =
     setFormError("");
 
     startTransition(async () => {
-      const result = submitter?.value === "finish"
+      const result = !privateDraft && submitter?.value === "finish"
         ? await completeMemberIntake(formData)
         : (() => saveMemberIntakeStep(formData))();
       const resolved = await result;
@@ -397,10 +399,14 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist =
       {textField("stress_coping", { maxLength: 1000 })}
       {selectField("wants_support_resources", ["yes", "no"])}
       {textField("main_why", { maxLength: 200, required: true, hint: t.mainWhyHint })}
-      <label className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm leading-relaxed">
-        <input type="checkbox" className="mt-1 size-4 shrink-0 accent-accent" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-        <span>{t.consent}</span>
-      </label>
+      {privateDraft ? (
+        <p className="text-sm text-muted">{t.bookingNeeded}</p>
+      ) : (
+        <label className="flex items-start gap-3 rounded-xl border border-border bg-surface p-4 text-sm leading-relaxed">
+          <input type="checkbox" className="mt-1 size-4 shrink-0 accent-accent" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+          <span>{recipient ? t.consentFor(recipient) : t.consent}</span>
+        </label>
+      )}
     </div>;
   }
 
@@ -421,13 +427,13 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist =
       : t.subtitleNew(coach.coachName)
     : nutritionist
       ? t.subtitleReview(nutritionist.coachName)
-      : t.subtitleUpdate;
+      : privateDraft ? t.subtitleDraft : t.subtitleUpdate;
 
   return (
     <section className="mx-auto w-full max-w-3xl space-y-6">
       <header className="space-y-3">
         <p className="text-sm font-semibold uppercase tracking-widest text-accent">{t.progress(step, 8)}</p>
-        <h1 className="text-4xl sm:text-5xl">{t.title}</h1>
+        <h1 className="text-4xl sm:text-5xl">{nutritionist ? t.nutritionTitle : t.coachTitle}</h1>
         <p className="text-muted">{subtitle}</p>
         <p className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-muted">{t.privacyNote}</p>
       </header>
@@ -439,6 +445,7 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist =
       </div>
 
       <form onSubmit={submit} className="space-y-6 rounded-2xl border border-border bg-surface p-4 sm:p-6">
+        {privateDraft && <input type="hidden" name="private_draft" value="1" />}
         <input type="hidden" name="return_to" value={safeMemberIntakeReturnPath(returnTo) ?? ""} />
         <div>
           <h2 className="text-2xl font-semibold">{heading}</h2>
@@ -448,12 +455,15 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist =
         {renderStep()}
 
         {formError && <p role="alert" className="rounded-lg border border-danger/50 bg-danger/5 p-3 text-sm text-danger">{errorText}</p>}
-        {step === 8 && !coach && !nutritionist && <p className="rounded-lg border border-border bg-surface-raised p-3 text-sm text-muted">{t.bookingNeeded}</p>}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           {step < 8 ? (
             <button type="submit" value="next" className="btn-primary order-2" disabled={pending}>
               {pending ? t.buttons.submitting : t.buttons.next}
+            </button>
+          ) : privateDraft ? (
+            <button type="submit" value="draft" className="btn-primary order-2" disabled={pending}>
+              {pending ? t.buttons.submitting : t.buttons.saveDraft}
             </button>
           ) : (
             <button type="submit" value="finish" className="btn-primary order-2" disabled={pending || !consent}>
@@ -465,7 +475,7 @@ export function MemberIntakeWizard({ initialAnswers, step, coach, nutritionist =
               {t.buttons.previous}
             </button>
           ) : (
-            <button type="button" className="btn-secondary order-1" onClick={() => router.push("/calendar")}>{t.buttons.openCalendar}</button>
+            <button type="button" className="btn-secondary order-1" onClick={() => router.push("/intake/sharing")}>{t.buttons.sharing}</button>
           )}
         </div>
       </form>
