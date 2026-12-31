@@ -11,10 +11,43 @@ export const sharingMethods = {
 } as const;
 export type SharingMethod = keyof typeof sharingMethods;
 
+// Public links keep the full 128-bit receipt identifier without the visual
+// overhead of a dashed UUID. Both formats resolve to the same immutable row.
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const COMPACT_TOKEN = /^[a-zA-Z0-9_-]{22}$/;
+export const sharingPreview = {
+  path: "/share-media/gymx2-community-v1.jpg",
+  width: 1200,
+  height: 630,
+  alt: "GYMX2: Fitness. Nutrition. Progress. A coach supports an athlete during training.",
+} as const;
+
+export function compactShareToken(uuid: string) {
+  if (!UUID_TEXT.test(uuid)) throw new Error("Invalid sharing token");
+  const bytes = uuid.replaceAll("-", "").match(/.{2}/g)!;
+  const binary = String.fromCharCode(...bytes.map(byte => Number.parseInt(byte, 16)));
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+export function expandShareToken(token: string): string | null {
+  if (UUID_TEXT.test(token)) return token.toLowerCase();
+  if (!COMPACT_TOKEN.test(token)) return null;
+  try {
+    const binary = atob(token.replaceAll("-", "+").replaceAll("_", "/") + "==");
+    if (binary.length !== 16) return null;
+    const h = Array.from(binary, char => char.charCodeAt(0).toString(16).padStart(2, "0")).join("");
+    const uuid = [h.slice(0,8), h.slice(8,12), h.slice(12,16), h.slice(16,20), h.slice(20)].join("-");
+    // Reject alternate encodings, including nonzero trailing padding bits.
+    return compactShareToken(uuid) === token ? uuid : null;
+  } catch { return null; }
+}
+
 export function shareUrl(origin: string, token: string) {
   const url = new URL(origin);
   if (url.protocol !== "https:" && url.hostname !== "localhost") throw new Error("Invalid sharing origin");
-  return new URL("/s/" + token, url.origin).href;
+  const uuid = expandShareToken(token);
+  if (!uuid) throw new Error("Invalid sharing token");
+  return new URL("/s/" + compactShareToken(uuid), url.origin).href;
 }
 export function composeText(caption: string, disclosure: string, link: string) {
   return [disclosure, caption.trim(), link].filter(Boolean).join("\n\n");
