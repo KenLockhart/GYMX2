@@ -114,6 +114,29 @@ export default async function PlatformMembershipPage({
       </section>
     );
   }
+  if (access.ok && access.entitlement?.source === "retry" && access.entitlement.currentPeriodEnd) {
+    const es = locale === "es";
+    const date = new Date(access.entitlement.currentPeriodEnd).toLocaleString(es ? "es-US" : "en-US", {
+      dateStyle: "long", timeStyle: "short", timeZone: "America/New_York",
+    });
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-border bg-surface p-6">
+        <h1 className="text-4xl">{es ? "Renovación pendiente" : "Renewal past due"}</h1>
+        <p>{es ? `Próximo intento de pago el ${date} ET.` : `Next payment attempt scheduled for ${date} ET.`}</p>
+        <p>{es
+          ? "Actualiza tu método de pago antes de que terminen los reintentos para conservar el acceso."
+          : "Update your payment method before retries end to keep your access. You already have a subscription."}</p>
+        <ActionForm action={openPlatformBillingPortal}>
+          <input type="hidden" name="intent" value="manage" />
+          <SubmitButton pendingText={tr("Opening...")} className="btn-primary">
+            <T>Manage billing</T>
+          </SubmitButton>
+          <FormStatus />
+        </ActionForm>
+        <Link className="text-link" href="/dashboard">{es ? "Volver al panel" : "Return to dashboard"}</Link>
+      </section>
+    );
+  }
   const active = state?.activeSubscription ?? null;
   const testGrant = state?.testEntitlement ?? null;
   const checkoutAttempt = state?.checkoutAttempt ?? null;

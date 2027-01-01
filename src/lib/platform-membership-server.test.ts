@@ -23,7 +23,9 @@ const mocks = vi.hoisted(() => ({
   operations: [] as Array<Record<string, unknown>>,
   stripe: {
     prices: { retrieve: vi.fn() },
-    invoices: { retrieve: vi.fn() },
+    invoices: { retrieve: vi.fn(), list: vi.fn() },
+    invoicePayments: { list: vi.fn() },
+    charges: { retrieve: vi.fn() },
     subscriptions: { retrieve: vi.fn(), cancel: vi.fn() },
     checkout: {
       sessions: { create: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), list: vi.fn() },
@@ -2354,5 +2356,106 @@ describe("completed checkout race recovery", () => {
     expect(syncCalls().every((args) => args.target_status === "active")).toBe(true);
     expect(mocks.stripe.checkout.sessions.expire).not.toHaveBeenCalled();
     expect(mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+  });
+});
+
+describe("previously paid platform renewals", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const start = now - 3600;
+  const next = now + 86400;
+  function retryFixture(tier: PlatformTier = "regular", paidTier: PlatformTier = tier) {
+    const sub = subscription(tier, "past_due", { collection_method: "charge_automatically", livemode: true });
+    const current = sub.latest_invoice as Stripe.Invoice;
+    const paid = subscription(paidTier).latest_invoice as Stripe.Invoice;
+    const end = now + 25 * 86400;
+    Object.assign(sub.items.data[0], { current_period_start: start, current_period_end: end });
+    Object.assign(current, {
+      id: "in_Open", livemode: true, attempted: true, attempt_count: 1, amount_paid: 0,
+      amount_remaining: 800, status: "open", auto_advance: true, next_payment_attempt: next,
+      billing_reason: "subscription_cycle", collection_method: "charge_automatically", currency: "usd",
+    });
+    Object.assign(paid, { id: "in_Previous", livemode: true, amount_remaining: 0, currency: "usd" });
+    Object.assign(current.lines.data[0].period, { start, end });
+    Object.assign(paid.lines.data[0].period, { start: start - 28 * 86400, end: start });
+    mocks.stripe.invoices.list.mockResolvedValue({ data: [paid] });
+    mocks.stripe.invoicePayments.list.mockResolvedValue({ data: [{
+      status: "paid", invoice: paid.id, amount_paid: paid.amount_paid, currency: "usd",
+      payment: { payment_intent: { status: "succeeded", latest_charge: "ch_Prior" } },
+    }] });
+    const charge = {
+      paid: true, captured: true, amount_captured: paid.amount_paid, refunded: false,
+      amount_refunded: 0, disputed: false, customer: sub.customer, currency: "usd",
+    };
+    mocks.stripe.charges.retrieve.mockResolvedValue(charge);
+    queueRevision(7);
+    queueNotDeleting();
+    queueStripeSubscriptions(sub);
+    queueRpc("sync_platform_renewal_retry", ok("applied"));
+    queueRpc("sync_platform_membership", ok("applied"));
+    return { sub, paid, current, charge };
+  }
+
+  it.each(["regular", "premium", "coach", "nutritionist", "coach_nutritionist"] as const)(
+    "binds a scheduled retry to the last paid %s tier", async tier => {
+      for (const plan of PROFESSIONAL_PRICE_CASES) vi.stubEnv(plan.env, plan.id);
+      const { sub } = retryFixture(tier);
+      await expect(syncPlatformSubscriptionById(sub.id, null)).resolves.toBe(true);
+      expect(mocks.operations).toContainEqual(expect.objectContaining({
+        name: "sync_platform_renewal_retry", args: expect.objectContaining({
+          target_status: "past_due", target_expected_revision: 7,
+          target_retry: expect.objectContaining({
+            paid_tier: tier, paid_invoice: "in_Previous", open_invoice: "in_Open",
+            next_attempt: new Date(next * 1000).toISOString(),
+          }),
+        }),
+      }));
+      expect(syncCalls()).toHaveLength(0);
+      expect(mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+      expect(mocks.stripe.checkout.sessions.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not grant a higher tier from a failed upgrade", async () => {
+    const { sub } = retryFixture("premium", "regular");
+    await syncPlatformSubscriptionById(sub.id, null);
+    const call = mocks.operations.find(op => op.name === "sync_platform_renewal_retry");
+    expect(call?.args).toMatchObject({ target_retry: { paid_tier: "regular" } });
+  });
+
+  it.each(["first", "no history", "exhausted", "expired", "free", "wrong customer", "mismatched period",
+    "dispute", "refund", "manual", "paused", "void", "not attempted", "unpaid history", "unrelated item"])(
+    "preserves the debt without granting retry access for %s", async reason => {
+      const { sub, current, paid, charge } = retryFixture();
+      if (reason === "first") current.billing_reason = "subscription_create";
+      if (reason === "no history") mocks.stripe.invoices.list.mockResolvedValue({ data: [] });
+      if (reason === "exhausted") current.next_payment_attempt = null;
+      if (reason === "expired") current.next_payment_attempt = now - 1;
+      if (reason === "free") paid.amount_paid = 0;
+      if (reason === "wrong customer") paid.customer = "cus_Other";
+      if (reason === "mismatched period") paid.lines.data[0].period.end--;
+      if (reason === "dispute") charge.disputed = true;
+      if (reason === "refund") charge.amount_refunded = 10;
+      if (reason === "manual") current.collection_method = "send_invoice";
+      if (reason === "paused") current.auto_advance = false;
+      if (reason === "void") current.status = "void";
+      if (reason === "not attempted") current.attempted = false;
+      if (reason === "unpaid history") paid.status = "open";
+      if (reason === "unrelated item") sub.items.data[0].id = "si_Other";
+      await syncPlatformSubscriptionById(sub.id, null);
+      expect(syncCalls()[0]).toMatchObject({ target_status: "past_due" });
+      expect(mocks.operations.some(op => op.name === "sync_platform_renewal_retry")).toBe(false);
+    },
+  );
+
+  it("uses the database retry window for dashboard access and rejects it at expiry", async () => {
+    for (const delta of [60, -60]) {
+      queueEmptyBillingState();
+      queueTable("platform_memberships", ok([billingRow("premium", "past_due")]));
+      const until = new Date((now + delta) * 1000).toISOString();
+      queueRpc("service_gymx2_renewal_access", ok({ tier: "regular", retry_until: until }));
+      expect(await getPlatformEntitlement(MEMBER_ID)).toEqual({
+        ok: true, entitlement: delta > 0 ? { tier: "regular", source: "retry", currentPeriodEnd: until } : null,
+      });
+    }
   });
 });

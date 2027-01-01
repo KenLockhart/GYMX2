@@ -114,6 +114,7 @@ function MemberCard({ user, canSwitch }: { user: MemberRosterUser; canSwitch: bo
             <p className="text-xs font-semibold text-muted">
               {pending ? (user.email_verified ? "Email verified" : "Email unverified")
                 : user.access_state === "house" ? "House account · No payment required"
+                : user.access_state === "retry" ? "Renewal past due · Access during retry"
                 : user.access_state === "invite" ? "Free invite" : "Paid membership"}
             </p>
           )}

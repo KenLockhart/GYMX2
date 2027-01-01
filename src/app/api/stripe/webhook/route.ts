@@ -209,6 +209,21 @@ async function dispatchStripeEventResponse(event: Stripe.Event) {
       }
       return NextResponse.json({ received: true });
     }
+    // Stripe Automations can publish the next attempt only on invoice.updated.
+    // Never route other products' invoice updates into the membership recorder.
+    if (event.type === "invoice.updated" || event.type === "invoice.voided" ||
+        event.type === "invoice.marked_uncollectible") {
+      const invoice = event.data.object;
+      const details = invoice.parent?.subscription_details;
+      if (details?.metadata?.kind === "platform_membership" &&
+          (invoice.attempted || event.type !== "invoice.updated")) {
+        const id = typeof details.subscription === "string" ? details.subscription : details.subscription?.id;
+        if (!id) throw new Error("Platform invoice has no subscription ID.");
+        await syncPlatformSubscriptionById(id, { id: event.id, created: event.created });
+        return tagDispatch(NextResponse.json({ received: true }), "completed");
+      }
+      return tagDispatch(NextResponse.json({ received: true }), "no_op");
+    }
     if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
       const invoice = event.data.object;
       const subscriptionDetails = invoice.parent?.subscription_details;

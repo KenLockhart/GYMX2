@@ -16,6 +16,7 @@ import {
   type PlatformTier,
 } from "@/lib/platform-memberships";
 import type Stripe from "stripe";
+import { verifyRenewalRetry } from "./platform-renewal";
 
 const PRICE_ENV: Record<PlatformTier, string> = {
   regular: "STRIPE_PLATFORM_REGULAR_PRICE_ID",
@@ -98,7 +99,7 @@ export type PlatformCheckoutAttemptRow = {
 
 export type PlatformEntitlement = {
   tier: PlatformTier;
-  source: "stripe" | "manual_test" | "house" | "invite";
+  source: "stripe" | "manual_test" | "house" | "invite" | "retry";
   currentPeriodEnd: string | null;
 };
 
@@ -321,6 +322,13 @@ export async function getPlatformEntitlement(
       if (error) return { ok: false, error: "lookup" };
       if (typeof end === "string" && Date.parse(end) > now.getTime()) {
         return { ok: true, entitlement: { tier: "coach", source: "invite", currentPeriodEnd: end } };
+      }
+    }
+    if (!activeSubscription && state.subscriptions.some(row => row.status === "past_due")) {
+      const { data: window, error } = await createAdminClient().rpc("service_gymx2_renewal_access", { person: memberId });
+      if (error) return { ok: false, error: "lookup" };
+      if (window && isPlatformTier(window.tier) && Date.parse(window.retry_until) > now.getTime()) {
+        return { ok: true, entitlement: { tier: window.tier, source: "retry", currentPeriodEnd: window.retry_until } };
       }
     }
     const candidates: PlatformEntitlement[] = [];
@@ -612,7 +620,10 @@ export async function syncPlatformSubscription(
   }
   const customer = customerId(subscription.customer);
   const db = createAdminClient();
-  const { data, error } = await db.rpc("sync_platform_membership", {
+  const retry = subscription.status === "past_due" && expectedRevision !== null
+    ? await verifyRenewalRetry(getStripe(), subscription, item, tier, configuredPriceIds()) : null;
+  const { data, error } = await db.rpc(retry ? "sync_platform_renewal_retry" : "sync_platform_membership", {
+    ...(retry ? { target_retry: retry } : {}),
     target_member_id: member.data,
     target_tier: tier,
     target_subscription_id: subscription.id,

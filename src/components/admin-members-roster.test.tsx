@@ -62,6 +62,15 @@ describe("admin members roster", () => {
     expect(markup).not.toContain("role-form:");
   });
 
+  it("identifies retrying renewals without claiming they are paid", () => {
+    const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
+      users: [user("renewing", "Returning member", { access_state: "retry" })],
+    }));
+    expect(markup).toContain("Renewal past due · Access during retry");
+    expect(markup).not.toContain("Paid membership");
+    expect(markup).toContain("role-form:renewing");
+  });
+
   it("labels a permanent house grant separately from a paid subscription", () => {
     const markup = renderToStaticMarkup(createElement(AdminMembersRoster, {
       users: [user("internal", "Internal Coach", { access_state: "house", role: "coach" })],

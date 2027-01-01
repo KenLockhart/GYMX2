@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { readRegistrationSession } from "@/lib/registration-session";
 import { AppHeader } from "@/components/app-header";
 import { MainContainer } from "@/components/main-container";
 import { I18nProvider } from "@/i18n/client";
@@ -29,6 +31,7 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const { profile } = await requireAuthenticatedAccount();
+  const session = await readRegistrationSession();
 
   // Unread messages are ones the other person sent. Row security limits this to the viewer's conversations.
   let unread = 0;
@@ -134,6 +137,18 @@ export default async function AppLayout({
           adminBadges={adminBadges}
           memberDashboard={profile.role === "member"}
         >
+          {session?.access.state === "retry" && (
+            <aside role="status" className="mx-auto my-3 max-w-4xl rounded-xl border border-accent bg-surface p-4 text-sm">
+              {locale === "es"
+                ? "Tu renovación no se pudo cobrar. Conservas el acceso mientras Stripe vuelve a intentar el pago."
+                : "Your renewal payment failed. You still have access while Stripe retries."}
+              {!session.support && (
+                <Link className="ml-2 text-link" href="/membership">
+                  {locale === "es" ? "Gestionar pago" : "Manage billing"}
+                </Link>
+              )}
+            </aside>
+          )}
           {children}
         </MainContainer>
       </div>
