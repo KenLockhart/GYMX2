@@ -64,6 +64,17 @@ h2 {
   }
 }
 
+/* Leave room below the footer and when tabbing to the last field on a page. */
+@media screen {
+  html:has([data-floating-help]) {
+    --help-clearance: calc(6rem + env(safe-area-inset-bottom));
+    scroll-padding-bottom: var(--help-clearance);
+  }
+  body:has([data-floating-help]) {
+    padding-bottom: var(--help-clearance);
+  }
+}
+
 /* Long-form text on the Terms, Privacy and Refund pages. */
 @layer components {
   .legal h1 {
