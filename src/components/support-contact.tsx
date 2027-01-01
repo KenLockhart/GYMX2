@@ -1,4 +1,5 @@
 import "server-only";
+import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import type { Locale } from "@/i18n/config";
 import { messages } from "@/i18n/messages";
@@ -23,14 +24,20 @@ export function SupportContact({ session, locale, compact = false, unavailable =
       : "space-y-2"}>
       {compact && <span className="font-semibold">{t.needHelp}</span>}
       {canChat ? (
-        <form action="/support/open" method="post" target="_blank" rel="noopener">
-          <button type="submit" className={compact
-            ? "text-link inline-flex min-h-11 items-center gap-1"
-            : "btn-primary min-h-11 w-full gap-2 sm:w-auto"}>
-            {t.chat}
-            <ArrowUpRight className="size-4" aria-hidden />
-          </button>
-        </form>
+        <>
+          <form action="/support/open" method="post" target="_blank" rel="noopener">
+            <button type="submit" className={compact
+              ? "text-link inline-flex min-h-11 items-center gap-1"
+              : "btn-primary min-h-11 w-full gap-2 sm:w-auto"}>
+              {t.chat}
+              <ArrowUpRight className="size-4" aria-hidden />
+            </button>
+          </form>
+          <p className="w-full text-sm text-muted">
+            {t.privacyNotice}{" "}
+            <Link href="/privacy" className="text-link">{t.privacyPolicy}</Link>.
+          </p>
+        </>
       ) : (
         <span role={unavailable ? "status" : undefined}>
           {unavailable && `${t.unavailable} `}{t.emailUs} <SupportEmail />

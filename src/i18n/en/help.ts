@@ -1,6 +1,8 @@
 export const help = {
   title: "Help",
   chat: "Chat with support",
+  privacyNotice: "What you write goes to the GYMX2 support team. See our",
+  privacyPolicy: "Privacy Policy",
   topics: "Get help with your account, billing, orders or technical problems.",
   hours: "Monday to Friday, 10 AM to 6 PM Eastern",
   holidays: "Closed on US federal holidays.",

@@ -3,6 +3,8 @@ import type { Messages } from "../messages";
 export const help: Messages["help"] = {
   title: "Ayuda",
   chat: "Chatear con soporte",
+  privacyNotice: "Lo que escribas se enviará al equipo de soporte de GYMX2. Consulta nuestra",
+  privacyPolicy: "Política de privacidad",
   topics: "Recibe ayuda con tu cuenta, la facturación, los pedidos o los problemas técnicos.",
   hours: "De lunes a viernes, de 10 a. m. a 6 p. m., hora del Este",
   holidays: "Cerramos los días festivos federales de EE. UU.",

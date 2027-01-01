@@ -92,7 +92,28 @@ describe("support entry points", () => {
       expect(html).not.toContain(chat);
       expect(html).toContain(email);
       expect(html).toContain("Email us at");
+      expect(html).not.toContain(messages.en.help.privacyNotice);
     }
+  });
+
+  it.each([
+    ["en", "What you write goes to the GYMX2 support team. See our", "Privacy Policy"],
+    ["es", "Lo que escribas se enviará al equipo de soporte de GYMX2. Consulta nuestra", "Política de privacidad"],
+  ])("pairs every chat button with the %s privacy notice", async (locale, notice, label) => {
+    mocks.locale.mockResolvedValue(locale);
+    vi.stubEnv("SUPPORT_CHAT_ENABLED", "true");
+    const pages = [await help(), await join()];
+    mocks.session.mockResolvedValue(pending);
+    pages.push(await payment());
+    for (const html of pages) {
+      expect(html).toContain(chat);
+      const disclosure = html.match(/<\/form><p[^>]*>([^<]+)<a [^>]*href="\/privacy"[^>]*>([^<]+)<\/a>\.<\/p>/);
+      expect(disclosure?.slice(1)).toEqual([notice + " ", label]);
+    }
+    expect(await payment("unavailable")).not.toContain(notice);
+    expect(await help("unavailable")).not.toContain(notice);
+    vi.stubEnv("SUPPORT_CHAT_SIGNING_KEY", "");
+    expect(await join()).not.toContain(notice);
   });
 
   it("uses the same native new-tab POST for verified users, even with payment pending", async () => {
