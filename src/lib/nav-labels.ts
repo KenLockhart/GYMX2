@@ -9,14 +9,14 @@ type NavText = {
 
 // The menu name for one link in the viewer's language. A Nutritionist's workspace has a few
 // names of its own (e.g. "My profile"); every other link uses the shared name, so no menu item
-// is left in English. Admins' menus point into the Admin Console, which stays in English.
+// is left in English. Admins keep their English console menu except for the shared Help page.
 export function navLabel(
   entry: NavItem,
   role: Role,
   nutritionistOnly: boolean,
   text: NavText,
 ): string {
-  if (role === "admin") return entry.label;
+  if (role === "admin" && entry.href !== "/help") return entry.label;
   if (nutritionistOnly && text.nutritionistLinks[entry.href])
     return text.nutritionistLinks[entry.href];
   if (entry.href === "/groups" && role === "coach") return text.coachGroups;

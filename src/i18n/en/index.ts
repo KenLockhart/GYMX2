@@ -3,6 +3,7 @@ import { calendar } from "./calendar";
 import { checkin, progress } from "./checkin";
 import { common } from "./common";
 import { dashboard } from "./dashboard";
+import { help } from "./help";
 import { library } from "./library";
 import { memos, notificationsPage } from "./memos";
 import { nav } from "./nav";
@@ -21,6 +22,7 @@ export const en = {
   progress,
   common,
   dashboard,
+  help,
   library,
   memos,
   notificationsPage,

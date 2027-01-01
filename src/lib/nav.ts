@@ -21,6 +21,7 @@ export type IconName =
   | "track"
   | "progress"
   | "profile"
+  | "help"
   | "coachProfile"
   | "memberships"
   | "insights"
@@ -161,6 +162,7 @@ export function menuGroups(
           item("/affiliate", "Affiliate program", "affiliate"),
           item("/membership", "Platform membership", "memberships"),
           item("/armory/purchases", "My purchases", "purchases"),
+          item("/help", "Help", "help"),
         ],
       },
     ];
@@ -185,6 +187,7 @@ export function menuGroups(
       ...(role === "admin"
         ? []
         : [item("/affiliate", "Affiliate program", "affiliate")]),
+      item("/help", "Help", "help"),
     ],
   };
   if (role === "admin")
