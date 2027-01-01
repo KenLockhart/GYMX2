@@ -69,7 +69,7 @@ function HelpDisclosure({ children }: { children: ReactNode }) {
     <div
       ref={root}
       data-floating-help=""
-      className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-20 sm:right-6 print:hidden"
+      className="fixed right-4 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-20 sm:right-6 sm:bottom-[calc(1rem+env(safe-area-inset-bottom))] print:hidden"
     >
       <button
         ref={trigger}
