@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { readRegistrationSession } from "@/lib/registration-session";
 import { AppHeader } from "@/components/app-header";
+import { FloatingHelp } from "@/components/floating-help";
+import { SupportContact } from "@/components/support-contact";
+import { supportIdentity, supportSigningKey } from "@/lib/support-pass";
 import { MainContainer } from "@/components/main-container";
 import { I18nProvider } from "@/i18n/client";
 import { getLocale, getT } from "@/i18n/server";
@@ -62,6 +65,8 @@ export default async function AppLayout({
   }
 
   const role = profile.role as Role;
+  const showHelp = role !== "admin" && session?.access.state !== "admin" &&
+    supportIdentity(session) !== null && supportSigningKey() !== null;
   const nutritionAuthor = await canAuthorPrivateNutritionContent(profile.role);
   const [{ nutritionProfile, nutritionistOnly, reviewStatus }, { data: trainerCapabilityRows }, aiAgentStatus] = await Promise.all([
     loadNutritionistWorkspaceIdentity(role, profile.id),
@@ -151,6 +156,11 @@ export default async function AppLayout({
           )}
           {children}
         </MainContainer>
+        {showHelp && (
+          <FloatingHelp>
+            <SupportContact session={session} locale={locale} />
+          </FloatingHelp>
+        )}
       </div>
     </I18nProvider>
   );
