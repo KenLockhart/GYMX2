@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionForm, FormStatus, SubmitButton } from "@/components/form-parts";
+import { SupportContact } from "@/components/support-contact";
+import { readRegistrationSession } from "@/lib/registration-session";
 import { getLocale, getTr } from "@/i18n/server";
 import { T } from "@/i18n/t";
 import { formatMoney } from "@/lib/armory";
@@ -169,14 +171,18 @@ export default async function ProfessionalJoinPage({
 
   if (step === "signup") redirect("/signup?as=coach");
   if (step === "not_applicant" || step === "done") redirect("/dashboard");
+  const help = <SupportContact compact session={await readRegistrationSession()} locale={await getLocale()} />;
   if (step === "register") {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("complete_coach_registration");
     if (!error && data === "registered") redirect("/profile/coach");
     return (
-      <p role="alert" className="text-sm text-danger">
-        <T>We couldn&apos;t finish your registration. Please refresh the page or contact support.</T>
-      </p>
+      <>
+        <p role="alert" className="text-sm text-danger">
+          <T>We couldn&apos;t finish your registration. Please refresh the page or contact support.</T>
+        </p>
+        {help}
+      </>
     );
   }
 
@@ -212,6 +218,7 @@ export default async function ProfessionalJoinPage({
           startWithVerification
           initialVerificationEmail={applicant.email}
         />
+        {help}
       </>
     );
   }
@@ -271,6 +278,7 @@ export default async function ProfessionalJoinPage({
           </Link>
         </div>
         {freeInviteCompPanel}
+        {help}
       </>
     );
   }
@@ -385,6 +393,7 @@ export default async function ProfessionalJoinPage({
           </p>
         )}
       </section>}
+      {help}
     </>
   );
 }

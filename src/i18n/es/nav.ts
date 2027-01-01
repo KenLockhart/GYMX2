@@ -3,6 +3,7 @@ import type { Messages } from "../messages";
 export const nav: Messages["nav"] = {
   links: {
     "/dashboard": "Inicio",
+    "/help": "Ayuda",
     "/tasks": "Tareas",
     "/calendar": "Calendario",
     "/library": "Biblioteca",

@@ -1,3 +1,4 @@
+import { SupportContact } from "@/components/support-contact";
 import { redirect } from "next/navigation";
 import { readRegistrationSession } from "@/lib/registration-session";
 import { canOpenWorkspace, parseAccess } from "@/lib/registration-access";
@@ -22,16 +23,18 @@ export default async function PendingPaymentPage({ searchParams }: {
   if (!session) redirect("/login");
   const { user, access } = session;
   if (canOpenWorkspace(access.state)) redirect("/dashboard");
+  const params = await searchParams;
+  const unavailable = params.support === "unavailable";
   if (session.support) {
     return (
       <div className="space-y-4">
         <h1 className="text-3xl">{access.state === "verify" ? "Awaiting email verification" : "Pending Payment"}</h1>
         <p className="break-words">{user.email}</p>
         <p>Workspace access is locked. Billing and verification are unavailable during owner support.</p>
+        <SupportContact compact session={session} locale={await getLocale()} unavailable={unavailable} />
       </div>
     );
   }
-  const params = await searchParams;
   const setup = params.free_invite_setup_session_id;
   const checkout = params.session_id;
   const returned = params.checkout === "complete" || params.plan === "updated" || typeof setup === "string";
@@ -92,6 +95,7 @@ export default async function PendingPaymentPage({ searchParams }: {
         </form>
       )}
       <form action={signOut}><button type="submit" className="text-link">{es ? "Cerrar sesión" : "Sign out"}</button></form>
+      <SupportContact compact session={session} locale={locale} unavailable={unavailable} />
     </div>
   );
 }

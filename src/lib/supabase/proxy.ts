@@ -6,6 +6,7 @@ import { canOpenWorkspace, parseAccess, pendingReturn } from "../registration-ac
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
+  "/help",
   "/pending-payment",
   "/nutrition-journal",
   "/nutrition-meal-plans",

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LEGAL_UPDATED, MIN_AGE, SUPPORT_EMAIL } from "@/lib/legal";
+import { MIN_AGE, PRIVACY_UPDATED, SUPPORT_EMAIL } from "@/lib/legal";
 
 export const metadata: Metadata = { title: "Privacy Policy" };
 
@@ -8,7 +8,7 @@ export default function PrivacyPage() {
   return (
     <article>
       <h1>Privacy Policy</h1>
-      <p className="updated">Last updated {LEGAL_UPDATED}</p>
+      <p className="updated">Last updated {PRIVACY_UPDATED}</p>
 
       <p>
         This policy explains what GYMX2 collects when you use gymx2.com, how we
@@ -220,6 +220,13 @@ export default function PrivacyPage() {
           they earned from purchases, but not your name, email or what you
           bought beyond the item and amount. If you&rsquo;re an affiliate, we
           share your payout details with Stripe to pay you.
+        </li>
+        <li>
+          <strong>GYMX2 support:</strong> if you contact support, the GYMX2
+          support team sees your name, email, account type and what you write.
+          We keep support conversations for up to 24 months after the last
+          message, or until 30 days after you delete your account, whichever
+          comes first.
         </li>
         <li>
           <strong>Service providers</strong> that run parts of GYMX2 for us and

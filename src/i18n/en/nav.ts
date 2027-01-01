@@ -2,6 +2,7 @@
 export const nav = {
   links: {
     "/dashboard": "Dashboard",
+    "/help": "Help",
     "/tasks": "Tasks",
     "/calendar": "Calendar",
     "/library": "Library",
