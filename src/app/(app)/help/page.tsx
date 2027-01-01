@@ -1,7 +1,8 @@
 import { ArrowRight, Clock3, Headset, Mail, MessagesSquare, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SupportContact, SupportEmail } from "@/components/support-contact";
+import { SupportContact } from "@/components/support-contact";
+import { SupportEmail } from "@/components/support-controls";
 import { messages } from "@/i18n/messages";
 import { getLocale, getT } from "@/i18n/server";
 import { requireAuthenticatedAccount } from "@/lib/auth";
@@ -29,7 +30,7 @@ export default async function HelpPage({ searchParams }: {
             {t.chat}
           </h2>
           <p className="leading-relaxed text-muted">{t.topics}</p>
-          <SupportContact session={session} locale={locale} unavailable={params.issue === "unavailable"} />
+          <SupportContact widget session={session} locale={locale} unavailable={params.issue === "unavailable"} />
         </div>
         <div className="flex gap-3 border-t border-border pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-7">
           <Clock3 className="mt-1 size-5 shrink-0 text-accent" aria-hidden />

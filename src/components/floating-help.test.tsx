@@ -13,7 +13,6 @@ const page = vi.hoisted(() => ({
 }));
 vi.mock("next/navigation", () => ({
   usePathname: () => page.pathname,
-  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/components/app-header", () => ({ AppHeader: () => null }));
 vi.mock("@/lib/auth", () => ({
@@ -109,26 +108,16 @@ describe("signed-in floating Help", () => {
   });
 
   it.each([
-    ["en", "Help", "Every day, 10 AM to 6 PM Eastern"],
-    ["es", "Ayuda", "Todos los días, de 10 a. m. a 6 p. m., hora del Este"],
-  ] as const)("starts closed with one native chat form and its %s disclosure", async (locale, label, hours) => {
+    ["en", "Help"],
+    ["es", "Ayuda"],
+  ] as const)("starts closed with a %s dialog trigger and no frame or form", async (locale, label) => {
     page.locale = locale;
-    const t = messages[locale].help;
     const html = await render();
     expect(html).toContain('aria-label="' + label + '"');
-    const id = html.match(/aria-controls="([^"]+)"/)?.[1];
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('<section id="' + id + '" hidden=""');
-    expect(html).toContain(t.needHelp);
-    expect(html).toContain(hours);
-    expect(html).toContain(t.holidays);
-    expect(html.match(/<form /g)).toHaveLength(1);
-    expect(html).toContain('action="/support/open" method="post"');
-    expect(html).toContain(t.chat);
-    expect(html.match(/<\/form><p[^>]*>([^<]+)<a [^>]*href="\/privacy"[^>]*>([^<]+)<\/a>\.<\/p>/)?.slice(1))
-      .toEqual([t.privacyNotice + " ", t.privacyPolicy]);
-    expect(html).toContain('href="/help"');
-    expect(html).toContain(t.visitHelp);
+    expect(html).toContain('aria-haspopup="dialog"');
+    expect(html).not.toMatch(/<iframe|<dialog|<form|\/support\/open/);
+    expect(html).not.toContain(messages[locale].help.privacyNotice);
   });
 });
 

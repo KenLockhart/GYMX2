@@ -83,7 +83,7 @@ describe("support entry points", () => {
     const page = await help();
     expect(mocks.requireAccount).toHaveBeenCalledOnce();
     expect(page).toContain('href="/messages"');
-    expect(page).toContain(messages.en.help.hours);
+    expect(page).toContain("Every day, 10 AM to 6 PM Eastern");
     expect(page).toContain(messages.en.help.holidays);
     expect(page).toContain("card numbers or passwords");
     const registration = await join();
@@ -99,26 +99,31 @@ describe("support entry points", () => {
   it.each([
     ["en", "What you write goes to the GYMX2 support team. See our", "Privacy Policy"],
     ["es", "Lo que escribas se enviará al equipo de soporte de GYMX2. Consulta nuestra", "Política de privacidad"],
-  ])("pairs every chat button with the %s privacy notice", async (locale, notice, label) => {
+  ] as const)("pairs every chat button with the %s privacy notice", async (locale, notice, label) => {
     mocks.locale.mockResolvedValue(locale);
     vi.stubEnv("SUPPORT_CHAT_ENABLED", "true");
-    const pages = [await help(), await join()];
+    const page = await help();
+    expect(page).toContain('type="button"');
+    expect(page).toContain(messages[locale].help.chat);
+    expect(page).not.toContain(chat);
+    expect(page).not.toContain("<iframe");
+    const pages = [page, await join()];
     mocks.session.mockResolvedValue(pending);
     pages.push(await payment());
     for (const html of pages) {
-      expect(html).toContain(chat);
-      const disclosure = html.match(/<\/form><p[^>]*>([^<]+)<a [^>]*href="\/privacy"[^>]*>([^<]+)<\/a>\.<\/p>/);
+      const disclosure = html.match(/<\/(?:form|button)><p[^>]*>([^<]+)<a [^>]*href="\/privacy"[^>]*>([^<]+)<\/a>\.<\/p>/);
       expect(disclosure?.slice(1)).toEqual([notice + " ", label]);
     }
     expect(await payment("unavailable")).not.toContain(notice);
     expect(await help("unavailable")).not.toContain(notice);
+    expect(page).toContain(messages[locale].help.hours);
     vi.stubEnv("SUPPORT_CHAT_SIGNING_KEY", "");
     expect(await join()).not.toContain(notice);
   });
 
-  it("uses the same native new-tab POST for verified users, even with payment pending", async () => {
+  it("keeps the native new-tab POST on Join and Pending Payment", async () => {
     vi.stubEnv("SUPPORT_CHAT_ENABLED", "true");
-    const pages = [await help(), await join()];
+    const pages = [await join()];
     mocks.session.mockResolvedValue(pending);
     pages.push(await payment());
     for (const html of pages) {
@@ -134,7 +139,7 @@ describe("support entry points", () => {
   it("never offers chat in an owner view, during verification or to a registration claimant", async () => {
     vi.stubEnv("SUPPORT_CHAT_ENABLED", "true");
     mocks.session.mockResolvedValue({ ...session, support: { id: "another" } });
-    expect(await help()).not.toContain(chat);
+    expect(await help()).not.toContain(messages.en.help.privacyNotice);
     expect(await join()).not.toContain(chat);
     mocks.session.mockResolvedValue({ ...pending, support: { id: "another" } });
     expect(await payment()).not.toContain(chat);

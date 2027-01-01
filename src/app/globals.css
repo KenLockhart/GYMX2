@@ -75,6 +75,15 @@ h2 {
   }
 }
 
+/* A full-screen support dialog owns scrolling on phones. */
+@media screen and (width < 48rem) {
+  html:has(dialog[data-support-chat][open]),
+  body:has(dialog[data-support-chat][open]) {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+}
+
 /* Long-form text on the Terms, Privacy and Refund pages. */
 @layer components {
   .legal h1 {

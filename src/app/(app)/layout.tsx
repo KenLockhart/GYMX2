@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { readRegistrationSession } from "@/lib/registration-session";
 import { AppHeader } from "@/components/app-header";
-import { FloatingHelp } from "@/components/floating-help";
-import { SupportContact } from "@/components/support-contact";
+import { SupportChatProvider } from "@/components/floating-help";
 import { supportIdentity, supportSigningKey } from "@/lib/support-pass";
 import { MainContainer } from "@/components/main-container";
 import { I18nProvider } from "@/i18n/client";
@@ -138,29 +137,26 @@ export default async function AppLayout({
           memberDashboard={profile.role === "member"}
           badges={openReports > 0 ? { "/moderation": openReports } : {}}
         />
-        <MainContainer
-          adminBadges={adminBadges}
-          memberDashboard={profile.role === "member"}
-        >
-          {session?.access.state === "retry" && (
-            <aside role="status" className="mx-auto my-3 max-w-4xl rounded-xl border border-accent bg-surface p-4 text-sm">
-              {locale === "es"
-                ? "Tu renovación no se pudo cobrar. Conservas el acceso mientras Stripe vuelve a intentar el pago."
-                : "Your renewal payment failed. You still have access while Stripe retries."}
-              {!session.support && (
-                <Link className="ml-2 text-link" href="/membership">
-                  {locale === "es" ? "Gestionar pago" : "Manage billing"}
-                </Link>
-              )}
-            </aside>
-          )}
-          {children}
-        </MainContainer>
-        {showHelp && (
-          <FloatingHelp>
-            <SupportContact session={session} locale={locale} />
-          </FloatingHelp>
-        )}
+        <SupportChatProvider floating={showHelp}>
+          <MainContainer
+            adminBadges={adminBadges}
+            memberDashboard={profile.role === "member"}
+          >
+            {session?.access.state === "retry" && (
+              <aside role="status" className="mx-auto my-3 max-w-4xl rounded-xl border border-accent bg-surface p-4 text-sm">
+                {locale === "es"
+                  ? "Tu renovación no se pudo cobrar. Conservas el acceso mientras Stripe vuelve a intentar el pago."
+                  : "Your renewal payment failed. You still have access while Stripe retries."}
+                {!session.support && (
+                  <Link className="ml-2 text-link" href="/membership">
+                    {locale === "es" ? "Gestionar pago" : "Manage billing"}
+                  </Link>
+                )}
+              </aside>
+            )}
+            {children}
+          </MainContainer>
+        </SupportChatProvider>
       </div>
     </I18nProvider>
   );
